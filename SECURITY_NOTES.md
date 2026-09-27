@@ -1,6 +1,10 @@
 # SECURITY NOTES — AI BORA (STELLAR)
 
-> **Estado (27/Sep/2026)**: Fase 1 auditoría completada. Historial de git limpiado. Pre-commit + CI scanning implementado.
+> **Estado (27/Sep/2026, EOD)**:
+> - **FASE 1.1–1.2 IMPLEMENTADO**: Freighter + client-signed XDR + asset validation. C1 closed.
+> - **PHASE 1 EVIDENCIA**: SIN VERIFICAR (awaiting real browser test + Horizon verification).
+> - **KNOWN ISSUE**: Pollar routing uses `invoice.collaboratorExternalId` (old schema), not `salesReps/{uid}.pollarUserId` (planned FASE 3). Functionally correct now, architecturally incorrect per plan. Deferred to post-evidence.
+>
 > **Hallazgo arquitectónico detectado (27/Sep)**: No existe colección `collaborators` real con vinculos a Firebase Auth UID. Modelo de "colaborador como usuario" no implementado. H5 y panel `/collaborator/:id` bloqueados en arquitectura.
 
 ## ✅ HISTORIAL DE GIT LIMPIADO (27/Sep/2026)
