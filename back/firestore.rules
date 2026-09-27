@@ -228,5 +228,16 @@ service cloud.firestore {
       allow read: if isAdmin();
       allow write: if isAuthenticated();
     }
+
+    // ============================================
+    // USED MEMOS - Replay Protection (CRITICAL SECURITY)
+    // ============================================
+    // Records payment memos (hashes) that have been used, to prevent replay attacks.
+    // Only backend can write; only admin can read for audit.
+    match /used_memos/{memoDocId} {
+      allow read: if isAdmin();
+      allow create, update: if false; // Only backend service account writes
+      allow delete: if isAdmin();
+    }
   }
 }
