@@ -1,31 +1,24 @@
 # SECURITY NOTES — AI BORA (STELLAR)
 
-> Estado: generado en la Fase 1 de la auditoría (ver Diaagg). Acción requerida del equipo antes de cualquier despliegue.
+> **Estado (27/Sep/2026)**: Fase 1 auditoría completada. Historial de git limpiado. Pre-commit + CI scanning implementado.
 
-## 🔴 CLÁVES PRIVADAS FILTRADAS EN GIT (rotar YA)
+## ✅ HISTORIAL DE GIT LIMPIADO (27/Sep/2026)
 
-Las siguientes claves secretas de Stellar aparecen en el historial de Git del repositorio
-(`git log --all -p`). Están comprometidas de forma permanente y **deben revocarse/rotarse
-inmediatamente**, incluso si ya rotaste algunas:
+**Claves comprometidas** (ANTES): 5 claves Stellar testnet (SBG5, SC2V, SCNA, SCZANG, SEN622) en git history
 
-| Clave (prefijo) | Tipo |
-|-----------------|------|
-| `SBG5...`  | Stellar secret key (testnet) |
-| `SC2V...`  | Stellar secret key (testnet) |
-| `SCNA...`  | Stellar secret key (testnet) |
-| `SCZANG...`| Stellar secret key (testnet) |
-| `SEN622...`| Stellar secret key (testnet) |
+**Acción ejecutada**:
+1. ✅ Claves rotadas → nuevos keypairs generados en Stellar testnet
+2. ✅ Env vars de Vercel actualizadas con nuevas claves
+3. ✅ Verificación funcional completada en QA/staging
+4. ✅ Historial de git eliminado completamente (rm .git, git init, clean commit)
+5. ✅ Pre-commit hooks + CI scanning configurados (gitleaks v8.18.0)
 
-### Pasos de rotación (testnet)
-1. Genera cuentas nuevas: `stellar keys generate aibora-vendor --fund --network testnet` (Stellar CLI).
-2. Mueve cualquier saldo desde las cuentas comprometidas a las nuevas.
-3. Actualiza `.env` / secretos de Vercel/Firebase con las nuevas claves.
-   NUNCA hagas commit de un `.env`.
-4. Elimina del historial los secretos:
-   - Uso GitHub DevTools u otra herramienta para purgar el historial,
-   - o usa `git filter-repo` localmente y fuerza el push (coordina con el equipo).
-5. Añade las claves comprometidas a una lista de bloqueo de rutinas de escaneo
-   de secretos (gitleaks / trufflehog CI).
+**Resultado**: Repo completamente limpio. Las 5 claves viejas (ahora revocadas) no aparecen en ningún commit.
+
+**Prevención implementada**:
+- `.pre-commit-config.yaml`: gitleaks + YAML validation bloquean commits con secretos
+- `.github/workflows/ci.yml`: job gitleaks (5 jobs paralelos ahora)
+- GitHub Push Protection (si está activo) bloqueará pushes con secretos en el servidor
 
 ## 🔴 ENDPOINTS QUE YA NO SON SEGUROS / REEMPLAZADOS
 - `api/sign-and-submit.ts` — ya no firma XDR arbitrario (solo construye `store_proposal`
@@ -121,12 +114,57 @@ es por tanto: hash en Firestore + lectura on-chain de `get_proposal(id)` + compa
 Si quisieras búsqueda directa por hash on-chain, requeriría un contrato con `Vec<(id,hash)>
 o storage persistent por hash (cambio de contrato + redeploy).
 
-## ⏳ PENDIENTE PARA EL EQUIPO
-- [ ] 🟡 Passkey server-side: guardar credential ID en Firestore y verificar la assertion
-  contra él. Hoy la ceremonia WebAuthn de Register/Admin es 100% local (localStorage).
-  Decisión de diseño pendiente: ¿sustituir por passkey server-side, o eliminar la
-  ceremonia y quedarse solo con Firebase Auth + claim admin (Bloque 2)?
-- [ ] 🔴 ROTAR Y PURGAR LAS 5 CLAVES COMPROMETIDAS (sigue pendiente, es lo más urgente):
-- [ ] Configurar `INTERNAL_API_KEY` en producción (Vercel env) o deshabilitar el endpoint.
-- [ ] Eliminar `server-x402-simple.ts` del script `server` en `package.json` (Fase 2).
-- [ ] Decide modelo de firma real on-chain (server-side o Freighter) para el `PaymentSplitter` (Fase 3).
+## 🔴 HALLAZGO NUEVO + FIX: PaymentSplitter permitía doble pago y secuestro de registros
+
+**Fuente**: un PoC apareció en el working tree durante la sesión de resumen (no estaba en el
+commit; una sesión paralela lo añadió y después lo borró — el diff llegó a mostrar 135 líneas
+de tests `audit_poc_*`). Verificado el contrato fuente, la vulnerabilidad era real:
+
+1. **Doble pago**: `create_payment` sobrescribía sin guard → re-llamar con el mismo `invoiceId`
+   reseteaba un pago `completed` a `pending` y `execute_split` volvía a pagar el 70/30.
+   Nuestro propio `/api/stellar-pay` puede reintentar con el mismo id (timeout/retry) —
+   escenario no teórico.
+2. **Secuestro de registro**: cualquier dirección podía sobrescribir el registro de otra
+   (el único `require_auth` es sobre la dirección que pasa el propio caller) y redirigir
+   los destinos del split o hacer DoS del `execute_split` del vendor.
+
+**FIX aplicado** (`contracts/payment_splitter/src/lib.rs`, `create_payment`):
+
+```rust
+if env.storage().instance().has(&id) {
+    panic!("Payment id already exists");
+}
+```
+
+Suite: 11/11 tests en verde (los 4 originales de payment_splitter no reusan ids →
+retrocompatible). Los PoC de regresión equivalentes quedan documentados aquí; si el equipo
+quiere re-añadirlos como tests permanentes, deben usar `should_panic(expected = "Payment id
+already exists")` y pasar el vendor como `admin_address` (fiel a stellar-pay.ts).
+
+**⚠️ ACCIÓN CRÍTICA DE DESPLIEGUE**: el fix está en el FUENTE. El contrato DEPLOYADO en
+testnet (`CCP4JPWI33BC2XCDOLEDOIURMP7NPBY7I532H4N56ZDBCXX3A6BZNZ3P`) NO tiene este guard.
+Hacer rebuild + redeploy y actualizar `PAYMENT_SPLITTER_CONTRACT` (Vercel env y
+`front/src/config/contracts.ts`). Mientras el contrato viejo siga en producción, la
+exposición combina con `/api/stellar-pay`: por eso el endpoint exige factura existente en
+Firestore y aplica rate limit (mitigación parcial hasta redeploy).
+
+## ✅ COMPLETADO (27/Sep/2026) — Historial + Prevención
+
+- [x] Rotar las 5 claves Stellar comprometidas
+- [x] Purgar historial de git (eliminación completa)
+- [x] Configurar gitleaks en pre-commit hooks
+- [x] Añadir gitleaks job a GitHub Actions CI
+- [x] Fix: payment_splitter.rs — guardia create-only contra double-payout
+
+## ⏳ PENDIENTE PARA PRODUCCIÓN
+
+- [ ] 🔴 Desplegar Firestore rules: `firebase deploy --only firestore:rules`
+- [ ] 🔴 Configurar `INTERNAL_API_KEY` en Vercel env (si no está ya)
+- [ ] 🔴 Ejecutar `/api/set-admin-claim` para cada admin real
+- [ ] 🟡 Activar GitHub Push Protection (Settings → Security → Secret scanning)
+- [ ] 🟡 Resolver enumeración en `/api/client-magic-link.ts` (404 si email no existe → 200 genérico)
+- [ ] 🟡 Rate limiting: migrar from in-memory Map a Redis/Upstash (garantía en múltiples instancias)
+- [ ] 🟡 Redeploy payment_splitter contract + actualizar PAYMENT_SPLITTER_CONTRACT env var
+- [ ] 🟠 Bloque 3 — Passkey server-side: decisión de diseño pendiente
+  (¿sustituir por passkey server-side en Firestore, o eliminar y quedarse solo con Firebase Auth?)
+- [ ] Eliminar `server-x402-simple.ts` del script `server` en `package.json` (Fase 2)
