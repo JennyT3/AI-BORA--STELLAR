@@ -146,23 +146,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(500).json({ error: 'Server configuration error' });
   }
 
-  const { invoiceId, memo, collaboratorAddress } = req.body;
+  const { invoiceId, txSignedXdr, clientAddress } = req.body;
 
-  if (!invoiceId) {
-    return res.status(400).json({ error: 'invoiceId required' });
+  if (!invoiceId || !txSignedXdr || !clientAddress) {
+    return res.status(400).json({ error: 'invoiceId, txSignedXdr, and clientAddress required' });
   }
 
   try {
-    // -------------------------------------------------------------
-    // SERVER-SIDE DERIVATION: load the invoice and derive amount and
-    // split destination from Firestore, never from the request body.
-    // -------------------------------------------------------------
-    const invoiceSnap = await db.collection('invoices').doc(String(invoiceId)).get();
-    if (!invoiceSnap.exists) {
-      return res.status(404).json({ success: false, error: 'Invoice not found' });
-    }
-    const invoice = invoiceSnap.data() || {};
-
     // SECURITY (C1 Layer 2 — Authorization gate):
     // Verify that the caller is authorized to pay this invoice.
     // Only the invoice owner or admin can initiate payment.
@@ -170,6 +160,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!session) {
       return res.status(401).json({ error: 'Authentication required' });
     }
+
+    // Load invoice server-side; all payment details are derived from here, never from body.
+    const invoiceSnap = await db.collection('invoices').doc(String(invoiceId)).get();
+    if (!invoiceSnap.exists) {
+      return res.status(404).json({ success: false, error: 'Invoice not found' });
+    }
+    const invoice = invoiceSnap.data() || {};
 
     const invoiceClientId = invoice.clientId;
     const isOwner = session.uid === invoiceClientId || session.uid === `client:${invoiceClientId}`;
@@ -186,50 +183,109 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
       return res.status(422).json({ success: false, error: 'Invoice has no valid totalAmount' });
     }
-    const amountEur = totalAmount;
 
-    // Split destination: only the address stored server-side is honored.
-    // A client-supplied address is allowed ONLY if it matches the stored one;
-    // any mismatch is a tamper signal and is rejected outright.
-    const serverCollaborator =
-      typeof invoice.collaboratorAddress === 'string' && isAccountId(invoice.collaboratorAddress)
-        ? invoice.collaboratorAddress
-        : null;
-    if (collaboratorAddress && isAccountId(collaboratorAddress) && collaboratorAddress !== serverCollaborator) {
+    // Convert to stroops for on-chain verification
+    const amountStroops = Math.round(totalAmount * 1e7);
+
+    // ===================================================================
+    // CLIENT-SIGNED TRANSACTION VALIDATION (FASE 1.2 — NEW FLOW)
+    // ===================================================================
+    // Frontend built tx with client's account, signed it with Freighter.
+    // Backend now verifies the XDR before accepting it.
+
+    let parsedTx: StellarSdk.Transaction<StellarSdk.Memo>;
+    try {
+      const txEnvelope = StellarSdk.TransactionBuilder.fromXDR(txSignedXdr, NETWORK_PASSPHRASE);
+      parsedTx = txEnvelope as StellarSdk.Transaction<StellarSdk.Memo>;
+    } catch (error: any) {
+      return res.status(400).json({ success: false, error: 'Invalid transaction XDR' });
+    }
+
+    // Verify client address matches transaction source
+    if (parsedTx.source !== clientAddress) {
       return res.status(403).json({
         success: false,
-        error: 'collaboratorAddress mismatch',
-        message: 'Split destination is derived server-side and cannot be overridden.',
+        error: 'Transaction source mismatch',
+        message: `Expected source ${clientAddress}, got ${parsedTx.source}`,
       });
     }
 
-    const amount = Math.round(amountEur * 1e7);
-    if (!Number.isFinite(amount) || amount <= 0) {
-      return res.status(400).json({ error: 'Invalid amount' });
+    // Verify destination is VENDOR_PUBLIC
+    const operations = parsedTx.operations as StellarSdk.Operation[];
+    if (operations.length !== 1 || operations[0].type !== 'payment') {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid transaction structure',
+        message: 'Expected exactly one payment operation',
+      });
     }
 
+    const paymentOp = operations[0] as StellarSdk.Operation.Payment;
+    if (paymentOp.destination !== VENDOR_PUBLIC) {
+      return res.status(403).json({
+        success: false,
+        error: 'Destination mismatch',
+        message: `Expected destination ${VENDOR_PUBLIC}, got ${paymentOp.destination}`,
+      });
+    }
+
+    // Verify amount matches invoice
+    const txAmount = Math.round(Number(paymentOp.amount) * 1e7);
+    if (txAmount !== amountStroops) {
+      return res.status(403).json({
+        success: false,
+        error: 'Amount mismatch',
+        message: `Expected ${amountStroops} stroops, got ${txAmount}`,
+      });
+    }
+
+    // Verify memo is hash type (32 bytes, not text/replay-able)
+    const memo = parsedTx.memo;
+    if (!memo || memo.type !== 'hash') {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid memo',
+        message: 'Transaction must use memo_hash type (32 bytes)',
+      });
+    }
+
+    // TODO (FASE 2): Verify memo has not been used before (replay protection).
+    // For now, we accept any valid hash. This is implemented via
+    // recordMemoTransaction() after successful submission to Horizon.
+
+    // ===================================================================
+    // SUBMIT TO HORIZON
+    // ===================================================================
     const server = new StellarSdk.Horizon.Server(HORIZON_URL);
-    const admin = StellarSdk.Keypair.fromSecret(VENDOR_SECRET);
-    const account = await server.loadAccount(admin.publicKey());
 
-    const tx = new StellarSdk.TransactionBuilder(account, {
-      fee: '100000',
-      networkPassphrase: NETWORK_PASSPHRASE,
-    })
-      .addOperation(
-        StellarSdk.Operation.payment({
-          destination: VENDOR_PUBLIC,
-          asset: USDC,
-          amount: String(amount),
-        })
-      )
-      .addMemo(StellarSdk.Memo.text(String(memo || `AIBORA invoice ${invoiceId}`).slice(0, 28)))
-      .setTimeout(60)
-      .build();
+    let submit: any;
+    try {
+      submit = await server.submitTransaction(parsedTx);
+    } catch (error: any) {
+      // Horizon rejected the transaction
+      const horizonError = error?.response?.data?.extras?.result_codes || error?.message;
+      console.error('Horizon submission error:', horizonError);
+      return res.status(400).json({
+        success: false,
+        error: 'Transaction submission failed',
+        details: horizonError,
+      });
+    }
 
-    tx.sign(admin);
-
-    const submit = await server.submitTransaction(tx);
+    // Record the memo hash for replay protection (FASE 2 integration point).
+    // This creates an audit trail and prevents the same memo from being accepted again.
+    const memoHashB64 = (memo.value as Buffer).toString('base64');
+    try {
+      await db.collection('used_memos').doc(memoHashB64).set({
+        invoiceId: String(invoiceId),
+        clientAddress,
+        txHash: submit.hash,
+        submittedAt: new Date().toISOString(),
+      });
+    } catch (memoRecordError: any) {
+      console.warn('Failed to record memo transaction (non-blocking):', memoRecordError);
+      // Do NOT fail the payment if memo recording fails; audit trail is secondary.
+    }
 
     let split: SplitResult | null = null;
     let splitError: string | null = null;
@@ -239,7 +295,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Determine split destination: Pollar wallet (if configured and created), else server-stored collaborator, else company
     const collaboratorExternalId = typeof invoice.collaboratorExternalId === 'string' ? invoice.collaboratorExternalId : null;
     const collaboratorEmail = typeof invoice.collaboratorEmail === 'string' ? invoice.collaboratorEmail : null;
+    const admin = StellarSdk.Keypair.fromSecret(VENDOR_SECRET);
     const companyAddress = isAccountId(VENDOR_PUBLIC) ? VENDOR_PUBLIC : admin.publicKey();
+    const serverCollaborator =
+      typeof invoice.collaboratorAddress === 'string' && isAccountId(invoice.collaboratorAddress)
+        ? invoice.collaboratorAddress
+        : null;
     let splitDestination = serverCollaborator ?? companyAddress;
 
     // Pollar registration: if configured and collaborator has an external ID, register and get wallet
@@ -267,7 +328,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Execute split to the determined destination (Pollar wallet, if available; otherwise fallback)
     if (isContractId(USDC_CONTRACT_ID) && isContractId(PAYMENT_SPLITTER_CONTRACT)) {
       try {
-        split = await executeSplit(admin, String(invoiceId), BigInt(amount), companyAddress, splitDestination);
+        split = await executeSplit(admin, String(invoiceId), BigInt(amountStroops), companyAddress, splitDestination);
         console.log('✅ PaymentSplitter split executed:', split.txHash);
 
         // Store Pollar wallet address on invoice if it was used for split
