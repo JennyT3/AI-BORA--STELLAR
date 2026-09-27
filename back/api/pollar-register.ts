@@ -10,6 +10,7 @@
  * Requires POLLAR_SECRET_KEY (server-side only). Never expose it via VITE_*.
  */
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { getFirestore } from 'firebase-admin/firestore';
 import { registerPollarUser, isPollarConfigured } from '../services/pollar.js';
 import { applyCors, verifyFirebaseIdToken, checkRateLimit } from './_lib/security.js';
 
@@ -45,17 +46,51 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     });
   }
 
-  const { externalId, email, firstName, lastName } = req.body || {};
-
-  if (!externalId || typeof externalId !== 'string' || externalId.length > 255) {
-    return res.status(400).json({ error: 'externalId (string, <=255 chars) is required' });
-  }
+  const { email, firstName, lastName } = req.body || {};
+  // H5 fix: externalId is NOT trusted from the request body.
+  // It is read from Firestore (source of truth) or generated server-side.
 
   if (email !== undefined && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return res.status(400).json({ error: 'Invalid email' });
   }
 
   try {
+    // H5 fix: Read the collaborator's Pollar registration from Firestore.
+    // This is the source of truth — only admins can write here, and users can only
+    // write their own pollarExternalId once (protected by Firestore rules).
+    const db = getFirestore();
+    const collaboratorDoc = await db.collection('collaborators').doc(session.uid).get();
+
+    let externalId: string;
+
+    if (collaboratorDoc.exists) {
+      const data = collaboratorDoc.data();
+      if (data?.pollarExternalId) {
+        // Already registered. Return existing wallet info.
+        // (In production, consider querying Pollar to refresh, but for now reuse)
+        externalId = data.pollarExternalId;
+        console.log(`[Pollar] User ${session.uid} already registered with externalId ${externalId}`);
+      } else {
+        // Document exists but no pollarExternalId yet.
+        // This is the first-time registration flow.
+        // Generate or use a server-side pattern for externalId.
+        externalId = `pollar_${session.uid}_${Date.now()}`;
+        // Save it to Firestore so future requests reuse the same ID
+        await db.collection('collaborators').doc(session.uid).set({
+          pollarExternalId: externalId,
+          pollarRegisteredAt: new Date(),
+        }, { merge: true });
+      }
+    } else {
+      // No collaborator doc yet. Create one with the externalId.
+      externalId = `pollar_${session.uid}_${Date.now()}`;
+      await db.collection('collaborators').doc(session.uid).set({
+        pollarExternalId: externalId,
+        pollarRegisteredAt: new Date(),
+      });
+    }
+
+    // Now register with Pollar using the server-validated externalId
     const result = await registerPollarUser({ externalId, email, firstName, lastName, withWallet: true });
 
     return res.status(201).json({

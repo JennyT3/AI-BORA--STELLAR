@@ -62,7 +62,19 @@ service cloud.firestore {
     // Collaborators - Read for authenticated, write for admins
     match /collaborators/{collaboratorId} {
       allow read: if isAuthenticated();
-      allow write: if isAdmin();
+
+      // H5 fix: Allow users to write their own pollarExternalId (once, at registration)
+      // but prevent overwriting an existing ID and prevent writing other users' profiles
+      allow write: if isAdmin() ||
+        (isOwner(collaboratorId) &&
+         // Can only set pollarExternalId if it doesn't already exist (create, not update)
+         (!resource.data.exists || !resource.data.pollarExternalId) &&
+         // Can only write pollarExternalId field (security: prevent other field injection)
+         request.resource.data.keys().hasOnly(['pollarExternalId', 'pollarRegisteredAt']) &&
+         // externalId must be non-empty string
+         request.resource.data.pollarExternalId is string &&
+         request.resource.data.pollarExternalId.size() > 0 &&
+         request.resource.data.pollarExternalId.size() <= 255);
     }
 
     // Payments - Only involved parties can access

@@ -7,6 +7,7 @@
  * authorize a collaborator's off-ramp and record their Pollar Stellar address.
  */
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { getFirestore } from 'firebase-admin/firestore';
 import { verifyPollarToken, isPollarConfigured } from '../services/pollar.js';
 import { applyCors, verifyFirebaseIdToken, checkRateLimit } from './_lib/security.js';
 
@@ -45,6 +46,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
+    // H5 fix: Verify that the user has a registered Pollar account (pollarExternalId in Firestore)
+    // before accepting a token. This ensures the token belongs to a known collaborator.
+    const db = getFirestore();
+    const collaboratorDoc = await db.collection('collaborators').doc(session.uid).get();
+
+    if (!collaboratorDoc.exists || !collaboratorDoc.data()?.pollarExternalId) {
+      return res.status(422).json({
+        error: 'Pollar not configured',
+        message: 'Your Pollar account is not yet registered. Call /api/pollar-register first.',
+      });
+    }
+
     const result = await verifyPollarToken(token.trim());
 
     return res.status(200).json({
