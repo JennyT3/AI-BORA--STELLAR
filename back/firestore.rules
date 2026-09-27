@@ -127,16 +127,23 @@ service cloud.firestore {
     // SECURITY FIX (27/Sep/2026): collaboratorAddress must NOT be set by client.
     // It is derived server-side by /api/stellar-pay from Firestore; any attempt
     // to set it client-side is rejected. See C1 audit finding.
+    // Backend write-only fields (set by stellar-pay.ts after payment):
+    //   - pollarWalletAddress: Stellar address of Pollar custodial wallet for split
+    //   - pollarSplitTxHash: Soroban transaction hash of Pollar split execution
+    //   - pollarSplitExecutedAt: ISO timestamp of split confirmation
     match /invoices/{id} {
       allow read: if isAuthenticated();
       allow create: if isAuthenticated() &&
         isValidAmount(request.resource.data.totalAmount) &&
         isValidStatus(request.resource.data.status) &&
-        !request.resource.data.keys().hasAny(['collaboratorAddress', 'collaboratorExternalId', 'collaboratorEmail']);
+        !request.resource.data.keys().hasAny(['collaboratorAddress', 'collaboratorExternalId', 'collaboratorEmail', 'pollarWalletAddress', 'pollarSplitTxHash', 'pollarSplitExecutedAt']);
       allow update: if isAuthenticated() &&
         (isAdmin() || isOwner(resource.data.createdBy) || isOwner(resource.data.clientId)) &&
         isValidStatus(request.resource.data.status) &&
-        !request.resource.data.keys().hasAny(['collaboratorAddress', 'collaboratorExternalId', 'collaboratorEmail']);
+        !request.resource.data.keys().hasAny(['collaboratorAddress', 'collaboratorExternalId', 'collaboratorEmail']) &&
+        // Allow pollar fields only from backend/admin (secure update path)
+        (!request.resource.data.keys().hasAny(['pollarWalletAddress', 'pollarSplitTxHash', 'pollarSplitExecutedAt']) ||
+         isAdmin());
       allow delete: if isAdmin();
     }
 

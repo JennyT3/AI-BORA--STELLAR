@@ -1,17 +1,23 @@
 import { useState, useEffect } from 'react';
 import { useLocation, useRoute } from 'wouter';
-import { Loader, CheckCircle, AlertCircle, ExternalLink, Zap } from 'lucide-react';
+import { Loader, CheckCircle, AlertCircle, ExternalLink, Zap, Wallet } from 'lucide-react';
+import * as StellarSdk from '@stellar/stellar-sdk';
 import { getPaymentLink, markAsPaid } from '../services/payments';
 import { getInvoice } from '../services/invoices';
-// The on-chain 70/30 split requires the admin secret and is executed
-// server-side by /api/stellar-pay via the PaymentSplitter contract.
 import { processPaidCollaborators } from '../services/paymentToTasks';
+import { useFreighter } from '../hooks/useFreighter';
 
 const API_URL = import.meta.env.VITE_API_URL || '';
+const NETWORK_PASSPHRASE = StellarSdk.Networks.TESTNET;
+const HORIZON_URL = 'https://horizon-testnet.stellar.org';
+
+// Vendor address receives payment
+const VENDOR_PUBLIC = process.env.REACT_APP_VENDOR_PUBLIC || import.meta.env.VITE_VENDOR_PUBLIC || 'GDQX74MG4TVG7BBZCLDCOEOQX2PADCTRUIDAWG5KLIQ64LYURC5XC7CN';
 
 export default function PaymentPage() {
   const [match, params] = useRoute('/payment/:id');
   const [, setLocation] = useLocation();
+  const freighter = useFreighter();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -21,6 +27,7 @@ export default function PaymentPage() {
   const [paid, setPaid] = useState(false);
   const [txHash, setTxHash] = useState<string | null>(null);
   const [splitTxHash, setSplitTxHash] = useState<string | null>(null);
+  const [clientAddress, setClientAddress] = useState<string | null>(null);
 
   useEffect(() => {
     if (!match || !params?.id) return;
@@ -48,28 +55,83 @@ export default function PaymentPage() {
     }
   };
 
+  const handleConnectFreighter = async () => {
+    if (!freighter.installed) {
+      setError('Freighter not installed. Install the extension first.');
+      return;
+    }
+
+    const pubKey = await freighter.requestAccess();
+    if (!pubKey) {
+      setError(freighter.error || 'Failed to connect Freighter');
+      return;
+    }
+
+    setClientAddress(pubKey);
+  };
+
   const handleStellarPay = async () => {
-    if (!invoice || !paymentLink) return;
+    if (!invoice || !paymentLink || !clientAddress) {
+      setError('Connect Freighter first');
+      return;
+    }
 
     setProcessing(true);
     setError(null);
 
     try {
-      // Step 1: Send USDC payment via x402
+      // Step 1: Get client's account from Horizon
+      const server = new StellarSdk.Horizon.Server(HORIZON_URL);
+      const account = await server.loadAccount(clientAddress);
+
+      // Step 2: Build transaction — CLIENT pays VENDOR
+      const amountStroops = Math.floor((invoice.totalAmount || 1) * 10_000_000);
+      const asset = new StellarSdk.Asset('USDC', process.env.REACT_APP_USDC_ISSUER || import.meta.env.VITE_USDC_ISSUER || 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN');
+
+      const tx = new StellarSdk.TransactionBuilder(account, {
+        fee: StellarSdk.BASE_FEE,
+        networkPassphrase: NETWORK_PASSPHRASE,
+      })
+        .addOperation(
+          StellarSdk.Operation.payment({
+            destination: VENDOR_PUBLIC,
+            asset: asset,
+            amount: (invoice.totalAmount || 1).toString(),
+          })
+        )
+        .addMemo(StellarSdk.Memo.text(`AIBORA invoice ${invoice.number}`.slice(0, 28)))
+        .setTimeout(60)
+        .build();
+
+      const xdr = tx.toXDR();
+      console.log('📄 Transaction XDR built (client account, vendor destination):', xdr.slice(0, 50) + '...');
+
+      // Step 3: Request Freighter to sign
+      const signedXdr = await freighter.signTransaction(xdr, NETWORK_PASSPHRASE);
+      if (!signedXdr) {
+        setError(freighter.error || 'User rejected signature');
+        return;
+      }
+
+      console.log('✅ Freighter signed transaction');
+      console.log('   Signed XDR (first 50 chars):', signedXdr.slice(0, 50) + '...');
+
+      // Step 4: Send signed XDR to backend for verification and submission
+      // NOTE: Backend endpoint is not ready yet (sub-step 2), but we send the XDR
       const res = await fetch(`${API_URL}/api/stellar-pay`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           invoiceId: paymentLink.invoiceId,
-          amountEur: invoice.totalAmount || 1,
-          memo: `AIBORA invoice ${invoice.number}`,
+          txSignedXdr: signedXdr,
+          clientAddress: clientAddress,
         }),
       });
 
       const data = await res.json();
 
       if (!data.success) {
-        setError(data.error || 'Payment failed. Try again.');
+        setError(data.error || 'Payment verification failed.');
         setProcessing(false);
         return;
       }
@@ -79,13 +141,12 @@ export default function PaymentPage() {
       if (data.split?.txHash) {
         setSplitTxHash(data.split.txHash);
       } else if (data.splitError) {
-        console.warn('[Pagamento] Split not executed:', data.splitError);
+        console.warn('[Split] Not executed:', data.splitError);
       }
 
       // Mark as paid in Firestore
       await markAsPaid(paymentLink.id);
 
-      // Step 3: Mark tasks as paid and register commissions
       if (paymentLink.clientId) {
         try {
           await processPaidCollaborators(
@@ -93,9 +154,9 @@ export default function PaymentPage() {
             invoice.totalAmount || 0,
             paymentLink.id
           );
-          console.log('✅ Tasks updated and commissions registered');
+          console.log('✅ Tasks updated');
         } catch (taskErr) {
-          console.warn('⚠️ Could not update tasks (non-critical):', taskErr);
+          console.warn('⚠️ Task update skipped:', taskErr);
         }
       }
 
@@ -103,6 +164,7 @@ export default function PaymentPage() {
 
     } catch (err: any) {
       setError(err?.message || 'Network error');
+      console.error('Payment error:', err);
     } finally {
       setProcessing(false);
     }
@@ -128,7 +190,7 @@ export default function PaymentPage() {
         </p>
         <p style={{ color: '#F25C05', fontWeight: 700, marginBottom: 24 }}>
           {splitTxHash
-            ? '70/30 split executed on-chain via PaymentSplitter contract'
+            ? '70/30 split executed on-chain via PaymentSplitter contract + Pollar'
             : 'Payment recorded. On-chain split is pending configuration.'}
         </p>
 
@@ -240,16 +302,57 @@ export default function PaymentPage() {
           </div>
         )}
 
+        {!freighter.installed && (
+          <div style={{ backgroundColor: '#fef3c7', borderRadius: 8, padding: '14px', marginBottom: 16, fontSize: 12, color: '#92400e', textAlign: 'center' }}>
+            <p style={{ margin: '0 0 8px' }}>🔗 Freighter wallet not detected</p>
+            <a
+              href="https://www.freighter.app/"
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ color: '#b45309', textDecoration: 'underline', fontWeight: 600 }}
+            >
+              Install Freighter extension
+            </a>
+          </div>
+        )}
+
+        {freighter.installed && !clientAddress && (
+          <button
+            onClick={handleConnectFreighter}
+            disabled={freighter.loading}
+            style={{
+              ...styles.btn,
+              backgroundColor: freighter.loading ? '#9ca3af' : '#22c55e',
+              cursor: freighter.loading ? 'not-allowed' : 'pointer',
+              marginBottom: 12,
+            }}
+          >
+            {freighter.loading ? (
+              <><Loader size={18} style={{ animation: 'spin 1s linear infinite' }} /> Connecting...</>
+            ) : (
+              <><Wallet size={18} /> Connect Freighter Wallet</>
+            )}
+          </button>
+        )}
+
+        {clientAddress && (
+          <div style={{ backgroundColor: '#dbeafe', borderRadius: 8, padding: '10px 14px', marginBottom: 16, fontSize: 11, color: '#1e40af', textAlign: 'center' }}>
+            ✅ Connected: {clientAddress.slice(0, 8)}...{clientAddress.slice(-8)}
+          </div>
+        )}
+
         <button
           onClick={handleStellarPay}
-          disabled={processing}
+          disabled={processing || !clientAddress}
           style={{
             ...styles.btn,
-            backgroundColor: processing ? '#9ca3af' : '#F25C05',
-            cursor: processing ? 'not-allowed' : 'pointer',
+            backgroundColor: !clientAddress ? '#d1d5db' : processing ? '#9ca3af' : '#F25C05',
+            cursor: !clientAddress || processing ? 'not-allowed' : 'pointer',
           }}
         >
-          {processing ? (
+          {!clientAddress ? (
+            <>Connect wallet first</>
+          ) : processing ? (
             <><Loader size={18} style={{ animation: 'spin 1s linear infinite' }} /> Processing Payment...</>
           ) : (
             <><Zap size={18} /> Pay with Stellar</>

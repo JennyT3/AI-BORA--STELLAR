@@ -233,38 +233,57 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     let split: SplitResult | null = null;
     let splitError: string | null = null;
-
-    if (isContractId(USDC_CONTRACT_ID) && isContractId(PAYMENT_SPLITTER_CONTRACT)) {
-      try {
-        const companyAddress = isAccountId(VENDOR_PUBLIC) ? VENDOR_PUBLIC : admin.publicKey();
-        // Split destination priority: server-stored address, else the company
-        // itself (previous behavior). Client input is NEVER trusted here.
-        const collaborator = serverCollaborator ?? companyAddress;
-        split = await executeSplit(admin, String(invoiceId), BigInt(amount), companyAddress, collaborator);
-      } catch (error: any) {
-        splitError = error?.message || 'PaymentSplitter execution failed';
-        console.error('PaymentSplitter error:', error);
-      }
-    } else {
-      splitError = 'PaymentSplitter skipped: PAYMENT_SPLITTER_CONTRACT or USDC_CONTRACT_ID not configured';
-    }
-
     let pollarWallet: any = null;
     let pollarError: string | null = null;
-    // Pollar registration only for the server-derived collaborator identity.
+
+    // Determine split destination: Pollar wallet (if configured and created), else server-stored collaborator, else company
     const collaboratorExternalId = typeof invoice.collaboratorExternalId === 'string' ? invoice.collaboratorExternalId : null;
     const collaboratorEmail = typeof invoice.collaboratorEmail === 'string' ? invoice.collaboratorEmail : null;
-    if (serverCollaborator && isPollarConfigured() && collaboratorExternalId) {
+    const companyAddress = isAccountId(VENDOR_PUBLIC) ? VENDOR_PUBLIC : admin.publicKey();
+    let splitDestination = serverCollaborator ?? companyAddress;
+
+    // Pollar registration: if configured and collaborator has an external ID, register and get wallet
+    if (isPollarConfigured() && collaboratorExternalId) {
       try {
         const registered = await registerPollarUser({
           externalId: collaboratorExternalId,
           email: collaboratorEmail ? collaboratorEmail : undefined,
         });
         pollarWallet = registered.walletAddress || null;
+
+        // CRITICAL: If Pollar wallet was created, use it as the split destination.
+        // This routes the 30% split to the collaborator's custodial Pollar wallet on Stellar.
+        if (pollarWallet && isAccountId(pollarWallet)) {
+          splitDestination = pollarWallet;
+          console.log('✅ Pollar wallet registered:', pollarWallet);
+        }
       } catch (error: any) {
         pollarError = error?.code || error?.message || 'Pollar registration failed';
         console.error('Pollar registration error:', error);
+        // If Pollar registration fails, split destination remains the server-stored collaborator (fallback)
       }
+    }
+
+    // Execute split to the determined destination (Pollar wallet, if available; otherwise fallback)
+    if (isContractId(USDC_CONTRACT_ID) && isContractId(PAYMENT_SPLITTER_CONTRACT)) {
+      try {
+        split = await executeSplit(admin, String(invoiceId), BigInt(amount), companyAddress, splitDestination);
+        console.log('✅ PaymentSplitter split executed:', split.txHash);
+
+        // Store Pollar wallet address on invoice if it was used for split
+        if (pollarWallet && isAccountId(pollarWallet)) {
+          await db.collection('invoices').doc(String(invoiceId)).update({
+            pollarWalletAddress: pollarWallet,
+            pollarSplitTxHash: split.txHash,
+            pollarSplitExecutedAt: new Date().toISOString(),
+          });
+        }
+      } catch (error: any) {
+        splitError = error?.message || 'PaymentSplitter execution failed';
+        console.error('PaymentSplitter error:', error);
+      }
+    } else {
+      splitError = 'PaymentSplitter skipped: PAYMENT_SPLITTER_CONTRACT or USDC_CONTRACT_ID not configured';
     }
 
     return res.status(200).json({
