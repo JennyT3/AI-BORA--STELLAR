@@ -1,6 +1,7 @@
 # SECURITY NOTES — AI BORA (STELLAR)
 
 > **Estado (27/Sep/2026)**: Fase 1 auditoría completada. Historial de git limpiado. Pre-commit + CI scanning implementado.
+> **Hallazgo arquitectónico detectado (27/Sep)**: No existe colección `collaborators` real con vinculos a Firebase Auth UID. Modelo de "colaborador como usuario" no implementado. H5 y panel `/collaborator/:id` bloqueados en arquitectura.
 
 ## ✅ HISTORIAL DE GIT LIMPIADO (27/Sep/2026)
 
@@ -207,3 +208,59 @@ verificó. Una sola sesión activa por archivo de estado (incluido este).
 - [ ] 🟠 Bloque 3 — Passkey server-side: decisión de diseño pendiente
   (¿sustituir por passkey server-side en Firestore, o eliminar y quedarse solo con Firebase Auth?)
 - [ ] Eliminar `server-x402-simple.ts` del script `server` en `package.json` (Fase 2)
+
+## 🔴 HALLAZGO ARQUITECTÓNICO — MODELO DE COLABORADOR (27/Sep/2026)
+
+### Problema
+El sistema **no tiene un modelo real de "colaborador como usuario autenticado"**. Los colaboradores existen solo como campos sueltos dentro de documentos `invoices`:
+- `invoices/{id}.collaboratorExternalId` (string opaco para Pollar)
+- `invoices/{id}.collaboratorEmail` (string suelto)
+- ❌ **No existe:** `collaboratorUid` (vínculo a Firebase Auth)
+- ❌ **No existe:** colección `collaborators/{uid}` usada en la lógica de la app
+
+### Evidencia
+```bash
+# Búsqueda 1: ¿Hay código que use collection('collaborators')?
+$ grep -rn "collection('collaborators')" back/ front/ --include="*.ts"
+# Resultado: VACÍO (solo existe en firestore.rules como colección fantasma)
+
+# Búsqueda 2: ¿Hay un `collaboratorUid` en invoices?
+$ grep -rn "collaboratorUid" back/api/ front/src/ --include="*.ts"
+# Resultado: VACÍO
+
+# Búsqueda 3: ¿Tiene `/collaborator/:id` autenticación real?
+$ grep -rn "useAuth\|getAuth\|onAuthStateChanged" front/src/pages/Collaborator*
+# Resultado: VACÍO
+# El panel Collaborator.tsx línea 10-30 acepta cualquier `:id` de la URL sin validar pertenencia
+```
+
+### Impacto
+1. **Vulnerabilidad de información:** Cualquiera puede acceder a `/collaborator/user-xyz` y ver tareas/ganancias de ese usuario sin autenticación.
+2. **H5 bloqueada:** El fix de H5 (pollar-register.ts) intenta validar ownership leyendo de `collaborators/{uid}`, pero esa entidad no existe en ningún otro punto del sistema. La validación queda sin fundamento.
+3. **C1 incompleto:** stellar-pay.ts registra colaboradores en Pollar usando `invoice.collaboratorExternalId`, pero cuando el colaborador llama `/api/pollar-register`, genera un `pollarExternalId` DIFERENTE. Dos IDs flotando.
+
+### Decisión requerida
+Antes de proseguir con H5 o pollar-register/verify, decidir **cómo se autentica un colaborador**:
+
+**Opción A (Recomendado):** Crear modelo real
+- Colaborador hace signup/login via Firebase Auth → obtiene `uid`
+- Admin vincula `uid` a invoices al asignar tareas: `invoices/{id}.collaboratorUid`
+- `/collaborator/:id` valida que `useAuth().user.uid === params.id` (fail-closed: sin match, 404)
+- `pollar-register.ts` lee de `collaborators/{session.uid}`, no genera IDs
+
+**Opción B (Parche rápido):** Magic-link sin persistencia (como clientes)
+- Colaborador recibe magic-link con token (email + código)
+- Token se valida server-side pero no persiste en Firestore
+- Menos seguro, pero alinea con el patrón cliente-side existente
+
+**Opción C (Dejar sin hacer):** Aceptar que los colaboradores no son usuarios reales
+- Pollar es solo para admins que resuelven manualmente
+- `/collaborator/:id` queda como "internal team URL", no customer-facing
+- Requiere CORS restringido + auth de request (`x-api-key`)
+
+Hoy está en limbo: `/collaborator` es accesible públicamente (Opción C sin la restricción), pero el código asume autenticación real (Opción A).
+
+### Estado actual de commits
+- `d7b4d3d` (fix H5): Asume que existe `collaborators/{uid}` con `pollarExternalId`
+- El commit está técnicamente correcto en su lógica, pero sin fundamento arquitectónico
+- **No revertir**, marcar como "depends on collaborator architecture decision"
