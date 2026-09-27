@@ -6,7 +6,7 @@ export function HeroSection() {
   return (
     <section style={{ backgroundColor: '#0a0a0a', minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
       <div style={{ maxWidth: 1100, margin: '0 auto', padding: '0 24px', textAlign: 'center' }}>
-        
+
         {/* Logo + Brand */}
         <motion.div
           initial={{ opacity: 0, y: 20 }}
@@ -46,12 +46,12 @@ export function HeroSection() {
           transition={{ duration: 0.6, delay: 0.2 }}
           style={{ marginBottom: 24 }}
         >
-          <div style={{ 
-            display: 'inline-flex', 
-            alignItems: 'center', 
-            gap: 8, 
-            backgroundColor: 'rgba(34, 197, 94, 0.1)', 
-            padding: '8px 16px', 
+          <div style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 8,
+            backgroundColor: 'rgba(34, 197, 94, 0.1)',
+            padding: '8px 16px',
             borderRadius: 100,
             border: '1px solid rgba(34, 197, 94, 0.3)'
           }}>
@@ -91,8 +91,8 @@ export function HeroSection() {
         >
           {[
             { icon: Users, label: 'B2B Flow', desc: 'Human clients pay invoices' },
-            { icon: Bot, label: 'x402 Protocol', desc: 'AI agents negotiate & pay' },
-            { icon: Zap, label: 'MPP Direct', desc: 'On-chain micropayments' },
+            { icon: Bot, label: 'Agent Payment', desc: 'AI pays at fixed prices (Stellar)' },
+            { icon: Zap, label: 'MPP Direct', desc: 'Development in progress' },
             { icon: DollarSign, label: '70/30 Split', desc: 'Automatic distribution' },
           ].map((item, i) => {
             const Icon = item.icon;
@@ -221,8 +221,8 @@ export function HeroSection() {
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, flexWrap: 'wrap', fontFamily: 'Montserrat, sans-serif', fontSize: '0.8rem', color: 'rgba(255,255,255,0.7)' }}>
             {[
               { num: '1', text: 'B2B: Client pays invoice', color: '#22c55e' },
-              { num: '2', text: 'x402: AI negotiates price', color: '#F25C05' },
-              { num: '3', text: 'MPP: Direct XLM transfer', color: '#8b5cf6' },
+              { num: '2', text: 'Agent: Pays at fixed prices (Stellar)', color: '#F25C05' },
+              { num: '3', text: 'Split: 70/30 automatic on-chain', color: '#8b5cf6' },
             ].map((step, i) => (
               <span key={i} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                 <span style={{ color: step.color, fontWeight: 700 }}>{step.num}.</span>

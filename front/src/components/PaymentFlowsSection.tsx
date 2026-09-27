@@ -115,20 +115,20 @@ export function PaymentFlowsSection() {
             </div>
 
             <h3 style={{ fontSize: 16, fontWeight: 700, color: '#fff', marginBottom: 12 }}>
-              HTTP 402 Price Negotiation
+              Direct Agent Payment (Fixed Prices)
             </h3>
 
             <ol style={{ color: '#aaa', fontSize: 12, lineHeight: 1.8, paddingLeft: 18, marginBottom: 16 }}>
-              <li> Agent calls your API</li>
-              <li> Server responds 402 + price</li>
-              <li style={{ color: '#F25C05', fontWeight: 600 }}> Agent decides: pay or reject</li>
-              <li> If OK → signs & pays USDC</li>
-              <li> 70/30 split instant</li>
+              <li> Agent knows fixed service prices</li>
+              <li> Builds & signs payment locally</li>
+              <li style={{ color: '#F25C05', fontWeight: 600 }}> Pays directly on Stellar (XLM)</li>
+              <li> Memo prevents replay attacks</li>
+              <li> Service delivery on confirmation</li>
             </ol>
 
             <div style={{ padding: '10px 14px', background: 'rgba(242,92,5,0.1)', borderRadius: 10, border: '1px solid rgba(242,92,5,0.2)' }}>
-              <div style={{ fontSize: 11, color: '#F25C05', fontWeight: 600, marginBottom: 2 }}>🤖 Dynamic pricing</div>
-              <div style={{ fontSize: 10, color: '#666' }}>Agents negotiate before paying</div>
+              <div style={{ fontSize: 11, color: '#F25C05', fontWeight: 600, marginBottom: 2 }}>🤖 Direct payment</div>
+              <div style={{ fontSize: 10, color: '#666' }}>Fixed prices, no negotiation yet</div>
             </div>
 
             <Link href="/agent-x402-demo">

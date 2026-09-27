@@ -12,7 +12,7 @@ const TEAM = [
   {
     name: "Bora AI",
     role: "AI Payment Agent",
-    desc: "Autonomous x402 engine",
+    desc: "Autonomous payments at fixed prices (Stellar XLM)",
     hasImage: false,
     emoji: "🤖",
     isStellar: false
@@ -31,7 +31,7 @@ export function AboutUsSection() {
   return (
     <section style={{ backgroundColor: '#F8F7F4', padding: '80px 16px' }}>
       <div style={{ maxWidth: 1100, margin: '0 auto' }}>
-        
+
         <div style={{ textAlign: 'center', marginBottom: 48 }}>
           <motion.div
             initial={{ width: 0 }}
@@ -93,15 +93,15 @@ export function AboutUsSection() {
                 border: member.isStellar ? '2px solid #14b8a6' : 'none'
               }}>
                 {member.hasImage ? (
-                  <img 
-                    src={member.image} 
+                  <img
+                    src={member.image}
                     alt={member.name}
-                    style={{ 
-                      width: member.isStellar ? 60 : '100%', 
-                      height: member.isStellar ? 60 : '100%', 
-                      objectFit: member.isStellar ? 'contain' : 'cover' 
+                    style={{
+                      width: member.isStellar ? 60 : '100%',
+                      height: member.isStellar ? 60 : '100%',
+                      objectFit: member.isStellar ? 'contain' : 'cover'
                     }}
-                    onError={(e) => { 
+                    onError={(e) => {
                       (e.target as HTMLImageElement).style.display = 'none';
                       if ((e.target as HTMLImageElement).parentElement) {
                         (e.target as HTMLImageElement).parentElement!.innerHTML = `<span style="font-size: 36px;">${member.emoji || member.name.charAt(0)}</span>`;

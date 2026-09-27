@@ -10,7 +10,7 @@ const steps = [
   {
     num: "02",
     title: "Client Pays",
-    desc: "Human client pays invoice OR AI agent pays via x402/MPP"
+    desc: "Human client pays invoice OR AI agent pays at fixed Stellar prices"
   },
   {
     num: "03",
@@ -30,15 +30,15 @@ export function HowItWorksSection() {
   return (
     <section id="stage" style={{ backgroundColor: '#0a0a0a', padding: '80px 16px' }} ref={ref}>
       <div style={{ maxWidth: 1100, margin: '0 auto' }}>
-        
+
         <div style={{ textAlign: 'center', marginBottom: 48 }}>
           <motion.div
             initial={{ width: 0 }}
             animate={isInView ? { width: 60 } : { width: 0 }}
             transition={{ duration: 0.6, delay: 0.2 }}
-            style={{ 
-              height: '3px', 
-              backgroundColor: '#F25C05', 
+            style={{
+              height: '3px',
+              backgroundColor: '#F25C05',
               borderRadius: '2px',
               margin: '0 auto 16px'
             }}

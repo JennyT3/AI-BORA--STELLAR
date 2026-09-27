@@ -24,9 +24,9 @@ export default function AgentDemo() {
           </h1>
         </div>
         <p style={{ color: '#94a3b8', fontSize: 15, lineHeight: 1.7, marginBottom: 32 }}>
-          An autonomous AI agent that discovers services, agrees a maximum price and pays
-          directly on Stellar — no human in the loop. Payments are native XLM transfers
-          with an identifying memo (<code style={{ color: '#F25C05' }}>AI-BORA:&lt;service&gt;</code>).
+          An autonomous AI agent that pays for services directly on Stellar at fixed prices.
+          Payments are native XLM transfers with a security memo hash (<code style={{ color: '#F25C05' }}>hash(AI-BORA:&lt;service&gt;)</code>)
+          to prevent replay attacks. Price negotiation is not yet implemented.
         </p>
 
         <div style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(242,92,5,0.3)', borderRadius: 16, padding: 24, marginBottom: 24 }}>
@@ -34,10 +34,10 @@ export default function AgentDemo() {
             <Terminal size={16} color="#F25C05" /> How the agent pays
           </h2>
           {[
-            { step: '1', text: 'Loads the funded client account from CLIENT_SECRET (env, never committed).' },
-            { step: '2', text: 'Builds a payment transaction: destination = vendor, asset = XLM, memo = AI-BORA:<service>.' },
-            { step: '3', text: 'Signs locally and submits to Horizon testnet.' },
-            { step: '4', text: 'The service is considered paid once the transaction is on-ledger — verifiable by anyone.' },
+            { step: '1', text: 'Loads the funded agent account from CLIENT_SECRET (env, never committed).' },
+            { step: '2', text: 'Builds a payment: destination = vendor, asset = XLM, memo = hash(AI-BORA:<service>).' },
+            { step: '3', text: 'Signs locally and submits to Horizon testnet. Memo is 32-byte hash (no overflow).' },
+            { step: '4', text: 'Payment is on-ledger and verified. Memo prevents this exact service from being paid twice.' },
           ].map((s) => (
             <div key={s.step} style={{ display: 'flex', gap: 12, marginBottom: 12, alignItems: 'flex-start' }}>
               <span style={{ minWidth: 24, height: 24, borderRadius: '50%', background: 'linear-gradient(135deg,#F25C05,#F22283)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700 }}>{s.step}</span>

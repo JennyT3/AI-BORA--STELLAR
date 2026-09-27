@@ -53,15 +53,16 @@ Collaborator completes tasks
 Client pays → /api/stellar-pay (USDC) → PaymentSplitter executes 70/30
 ```
 
-### 2. Autonomous AI agent
+### 2. Autonomous AI agent (direct payment, no price negotiation yet)
 
 ```
 ai/agent.ts loads a funded Stellar account
 Builds a payment transaction (memo: AI-BORA:<service>)
-Submits to Horizon → service is paid on-chain
+Submits directly to Horizon (XLM transfer)
+Memo prevents replay attacks (once-per-service security)
 ```
 
-`ai/x402.ts` provides an x402 payment client for HTTP 402 based flows.
+**Note:** HTTP 402 price negotiation is not implemented yet. The agent currently pays at fixed prices without server-side negotiation. See `back/api/verify-payment.ts` for replay protection structure (awaiting Horizon webhook integration).
 
 ---
 
