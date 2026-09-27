@@ -9,13 +9,21 @@ export const pollarClient: PollarClient | null = POLLAR_PUBLIC_KEY
   ? new PollarClient({ apiKey: POLLAR_PUBLIC_KEY })
   : null;
 
+// Cache the auth state to prevent infinite loops in useSyncExternalStore
+// (Pollar SDK returns a new object on each getAuthState() call)
+let cachedAuthState: AuthState = { step: 'idle' } as AuthState;
+
 export function usePollarAuth(): AuthState {
   return useSyncExternalStore(
     (onChange) => {
       if (!pollarClient) return () => {};
-      return pollarClient.onAuthStateChange(onChange);
+      // Update cache and notify subscriber when auth state changes
+      return pollarClient.onAuthStateChange((newState) => {
+        cachedAuthState = newState;
+        onChange();
+      });
     },
-    () => (pollarClient ? pollarClient.getAuthState() : ({ step: 'idle' } as AuthState)),
-    () => (pollarClient ? pollarClient.getAuthState() : ({ step: 'idle' } as AuthState)),
+    () => cachedAuthState,
+    () => cachedAuthState, // Use cached value for server-side rendering too
   );
 }
