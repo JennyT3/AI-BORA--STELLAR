@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-front:
+    name: Lint & Build (front)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: front/package-lock.json
+
+      - name: Install dependencies
+        working-directory: front
+        run: npm ci
+
+      - name: Typecheck (tsc --noEmit)
+        working-directory: front
+        run: npm run lint
+
+      - name: Production build (vite)
+        working-directory: front
+        run: npm run build
+
+  lint-back:
+    name: Lint (back)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: back/package-lock.json
+
+      - name: Install dependencies
+        working-directory: back
+        run: npm ci
+
+      - name: Typecheck (tsc --noEmit)
+        working-directory: back
+        run: npm run lint
+
+  lint-ai:
+    name: Lint (ai)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ai/package-lock.json
+
+      - name: Install dependencies
+        working-directory: ai
+        run: npm ci
+
+      - name: Typecheck (tsc --noEmit)
+        working-directory: ai
+        run: npm run lint
+
+  contracts:
+    name: Tests (Soroban contracts)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache cargo registry & target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            contracts/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('contracts/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      - name: Run contract tests
+        working-directory: contracts
+        run: cargo test --workspace
