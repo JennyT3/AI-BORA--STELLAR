@@ -229,6 +229,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
     }
 
+    // Verify asset is USDC (prevent payment in XLM or other assets)
+    // SECURITY: Client controls their browser/wallet — they can construct
+    // any transaction and ask Freighter to sign. Must validate asset explicitly.
+    const txAsset = paymentOp.asset as StellarSdk.Asset;
+    if (
+      !txAsset ||
+      txAsset.code !== 'USDC' ||
+      txAsset.issuer !== USDC_ISSUER
+    ) {
+      return res.status(403).json({
+        success: false,
+        error: 'Invalid asset',
+        message: `Expected USDC (${USDC_ISSUER}), got ${txAsset?.code || 'unknown'} (${txAsset?.issuer || 'unknown'})`,
+      });
+    }
+
     // Verify amount matches invoice
     const txAmount = Math.round(Number(paymentOp.amount) * 1e7);
     if (txAmount !== amountStroops) {
