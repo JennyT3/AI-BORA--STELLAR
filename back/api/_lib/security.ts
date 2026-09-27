@@ -13,6 +13,7 @@
  */
 
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { timingSafeEqual } from 'node:crypto';
 
 // ---------------------------------------------------------------
 // Internal API key gate (same pattern as sign-and-submit.ts)
@@ -33,7 +34,12 @@ export function requireInternalApiKey(req: VercelRequest, res: VercelResponse): 
 
   const providedKey = req.headers['x-api-key'] as string | undefined;
 
-  if (!providedKey || providedKey !== INTERNAL_API_KEY) {
+  // Constant-time comparison (avoids leaking the key via timing probes).
+  const a = Buffer.from(providedKey || '');
+  const b = Buffer.from(INTERNAL_API_KEY);
+  const equal = a.length === b.length && timingSafeEqual(a, b);
+
+  if (!providedKey || !equal) {
     res.status(401).json({ error: 'Unauthorized' });
     return false;
   }
@@ -134,12 +140,25 @@ export async function getFirebaseAdminAuth() {
 }
 
 /**
- * Verifies a Firebase ID token from the `Authorization: Bearer <token>` header.
- * Returns the uid when valid, or null (no response sent — caller decides).
+ * Verified roles that may execute privileged operations.
+ * NOTE (H3/H9 fix): the role MUST come from the server-assigned custom claim
+ * (set via /api/set-admin-claim) — a mere authenticated user is NOT enough.
+ */
+export const PRIVILEGED_ROLES = ['admin', 'salesRep'] as const;
+
+export interface VerifiedSession {
+  uid: string;
+  role: string | null;
+}
+
+/**
+ * Verifies a Firebase ID token from the `Authorization: Bearer <token>` header
+ * and returns the uid AND the role claim (from /api/set-admin-claim) when valid.
+ * Returns null when invalid (no response sent — caller decides).
  */
 export async function verifyFirebaseIdToken(
   req: VercelRequest
-): Promise<{ uid: string } | null> {
+): Promise<VerifiedSession | null> {
   const header = req.headers.authorization as string | undefined;
   if (!header || !header.startsWith('Bearer ')) return null;
   const idToken = header.slice('Bearer '.length).trim();
@@ -148,7 +167,9 @@ export async function verifyFirebaseIdToken(
   try {
     const auth = await getFirebaseAdminAuth();
     const decoded = await auth.verifyIdToken(idToken);
-    return { uid: decoded.uid };
+    // H3/H9 fix: expose the role claim so callers can enforce it.
+    const role = typeof decoded.role === 'string' ? decoded.role : null;
+    return { uid: decoded.uid, role };
   } catch (error) {
     console.error('[Security] Firebase ID token verification failed:', error);
     return null;

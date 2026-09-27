@@ -8,25 +8,28 @@
  */
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { verifyPollarToken, isPollarConfigured } from '../services/pollar.js';
+import { applyCors, verifyFirebaseIdToken, checkRateLimit } from './_lib/security.js';
 
-const ALLOWED_ORIGINS = [
-  'http://localhost:3000',
-  'http://localhost:5173',
-  'http://localhost:4173',
-  'https://ai-bora-stellar.vercel.app',
-  'https://ai-bora-staging.vercel.app',
-];
+// H5 fix: same hardening as pollar-register — Firebase session + rate limit.
+const RATE_LIMIT = { name: 'pollar-verify', limit: 10, windowMs: 60_000 } as const;
+
+// (H5 fix) local duplicate allowlist removed — shared applyCors() is the
+// single source of truth and now also allows https://aibora-api.vercel.app.
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  const origin = req.headers.origin;
-  if (origin && ALLOWED_ORIGINS.includes(origin)) {
-    res.setHeader('Access-Control-Allow-Origin', origin);
+  if (req.method === 'OPTIONS') {
+    applyCors(req, res);
+    return res.status(200).end();
   }
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-
-  if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+
+  applyCors(req, res);
+  if (!checkRateLimit(req, res, RATE_LIMIT)) return;
+
+  const session = await verifyFirebaseIdToken(req);
+  if (!session) {
+    return res.status(401).json({ error: 'Unauthorized: Firebase session required' });
+  }
 
   if (!isPollarConfigured()) {
     return res.status(503).json({

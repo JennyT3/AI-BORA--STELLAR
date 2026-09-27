@@ -24,7 +24,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import * as StellarSdk from '@stellar/stellar-sdk';
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { applyCors, checkRateLimit } from './_lib/security.js';
+import { applyCors, verifyFirebaseIdToken, requireInternalApiKey, PRIVILEGED_ROLES, checkRateLimit } from './_lib/security.js';
 
 const NETWORK_PASSPHRASE = 'Test SDF Network ; September 2015';
 const RPC_URL = 'https://soroban-testnet.stellar.org';
@@ -56,6 +56,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   applyCors(req, res);
   if (!checkRateLimit(req, res, RATE_LIMIT)) return;
+
+  // H8 fix: anchoring writes permanent on-chain data and burns the server
+  // account's XLM. Require a privileged role (admin/salesRep, server-assigned
+  // claim) or the internal API key for server-to-server callers.
+  const session = await verifyFirebaseIdToken(req);
+  const privileged = session && PRIVILEGED_ROLES.includes(session.role as never);
+  if (!privileged && !requireInternalApiKey(req, res)) return;
 
   if (!SERVER_SECRET || !SERVER_SECRET.startsWith('S')) {
     console.error('[AnchorProposal] CRITICAL: server signing key not configured');

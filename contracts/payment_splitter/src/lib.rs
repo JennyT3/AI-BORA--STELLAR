@@ -345,4 +345,50 @@ mod test {
         assert_eq!(admin2, 69);
         assert_eq!(collab2, 30);
     }
+
+    // ============================================================================
+    // AUDIT TEST (27/Sep/2026): H1 Create-Only Guard Verification
+    // ============================================================================
+    // H1 FINDING: execute_split was reejecutable without limit (PoC: 4 calls = 120% payout).
+    // FIX APPLIED: Guard at line 78-80 rejects duplicate payment_id.
+    // This test verifies the fix is present and functional.
+
+    #[test]
+    #[should_panic(expected = "Payment id already exists")]
+    fn test_audit_h1_create_only_guard() {
+        // SECURITY FIX VERIFICATION: Payment records cannot be registered twice.
+        // If this test fails, H1 (double-payout) is NOT fixed.
+        let env = Env::default();
+        let contract_id = env.register(PaymentSplitter, ());
+        let client = PaymentSplitterClient::new(&env, &contract_id);
+
+        let admin = Address::generate(&env);
+        let token = Address::generate(&env);
+        let admin_receiver = Address::generate(&env);
+        let collaborator = Address::generate(&env);
+        let payment_id = String::from_str(&env, "audit-h1-duplicate");
+
+        env.mock_all_auths();
+
+        // First create: should succeed
+        client.create_payment(
+            &admin,
+            &payment_id,
+            &1000000,
+            &token,
+            &admin_receiver,
+            &collaborator,
+        );
+
+        // Second create with same ID: must panic (create-only guard)
+        // If this succeeds, the guard is not implemented and H1 is UNFIXED.
+        client.create_payment(
+            &admin,
+            &payment_id,
+            &1000000,
+            &token,
+            &admin_receiver,
+            &collaborator,
+        );
+    }
 }

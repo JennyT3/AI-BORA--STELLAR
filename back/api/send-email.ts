@@ -1,10 +1,47 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { Resend } from 'resend';
-import { applyCors, verifyFirebaseIdToken, checkRateLimit } from './_lib/security.js';
+import { applyCors, verifyFirebaseIdToken, checkRateLimit, PRIVILEGED_ROLES } from './_lib/security.js';
 
 // Rate limit: 30 emails/min per IP. Legitimate users trigger 1-2 emails;
 // this caps Resend quota burn from a single origin.
 const RATE_LIMIT = { name: 'send-email', limit: 30, windowMs: 60_000 } as const;
+
+// H4 fix: escape all interpolated template data. Templates were inlining
+// templateData raw into HTML (${data.clientName}, href="${data.proposalLink}"),
+// allowing arbitrary markup injection into branded emails.
+function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/**
+ * Deep-escapes every string leaf of templateData before it reaches the
+ * templates. URLs are additionally scheme-checked (http/https/mailto only)
+ * to block href="javascript:..." style injections.
+ */
+function sanitizeTemplateData(data: unknown): Record<string, unknown> {
+  if (!data || typeof data !== 'object') return {};
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(data as Record<string, unknown>)) {
+    if (typeof v === 'string') {
+      const isUrlField = /link|url|href/i.test(k);
+      if (isUrlField && !/^(https?:\/\/|mailto:)/i.test(v.trim())) {
+        out[k] = '';
+        continue;
+      }
+      out[k] = escapeHtml(v);
+    } else if (v && typeof v === 'object') {
+      out[k] = sanitizeTemplateData(v);
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
 
 // Templates a public marketing page may trigger (no key can exist there).
 // Protected by the per-IP rate limit only.
@@ -514,13 +551,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const templateName = String(templateId);
   if (PRIVILEGED_TEMPLATES.includes(templateName)) {
+    // H3 fix: a mere authenticated user is NOT enough. The ID token must
+    // carry a server-assigned privileged role (admin or salesRep), set via
+    // /api/set-admin-claim. Clients (role=client) and unclaimed accounts
+    // cannot send privileged branded emails.
     const session = await verifyFirebaseIdToken(req);
-    if (!session) {
+    const privileged = session && PRIVILEGED_ROLES.includes(session.role as never);
+    if (!privileged) {
       // Fallback for server-to-server callers: internal API key.
       const INTERNAL_API_KEY = process.env.INTERNAL_API_KEY;
       const providedKey = req.headers['x-api-key'] as string | undefined;
       if (!INTERNAL_API_KEY || !providedKey || providedKey !== INTERNAL_API_KEY) {
-        return res.status(401).json({ error: 'Unauthorized' });
+        return res.status(403).json({ error: 'Forbidden: privileged role required' });
       }
     }
   } else if (!PUBLIC_TEMPLATES.includes(templateName)) {
@@ -528,7 +570,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    const templateData = req.body.templateData;
+    // H4 fix: deep-escape all interpolated data before rendering.
+    const templateData = sanitizeTemplateData(req.body.templateData);
     const template = templates[templateName];
     if (!template) {
       return res.status(400).json({ error: 'Template not found' });

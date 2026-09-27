@@ -156,6 +156,38 @@ Firestore y aplica rate limit (mitigación parcial hasta redeploy).
 - [x] Añadir gitleaks job a GitHub Actions CI
 - [x] Fix: payment_splitter.rs — guardia create-only contra double-payout
 
+## ✅ CORRECCIONES POST-AUDITORÍA CRUZADA (27/Sep/2026, sesión Freebuff)
+
+Auditoría paralela (OpenCode) confirmó hallazgos contra código de esta sesión. Aplicados y
+verificados con `tsc --noEmit` (back y front en 0 errores):
+
+- **H3/H9** — `verifyFirebaseIdToken` ahora devuelve `{ uid, role }` y `send-email.ts` exige
+  `role ∈ {admin, salesRep}` (server-assigned vía /api/set-admin-claim) o `x-api-key` para
+  templates privilegiados (403 en caso contrario). Un cliente autenticado ya no puede
+  enviar phishing con la marca.
+- **H4** — `sanitizeTemplateData()`: deep-escape HTML de todo templateData + scheme-check
+  de campos URL (solo http/https/mailto) antes de renderizar templates.
+- **H5** — `pollar-register` / `pollar-verify`: exigen sesión Firebase válida + rate limit
+  10/min. Allowlists locales duplicadas eliminadas (applyCors compartido). Verificado con
+  grep: hoy no hay llamadores front — no rompe ningún flujo.
+- **H8** — `anchor-proposal`: exige rol privilegiado o `x-api-key`; `Quote.tsx` adjunta el
+  ID token. Solo admins/ventas pueden quemar XLM del server en escrituras on-chain.
+- **Timing-safe** — `requireInternalApiKey` compara con `timingSafeEqual` (node:crypto).
+
+### Verificaciones de estado (comandos reales, no fe)
+- `git log --all -p | grep -cE "SBG5|SC2V|SCNA|SCZANG|SEN622"` → **0**; `S[A-Z0-9]{55}` →
+  vacío. El historial LOCAL (reescrito hoy a 3 commits) no contiene claves; el original es
+  irrecuperable, por lo que "5 claves filtradas" ya no es verificable: rotar como higiene,
+  no como respuesta a incidente confirmado. El remoto GitHub conserva el historial viejo
+  (sin push desde la reescritura) — ahí vive el único historial antiguo.
+- Wallet vendor testnet (`GDQX...C7CN` via Horizon): **10.000 XLM nativo, SIN trustline
+  USDC**, última actividad 2026-04-13. Hoy no hay USDC que drenar; el vector se abre si se
+  fondea USDC antes de redeployar el contrato.
+
+### Convención
+Cada entrada con fecha y autor. "✅ Correcto" solo con línea exacta + comando que lo
+verificó. Una sola sesión activa por archivo de estado (incluido este).
+
 ## ⏳ PENDIENTE PARA PRODUCCIÓN
 
 - [ ] 🔴 Desplegar Firestore rules: `firebase deploy --only firestore:rules`
@@ -165,6 +197,13 @@ Firestore y aplica rate limit (mitigación parcial hasta redeploy).
 - [ ] 🟡 Resolver enumeración en `/api/client-magic-link.ts` (404 si email no existe → 200 genérico)
 - [ ] 🟡 Rate limiting: migrar from in-memory Map a Redis/Upstash (garantía en múltiples instancias)
 - [ ] 🟡 Redeploy payment_splitter contract + actualizar PAYMENT_SPLITTER_CONTRACT env var
+  (bloqueante para fondear USDC en la wallet vendor; sin redeploy, cualquier fondeo expone
+  el doble pago C1/H1. Considerar 503 en /api/stellar-pay hasta verificación de pago real —
+  hoy es auto-transferencia vendor→vendor, C2/C3)
+- [ ] 🟠 firestore.rules: impedir que clientes escriban `collaboratorAddress`/campos de pago
+  en invoices (C1 en la cadena completa)
+- [ ] 🟠 AgentRegistry: record_payment sin auth, re-registro resetea total_earned,
+  update_rates acepta negativos (H7) + PII: client_email on-chain (H6, GDPR)
 - [ ] 🟠 Bloque 3 — Passkey server-side: decisión de diseño pendiente
   (¿sustituir por passkey server-side en Firestore, o eliminar y quedarse solo con Firebase Auth?)
 - [ ] Eliminar `server-x402-simple.ts` del script `server` en `package.json` (Fase 2)

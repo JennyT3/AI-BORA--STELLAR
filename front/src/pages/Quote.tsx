@@ -33,14 +33,14 @@ interface ClientData {
 
 export function Quote() {
   const isAdminMode = window.location.href.includes("/admin");
-  
+
   const [quoteNumberInput, setNumberQuoteInput] = useState("ORC-0001");
   const [totalPrice, setPriceTotal] = useState<number>(0);
   const [descontoPercent, setDescontoPercent] = useState<number>(0);
   const [discountAmount, setDescontoAmount] = useState<number>(0);
   const [marcas, setMarcas] = useState<MarcaData[]>([{ id: "1", name: "", social: [], services: [] }]);
   const [client, setClient] = useState<ClientData>({ name: "", company: "", email: "", phone: "", taxId: "", address: "" });
-  
+
   const [step, setStep] = useState<'form' | 'generating' | 'success'>('form');
   const [pdfUrl, setPdfUrl] = useState<string>("");
   const [proposalLink, setProposalLink] = useState<string>("");
@@ -75,7 +75,7 @@ export function Quote() {
     } catch {
       return [
         "Social Media Management",
-        "Content Creation", 
+        "Content Creation",
         "Paid Advertising",
         "SEO Optimization",
         "Web Development",
@@ -89,42 +89,42 @@ export function Quote() {
   const allServices = getAllServices();
 
   const toggleRede = (marcaId: string, redeId: string) => {
-    setMarcas(prev => prev.map(m => 
-      m.id !== marcaId ? m : { 
-        ...m, 
-        social: m.social.includes(redeId) ? m.social.filter(r => r !== redeId) : [...m.social, redeId] 
+    setMarcas(prev => prev.map(m =>
+      m.id !== marcaId ? m : {
+        ...m,
+        social: m.social.includes(redeId) ? m.social.filter(r => r !== redeId) : [...m.social, redeId]
       }
     ));
   };
 
   const toggleService = (marcaId: string, service: string) => {
-    setMarcas(prev => prev.map(m => 
-      m.id !== marcaId ? m : { 
-        ...m, 
-        services: m.services.includes(service) ? m.services.filter(s => s !== service) : [...m.services, service] 
+    setMarcas(prev => prev.map(m =>
+      m.id !== marcaId ? m : {
+        ...m,
+        services: m.services.includes(service) ? m.services.filter(s => s !== service) : [...m.services, service]
       }
     ));
   };
 
   const adicionarMarca = () => setMarcas(prev => [...prev, { id: Date.now().toString(), name: "", social: [], services: [] }]);
-  const removerMarca = (id: string) => { 
-    if (marcas.length > 1) setMarcas(prev => prev.filter(m => m.id !== id)); 
+  const removerMarca = (id: string) => {
+    if (marcas.length > 1) setMarcas(prev => prev.filter(m => m.id !== id));
   };
 
   const svgToBase64 = (svg: string): string => `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`;
-  
+
   const loadImageAsBase64 = async (url: string): Promise<string | null> => {
-    try { 
-      const response = await fetch(url); 
-      const blob = await response.blob(); 
-      return new Promise((resolve) => { 
-        const reader = new FileReader(); 
-        reader.onloadend = () => resolve(reader.result as string); 
-        reader.onerror = () => resolve(null); 
-        reader.readAsDataURL(blob); 
-      }); 
-    } catch { 
-      return null; 
+    try {
+      const response = await fetch(url);
+      const blob = await response.blob();
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(reader.result as string);
+        reader.onerror = () => resolve(null);
+        reader.readAsDataURL(blob);
+      });
+    } catch {
+      return null;
     }
   };
 
@@ -132,106 +132,106 @@ export function Quote() {
     const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
     const pW = 210, pH = 297;
     const logoBase64 = await loadImageAsBase64("/logo.png");
-    const redeIconMap: Record<string, string> = {}; 
+    const redeIconMap: Record<string, string> = {};
     SOCIAL.forEach(r => redeIconMap[r.id] = svgToBase64(r.svg));
 
-    doc.setFillColor(255, 255, 255); 
+    doc.setFillColor(255, 255, 255);
     doc.rect(0, 0, pW, 38, "F");
-    doc.setFillColor(242, 92, 5); 
+    doc.setFillColor(242, 92, 5);
     doc.rect(0, 37.5, pW, 0.8, "F");
-    
+
     if (logoBase64) doc.addImage(logoBase64, "PNG", 12, 7, 24, 24);
-    
-    doc.setTextColor(26, 26, 26); 
-    doc.setFontSize(17); 
-    doc.setFont("helvetica", "bold"); 
+
+    doc.setTextColor(26, 26, 26);
+    doc.setFontSize(17);
+    doc.setFont("helvetica", "bold");
     doc.text("AI BORA", 40, 18);
-    doc.setFontSize(7.5); 
-    doc.setFont("helvetica", "normal"); 
-    doc.setTextColor(140, 140, 140); 
+    doc.setFontSize(7.5);
+    doc.setFont("helvetica", "normal");
+    doc.setTextColor(140, 140, 140);
     doc.text("Marketing Digital & Criativo", 40, 24);
-    
-    doc.setTextColor(26, 26, 26); 
-    doc.setFontSize(13); 
-    doc.setFont("helvetica", "bold"); 
+
+    doc.setTextColor(26, 26, 26);
+    doc.setFontSize(13);
+    doc.setFont("helvetica", "bold");
     doc.text("QUOTE", 198, 13, { align: "right" });
-    doc.setFontSize(8); 
-    doc.setFont("helvetica", "normal"); 
-    doc.setTextColor(90, 90, 90); 
-    doc.text("No. " + quoteNumberInput, 198, 20, { align: "right" }); 
-    doc.text("Date: " + createdAtStr, 198, 26, { align: "right" }); 
+    doc.setFontSize(8);
+    doc.setFont("helvetica", "normal");
+    doc.setTextColor(90, 90, 90);
+    doc.text("No. " + quoteNumberInput, 198, 20, { align: "right" });
+    doc.text("Date: " + createdAtStr, 198, 26, { align: "right" });
     doc.text("Valid until: " + dataValidadeStr, 198, 32, { align: "right" });
 
     let y = 46;
-    doc.setFontSize(7.5); 
-    doc.setFont("helvetica", "bold"); 
-    doc.setTextColor(242, 92, 5); 
+    doc.setFontSize(7.5);
+    doc.setFont("helvetica", "bold");
+    doc.setTextColor(242, 92, 5);
     doc.text("CLIENT DETAILS", 14, y);
-    doc.setDrawColor(242, 92, 5); 
-    doc.setLineWidth(0.4); 
+    doc.setDrawColor(242, 92, 5);
+    doc.setLineWidth(0.4);
     doc.line(14, y + 1.5, 196, y + 1.5);
-    y += 5; 
-    doc.setFillColor(247, 245, 243); 
+    y += 5;
+    doc.setFillColor(247, 245, 243);
     doc.rect(14, y, 182, 32, "F");
-    
-    const lbl = (label: string, value: string, x: number, yy: number) => { 
-      doc.setFontSize(8.5); 
-      doc.setFont("helvetica", "bold"); 
-      doc.setTextColor(26, 26, 26); 
-      doc.text(label, x, yy); 
-      doc.setFont("helvetica", "normal"); 
-      doc.setTextColor(70, 70, 70); 
-      doc.text(value || "—", x + 22, yy); 
+
+    const lbl = (label: string, value: string, x: number, yy: number) => {
+      doc.setFontSize(8.5);
+      doc.setFont("helvetica", "bold");
+      doc.setTextColor(26, 26, 26);
+      doc.text(label, x, yy);
+      doc.setFont("helvetica", "normal");
+      doc.setTextColor(70, 70, 70);
+      doc.text(value || "—", x + 22, yy);
     };
-    
-    lbl("Name:", client.name, 18, y + 8); 
-    lbl("Company:", client.company, 107, y + 8); 
-    lbl("Tax ID:", client.taxId, 18, y + 16); 
-    lbl("Email:", client.email, 107, y + 16); 
-    lbl("Phone:", client.phone, 18, y + 24); 
+
+    lbl("Name:", client.name, 18, y + 8);
+    lbl("Company:", client.company, 107, y + 8);
+    lbl("Tax ID:", client.taxId, 18, y + 16);
+    lbl("Email:", client.email, 107, y + 16);
+    lbl("Phone:", client.phone, 18, y + 24);
     lbl("Address:", client.address, 107, y + 24);
 
     y += 40;
-    doc.setFontSize(7.5); 
-    doc.setFont("helvetica", "bold"); 
-    doc.setTextColor(242, 92, 5); 
+    doc.setFontSize(7.5);
+    doc.setFont("helvetica", "bold");
+    doc.setTextColor(242, 92, 5);
     doc.text("BRANDS AND SERVICES", 14, y);
-    doc.setLineWidth(0.4); 
-    doc.line(14, y + 1.5, 196, y + 1.5); 
+    doc.setLineWidth(0.4);
+    doc.line(14, y + 1.5, 196, y + 1.5);
     y += 7;
 
     for (let mi = 0; mi < marcas.length; mi++) {
-      const marca = marcas[mi]; 
+      const marca = marcas[mi];
       if (y > 248) { doc.addPage(); y = 18; }
-      
+
       const subtotalMarca = marcas.length > 0 ? subtotalComDesconto / marcas.length : 0;
-      doc.setFillColor(242, 92, 5); 
+      doc.setFillColor(242, 92, 5);
       doc.rect(14, y, 182, 9, "F");
-      doc.setTextColor(255, 255, 255); 
-      doc.setFontSize(8.5); 
+      doc.setTextColor(255, 255, 255);
+      doc.setFontSize(8.5);
       doc.setFont("helvetica", "bold");
       const nameMarca = marca.name ? marca.name.toUpperCase() : "BRAND " + (mi + 1);
-      doc.text("BRAND: " + nameMarca, 18, y + 6.2); 
+      doc.text("BRAND: " + nameMarca, 18, y + 6.2);
       y += 13;
 
       if (marca.social.length > 0) {
-        doc.setFontSize(7); 
-        doc.setFont("helvetica", "bold"); 
-        doc.setTextColor(100, 100, 100); 
-        doc.text("SOCIAL MEDIA:", 18, y); 
+        doc.setFontSize(7);
+        doc.setFont("helvetica", "bold");
+        doc.setTextColor(100, 100, 100);
+        doc.text("SOCIAL MEDIA:", 18, y);
         y += 4;
         let rx = 18;
         for (const redeId of marca.social) {
-          const rede = SOCIAL.find(r => r.id === redeId); 
+          const rede = SOCIAL.find(r => r.id === redeId);
           if (!rede) continue;
           const pilW = Math.max(doc.getTextWidth(rede.name) + 14, 24);
           doc.setFillColor(rede.id === "instagram" ? 225 : rede.id === "facebook" ? 24 : rede.id === "tiktok" ? 0 : rede.id === "linkedin" ? 10 : rede.id === "youtube" ? 255 : 0, rede.id === "instagram" ? 48 : rede.id === "facebook" ? 119 : rede.id === "tiktok" ? 0 : rede.id === "linkedin" ? 102 : rede.id === "youtube" ? 0 : 0, rede.id === "instagram" ? 108 : rede.id === "facebook" ? 242 : rede.id === "tiktok" ? 0 : rede.id === "linkedin" ? 194 : rede.id === "youtube" ? 0 : 0);
           doc.roundedRect(rx, y, pilW, 7, 2, 2, "F");
           try { doc.addImage(redeIconMap[rede.id], "PNG", rx + 1.5, y + 1, 5, 5); } catch (_) {}
-          doc.setTextColor(255, 255, 255); 
-          doc.setFontSize(6.5); 
-          doc.setFont("helvetica", "bold"); 
-          doc.text(rede.name, rx + 8, y + 5); 
+          doc.setTextColor(255, 255, 255);
+          doc.setFontSize(6.5);
+          doc.setFont("helvetica", "bold");
+          doc.text(rede.name, rx + 8, y + 5);
           rx += pilW + 3;
           if (rx > 178) { rx = 18; y += 9; }
         }
@@ -239,64 +239,64 @@ export function Quote() {
       }
 
       if (marca.services.length > 0) {
-        autoTable(doc, { 
-          startY: y, 
-          head: [["#", "Services included", subtotalMarca.toFixed(2) + " USDC ex VAT"]], 
-          body: marca.services.map((s, i) => [(i + 1).toString(), s, ""]), 
-          theme: "plain", 
-          headStyles: { fillColor: [26, 26, 26], textColor: [255, 255, 255], fontSize: 7.5, fontStyle: "bold", cellPadding: 3 }, 
-          bodyStyles: { fontSize: 8, textColor: [40, 40, 40], cellPadding: 3 }, 
-          columnStyles: { 0: { cellWidth: 8, halign: "center" }, 1: { cellWidth: 148 }, 2: { cellWidth: 26, halign: "right" } }, 
-          alternateRowStyles: { fillColor: [250, 248, 246] }, 
-          margin: { left: 14, right: 14 }, 
-          tableLineColor: [220, 215, 210], 
-          tableLineWidth: 0.2 
+        autoTable(doc, {
+          startY: y,
+          head: [["#", "Services included", subtotalMarca.toFixed(2) + " USDC ex VAT"]],
+          body: marca.services.map((s, i) => [(i + 1).toString(), s, ""]),
+          theme: "plain",
+          headStyles: { fillColor: [26, 26, 26], textColor: [255, 255, 255], fontSize: 7.5, fontStyle: "bold", cellPadding: 3 },
+          bodyStyles: { fontSize: 8, textColor: [40, 40, 40], cellPadding: 3 },
+          columnStyles: { 0: { cellWidth: 8, halign: "center" }, 1: { cellWidth: 148 }, 2: { cellWidth: 26, halign: "right" } },
+          alternateRowStyles: { fillColor: [250, 248, 246] },
+          margin: { left: 14, right: 14 },
+          tableLineColor: [220, 215, 210],
+          tableLineWidth: 0.2
         });
         y = (doc as any).lastAutoTable?.finalY + 8;
       } else {
-        doc.setFillColor(250, 248, 246); 
+        doc.setFillColor(250, 248, 246);
         doc.rect(14, y, 182, 8, "F");
-        doc.setTextColor(160, 160, 160); 
-        doc.setFontSize(7.5); 
-        doc.setFont("helvetica", "italic"); 
-        doc.text("Services to be defined per commercial proposal", 18, y + 5.5); 
+        doc.setTextColor(160, 160, 160);
+        doc.setFontSize(7.5);
+        doc.setFont("helvetica", "italic");
+        doc.text("Services to be defined per commercial proposal", 18, y + 5.5);
         y += 14;
       }
       y += 3;
     }
 
     if (y > 235) { doc.addPage(); y = 18; }
-    doc.setFontSize(7.5); 
-    doc.setFont("helvetica", "bold"); 
-    doc.setTextColor(242, 92, 5); 
+    doc.setFontSize(7.5);
+    doc.setFont("helvetica", "bold");
+    doc.setTextColor(242, 92, 5);
     doc.text("FINANCIAL SUMMARY", 14, y);
-    doc.setLineWidth(0.4); 
-    doc.line(14, y + 1.5, 196, y + 1.5); 
+    doc.setLineWidth(0.4);
+    doc.line(14, y + 1.5, 196, y + 1.5);
     y += 7;
-    
-    doc.setFillColor(242, 92, 5); 
+
+    doc.setFillColor(242, 92, 5);
     doc.roundedRect(120, y, 76, 22, 3, 3, "F");
-    doc.setTextColor(255, 255, 255); 
-    doc.setFontSize(7); 
-    doc.setFont("helvetica", "normal"); 
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(7);
+    doc.setFont("helvetica", "normal");
     doc.text("MONTHLY TOTAL (incl. 23% VAT)", 158, y + 7, { align: "center" });
-    doc.setFontSize(17); 
-    doc.setFont("helvetica", "bold"); 
+    doc.setFontSize(17);
+    doc.setFont("helvetica", "bold");
     doc.text(totalWithDescuento.toFixed(2) + " USDC", 194, y + 18, { align: "right" });
 
     let ty = y + 4;
-    const linhaFin = (label: string, amount: string, bold: boolean, color: [number, number, number]) => { 
-      doc.setFontSize(8.5); 
-      doc.setFont("helvetica", bold ? "bold" : "normal"); 
-      doc.setTextColor(color[0], color[1], color[2]); 
-      doc.text(label, 14, ty); 
-      doc.text(amount, 115, ty, { align: "right" }); 
-      doc.setDrawColor(225, 220, 215); 
-      doc.setLineWidth(0.2); 
-      doc.line(14, ty + 1.5, 115, ty + 1.5); 
-      ty += 7; 
+    const linhaFin = (label: string, amount: string, bold: boolean, color: [number, number, number]) => {
+      doc.setFontSize(8.5);
+      doc.setFont("helvetica", bold ? "bold" : "normal");
+      doc.setTextColor(color[0], color[1], color[2]);
+      doc.text(label, 14, ty);
+      doc.text(amount, 115, ty, { align: "right" });
+      doc.setDrawColor(225, 220, 215);
+      doc.setLineWidth(0.2);
+      doc.line(14, ty + 1.5, 115, ty + 1.5);
+      ty += 7;
     };
-    
+
     linhaFin("Subtotal (ex VAT):", subtotalComDesconto.toFixed(2) + " USDC", false, [80, 80, 80]);
     if (descuentoAplicado > 0) linhaFin("Discount:", "- " + descuentoAplicado.toFixed(2) + " USDC", false, [242, 92, 5]);
     linhaFin("VAT (23%):", vatComDesconto.toFixed(2) + " USDC", false, [80, 80, 80]);
@@ -304,49 +304,49 @@ export function Quote() {
 
     ty += 6;
     if (ty > 238) { doc.addPage(); ty = 18; }
-    doc.setFillColor(247, 245, 243); 
+    doc.setFillColor(247, 245, 243);
     doc.rect(14, ty, 182, 54, "F");
-    doc.setFontSize(7.5); 
-    doc.setFont("helvetica", "bold"); 
-    doc.setTextColor(26, 26, 26); 
+    doc.setFontSize(7.5);
+    doc.setFont("helvetica", "bold");
+    doc.setTextColor(26, 26, 26);
     doc.text("COMMERCIAL TERMS", 18, ty + 8);
-    doc.setDrawColor(242, 92, 5); 
-    doc.setLineWidth(0.3); 
+    doc.setDrawColor(242, 92, 5);
+    doc.setLineWidth(0.3);
     doc.line(18, ty + 10, 192, ty + 10);
-    
+
     const conds = [
-      "Scope: Delivery of services as detailed above for " + marcas.length + " brand" + (marcas.length > 1 ? "s" : "") + ".", 
-      "Term: 3-month trial + annual contract with automatic renewal.", 
-      "Payment: Monthly by bank transfer or direct debit by the 5th of each month.", 
-      "Validity: This quote is valid until " + dataValidadeStr + " (10 calendar days from issue).", 
-      "Termination: 30 days' written notice after the trial period.", 
+      "Scope: Delivery of services as detailed above for " + marcas.length + " brand" + (marcas.length > 1 ? "s" : "") + ".",
+      "Term: 3-month trial + annual contract with automatic renewal.",
+      "Payment: Monthly by bank transfer or direct debit by the 5th of each month.",
+      "Validity: This quote is valid until " + dataValidadeStr + " (10 calendar days from issue).",
+      "Termination: 30 days' written notice after the trial period.",
       "Intellectual property: All created content belongs to the client after full payment."
     ];
-    
-    doc.setFontSize(7.8); 
-    doc.setFont("helvetica", "normal"); 
-    doc.setTextColor(60, 60, 60); 
-    let cy = ty + 17; 
-    conds.forEach(c => { 
-      doc.text("•  " + c, 18, cy, { maxWidth: 174 }); 
-      cy += 6.5; 
+
+    doc.setFontSize(7.8);
+    doc.setFont("helvetica", "normal");
+    doc.setTextColor(60, 60, 60);
+    let cy = ty + 17;
+    conds.forEach(c => {
+      doc.text("•  " + c, 18, cy, { maxWidth: 174 });
+      cy += 6.5;
     });
 
     const totalPages = (doc as any).internal.getNumberOfPages();
-    for (let p = 1; p <= totalPages; p++) { 
-      doc.setPage(p); 
-      doc.setDrawColor(220, 220, 220); 
-      doc.setLineWidth(0.3); 
-      doc.line(14, pH - 18, 196, pH - 18); 
-      doc.setTextColor(100, 100, 100); 
-      doc.setFontSize(7.5); 
-      doc.setFont("helvetica", "normal"); 
-      doc.text("AI BORA, Lda  |  Tax ID: 319918645  |  geral@aibora.pt  |  +351 936 021 747  |  www.aibora.pt", 105, pH - 12, { align: "center" }); 
-      doc.setFontSize(6.5); 
-      doc.setTextColor(160, 160, 160); 
-      doc.text("This quote is not an invoice. Subject to formal written acceptance.", 105, pH - 7, { align: "center" }); 
-      doc.setTextColor(190, 190, 190); 
-      doc.text(p + " / " + totalPages, 196, pH - 7, { align: "right" }); 
+    for (let p = 1; p <= totalPages; p++) {
+      doc.setPage(p);
+      doc.setDrawColor(220, 220, 220);
+      doc.setLineWidth(0.3);
+      doc.line(14, pH - 18, 196, pH - 18);
+      doc.setTextColor(100, 100, 100);
+      doc.setFontSize(7.5);
+      doc.setFont("helvetica", "normal");
+      doc.text("AI BORA, Lda  |  Tax ID: 319918645  |  geral@aibora.pt  |  +351 936 021 747  |  www.aibora.pt", 105, pH - 12, { align: "center" });
+      doc.setFontSize(6.5);
+      doc.setTextColor(160, 160, 160);
+      doc.text("This quote is not an invoice. Subject to formal written acceptance.", 105, pH - 7, { align: "center" });
+      doc.setTextColor(190, 190, 190);
+      doc.text(p + " / " + totalPages, 196, pH - 7, { align: "right" });
     }
 
     return doc;
@@ -364,7 +364,7 @@ export function Quote() {
 
     setStep('generating');
     console.log('[Proposal] Starting PDF generation...');
-    
+
     try {
       console.log('[Proposal] Creating PDF...');
       const doc = await createPdf();
@@ -416,9 +416,15 @@ export function Quote() {
       // lose the proposal — it just stays unanchored (verify page will show
       // "Document Not Found" for it).
       try {
+        // H8 fix: anchoring now requires a privileged session server-side.
+        const { auth } = await import('../services/firebase');
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (auth.currentUser) {
+          headers['Authorization'] = `Bearer ${await auth.currentUser.getIdToken()}`;
+        }
         const anchorRes = await fetch(`${import.meta.env.VITE_API_URL || ''}/api/anchor-proposal`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({ proposalId: id, pdfHash }),
         });
         const anchorData = await anchorRes.json().catch(() => ({} as any));
@@ -442,9 +448,9 @@ export function Quote() {
       if (client.email) {
         console.log('[Proposal] Sending email...');
         sendProposalLinkEmail(
-          client.email, 
-          client.name, 
-          link, 
+          client.email,
+          client.name,
+          link,
           dataValidadeStr
         ).catch((e) => console.log('[Proposal] Email error:', e));
       }
@@ -488,7 +494,7 @@ export function Quote() {
             onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
           />
         )}
-        
+
         <main style={{ flex: 1, padding: '40px', marginLeft: isAdminMode ? (sidebarCollapsed ? 80 : 280) : 0, fontFamily: 'Montserrat, sans-serif' }}>
 
           <div style={{ maxWidth: 600, margin: '0 auto' }}>
@@ -514,7 +520,7 @@ export function Quote() {
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              
+
               <button onClick={openPDF} style={buttonStyle('#fff', colors.orange)}>
                 <div style={iconStyle(`${colors.orange}15`, colors.orange)}>
                   <FileText size={28} color={colors.orange} />
@@ -631,11 +637,11 @@ export function Quote() {
           onCloseMobile={() => setSidebarCollapsed(true)}
         />
       )}
-      
-      <main style={{ 
-        flex: 1, 
-        padding: isMobile ? '16px' : '40px', 
-        marginLeft: isAdminMode ? (sidebarCollapsed ? (isMobile ? 0 : 80) : (isMobile ? 0 : 280)) : 0, 
+
+      <main style={{
+        flex: 1,
+        padding: isMobile ? '16px' : '40px',
+        marginLeft: isAdminMode ? (sidebarCollapsed ? (isMobile ? 0 : 80) : (isMobile ? 0 : 280)) : 0,
         overflow: 'auto',
         width: '100%',
         transition: 'margin-left 0.3s ease'
@@ -649,7 +655,7 @@ export function Quote() {
           </p>
 
           <div style={{ display: 'grid', gap: isMobile ? 12 : 20, background: 'white', padding: isMobile ? 16 : 32, borderRadius: isMobile ? 12 : 20, boxShadow: '0 4px 20px rgba(0,0,0,0.05)' }}>
-            
+
             <div>
               <label style={{ fontSize: 14, fontWeight: 700, color: colors.dark, marginBottom: 8, display: 'block' }}>
                 Quote Number
@@ -777,10 +783,10 @@ export function Quote() {
               </div>
 
               {marcas.map((marca, index) => (
-                <div key={marca.id} style={{ 
-                  border: '2px solid #eee', 
-                  borderRadius: 12, 
-                  padding: 20, 
+                <div key={marca.id} style={{
+                  border: '2px solid #eee',
+                  borderRadius: 12,
+                  padding: 20,
                   marginBottom: 16,
                   background: '#fafafa'
                 }}>
@@ -929,9 +935,9 @@ export function Quote() {
               </div>
             </div>
 
-            <div style={{ 
-              background: `linear-gradient(135deg, ${colors.orange}15 0%, ${colors.magenta}15 100%)`, 
-              padding: 20, 
+            <div style={{
+              background: `linear-gradient(135deg, ${colors.orange}15 0%, ${colors.magenta}15 100%)`,
+              padding: 20,
               borderRadius: 12,
               marginTop: 20,
               border: `2px solid ${colors.orange}`
@@ -984,7 +990,7 @@ export function Quote() {
                 <>Create Proposal</>
               )}
             </button>
-            
+
             {!client.name && (
               <p style={{ marginTop: 8, color: colors.orange, fontSize: 12, textAlign: 'center' }}>
                 ⚠️ Please enter client name
@@ -998,7 +1004,7 @@ export function Quote() {
           </div>
         </div>
       </main>
-      
+
       <style>{`
         .spin { animation: spin 1s linear infinite; }
         @keyframes spin { to { transform: rotate(360deg); } }

@@ -112,14 +112,19 @@ service cloud.firestore {
     }
 
     // Invoices - admin + owner, status updates controlled
+    // SECURITY FIX (27/Sep/2026): collaboratorAddress must NOT be set by client.
+    // It is derived server-side by /api/stellar-pay from Firestore; any attempt
+    // to set it client-side is rejected. See C1 audit finding.
     match /invoices/{id} {
       allow read: if isAuthenticated();
       allow create: if isAuthenticated() &&
         isValidAmount(request.resource.data.totalAmount) &&
-        isValidStatus(request.resource.data.status);
+        isValidStatus(request.resource.data.status) &&
+        !request.resource.data.keys().hasAny(['collaboratorAddress', 'collaboratorExternalId', 'collaboratorEmail']);
       allow update: if isAuthenticated() &&
         (isAdmin() || isOwner(resource.data.createdBy) || isOwner(resource.data.clientId)) &&
-        isValidStatus(request.resource.data.status);
+        isValidStatus(request.resource.data.status) &&
+        !request.resource.data.keys().hasAny(['collaboratorAddress', 'collaboratorExternalId', 'collaboratorEmail']);
       allow delete: if isAdmin();
     }
 
