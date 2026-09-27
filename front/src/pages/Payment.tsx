@@ -24,48 +24,20 @@ export default function PaymentPage() {
 
   useEffect(() => {
     if (!match || !params?.id) return;
-    
-    const id = params.id;
-    
-    if (id === 'test' || id === 'demo') {
-      setPaymentLink({ id: 'test', invoiceId: 'test-invoice', clientId: 'test-client' });
-      setInvoice({
-        number: 'TEST-2026-001',
-        description: 'AI BORA Demo Invoice',
-        dueDate: '15/04/2026',
-        totalAmount: 1.00,
-        clientId: 'test-client',
-        status: 'pending'
-      });
-      setLoading(false);
-      return;
-    }
-    
-    loadPaymentData(id);
+    loadPaymentData(params.id);
   }, [params?.id]);
 
   const loadPaymentData = async (id: string) => {
     setLoading(true);
     try {
       const link = await getPaymentLink(id);
-      
+
       if (!link) {
-        if (id === 'test' || id === 'demo') {
-          setPaymentLink({ id: 'test', invoiceId: 'test-invoice', clientId: 'test-client' });
-          setInvoice({
-            number: 'TEST-2026-001',
-            description: 'Demo Invoice - No payment required',
-            dueDate: '15/04/2026',
-            totalAmount: 1.00,
-            clientId: 'test-client'
-          });
-          setLoading(false);
-          return;
-        }
         setError('Payment link not found');
+        setLoading(false);
         return;
       }
-      
+
       setPaymentLink(link);
       const invoiceDate = await getInvoice(link.invoiceId);
       setInvoice(invoiceDate);
@@ -78,10 +50,10 @@ export default function PaymentPage() {
 
   const handleStellarPay = async () => {
     if (!invoice || !paymentLink) return;
-    
+
     setProcessing(true);
     setError(null);
-    
+
     try {
       // Step 1: Send USDC payment via x402
       const res = await fetch(`${API_URL}/api/stellar-pay`, {
@@ -93,15 +65,15 @@ export default function PaymentPage() {
           memo: `AIBORA invoice ${invoice.number}`,
         }),
       });
-      
+
       const data = await res.json();
-      
+
       if (!data.success) {
         setError(data.error || 'Payment failed. Try again.');
         setProcessing(false);
         return;
       }
-      
+
       setTxHash(data.txHash);
 
       if (data.split?.txHash) {
@@ -112,7 +84,7 @@ export default function PaymentPage() {
 
       // Mark as paid in Firestore
       await markAsPaid(paymentLink.id);
-      
+
       // Step 3: Mark tasks as paid and register commissions
       if (paymentLink.clientId) {
         try {
@@ -126,9 +98,9 @@ export default function PaymentPage() {
           console.warn('⚠️ Could not update tasks (non-critical):', taskErr);
         }
       }
-      
+
       setPaid(true);
-      
+
     } catch (err: any) {
       setError(err?.message || 'Network error');
     } finally {
@@ -159,7 +131,7 @@ export default function PaymentPage() {
             ? '70/30 split executed on-chain via PaymentSplitter contract'
             : 'Payment recorded. On-chain split is pending configuration.'}
         </p>
-        
+
         {txHash && (
           <div style={{ marginBottom: 16 }}>
             <p style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}>Payment Transaction:</p>
@@ -174,7 +146,7 @@ export default function PaymentPage() {
             </a>
           </div>
         )}
-        
+
         {splitTxHash && (
           <div style={{ marginBottom: 16 }}>
             <p style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}>Split Transaction:</p>
@@ -189,7 +161,7 @@ export default function PaymentPage() {
             </a>
           </div>
         )}
-        
+
         <button
           onClick={() => setLocation(`/c/${paymentLink?.clientId}`)}
           style={{ ...styles.btn, marginTop: 24, backgroundColor: '#1b1c1b' }}

@@ -45,7 +45,7 @@ export function CTAFooterSection() {
       setSubmitStatus('success');
       setFormData({ name: '', nameNegocio: '', phone: '', email: '', message: '' });
       setTimeout(() => setSubmitStatus('idle'), 3000);
-      
+
     } catch (error) {
       console.error('Failed to submit:', error);
       setSubmitStatus('error');
@@ -64,7 +64,7 @@ export function CTAFooterSection() {
   return (
     <section id="contact" style={{ backgroundColor: '#F8F7F4', padding: '80px 16px' }}>
       <div style={{ maxWidth: 1100, margin: '0 auto' }} ref={ref}>
-        
+
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={isInView ? { opacity: 1, y: 0 } : { opacity: 0, y: 20 }}
@@ -78,7 +78,7 @@ export function CTAFooterSection() {
           }}
         >
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 48 }}>
-            
+
             <div>
               <div style={{ marginBottom: 24 }}>
                 <div style={{ width: 36, height: 3, backgroundColor: '#F25C05', marginBottom: 16, borderRadius: 2 }} />
@@ -90,7 +90,7 @@ export function CTAFooterSection() {
                 </p>
               </div>
 
-              <a 
+              <a
                 href="/agent-x402-demo"
                 style={{
                   display: 'flex',
@@ -119,9 +119,9 @@ export function CTAFooterSection() {
                 </div>
               </a>
 
-              <a 
-                href="https://github.com" 
-                target="_blank" 
+              <a
+                href="https://github.com"
+                target="_blank"
                 rel="noopener noreferrer"
                 style={{
                   display: 'flex',
@@ -168,9 +168,9 @@ export function CTAFooterSection() {
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                   <div>
                     <label style={{ display: 'block', fontFamily: 'Montserrat, sans-serif', fontSize: 11, fontWeight: 700, color: '#1A1A1A', marginBottom: 4 }}>Name *</label>
-                    <input 
-                      type="text" 
-                      id="name" 
+                    <input
+                      type="text"
+                      id="name"
                       required
                       value={formData.name}
                       onChange={handleChange}
@@ -180,9 +180,9 @@ export function CTAFooterSection() {
                   </div>
                   <div>
                     <label style={{ display: 'block', fontFamily: 'Montserrat, sans-serif', fontSize: 11, fontWeight: 700, color: '#1A1A1A', marginBottom: 4 }}>Business *</label>
-                    <input 
-                      type="text" 
-                      id="nomeNegocio" 
+                    <input
+                      type="text"
+                      id="nameNegocio"
                       required
                       value={formData.nameNegocio}
                       onChange={handleChange}
@@ -195,9 +195,9 @@ export function CTAFooterSection() {
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                   <div>
                     <label style={{ display: 'block', fontFamily: 'Montserrat, sans-serif', fontSize: 11, fontWeight: 700, color: '#1A1A1A', marginBottom: 4 }}>Mobile *</label>
-                    <input 
-                      type="tel" 
-                      id="phone" 
+                    <input
+                      type="tel"
+                      id="phone"
                       required
                       value={formData.phone}
                       onChange={handleChange}
@@ -207,9 +207,9 @@ export function CTAFooterSection() {
                   </div>
                   <div>
                     <label style={{ display: 'block', fontFamily: 'Montserrat, sans-serif', fontSize: 11, fontWeight: 700, color: '#1A1A1A', marginBottom: 4 }}>Email</label>
-                    <input 
-                      type="email" 
-                      id="email" 
+                    <input
+                      type="email"
+                      id="email"
                       value={formData.email}
                       onChange={handleChange}
                       placeholder="you@example.com"
@@ -220,8 +220,8 @@ export function CTAFooterSection() {
 
                 <div>
                   <label style={{ display: 'block', fontFamily: 'Montserrat, sans-serif', fontSize: 11, fontWeight: 700, color: '#1A1A1A', marginBottom: 4 }}>Message</label>
-                  <textarea 
-                    id="message" 
+                  <textarea
+                    id="message"
                     rows={3}
                     value={formData.message}
                     onChange={handleChange}
@@ -235,7 +235,7 @@ export function CTAFooterSection() {
                     Sent successfully!
                   </div>
                 )}
-                
+
                 {submitStatus === 'error' && (
                   <div style={{ backgroundColor: '#fee2e2', border: '1px solid #ef4444', color: '#b91c1c', padding: '10px 12px', borderRadius: 8, fontSize: 13, fontFamily: 'Montserrat' }}>
                     Something went wrong. Try again.

@@ -1,49 +1,42 @@
 import { motion } from 'framer-motion';
 import { ExternalLink } from 'lucide-react';
 
+// Real transactions from AI BORA Agent v3.0 (verified on Stellar testnet)
 const transactions = [
   {
-    tx: '227828308b72a57f6df4ab4346ad7f9811a682bc3eee7cfc30c1011fe89de549',
-    type: 'Payment',
-    amount: '10,000 XLM',
-    from: 'GDG...',
-    to: 'GAZJ...',
-    time: '2 min ago',
+    tx: '3a31b5c770f70a60dfe8f81296fd3a68d4d2512c39845543e67cf96ac84e9eaf',
+    type: 'Service Payment',
+    amount: '0.05 XLM',
+    service: 'marketing-plan',
+    memo: 'AI-BORA:marketing-plan',
+    time: '2026-09-27',
     status: 'Confirmed'
   },
   {
-    tx: '5a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a',
-    type: 'Payment',
-    asset: 'USDC',
-    amount: '1,000 USDC',
-    time: '5 min ago',
+    tx: '9273147efc90d4e104c91ef72cf3cb5a4c5aa26ee75e30231677a0bd1d744b3a',
+    type: 'Service Payment',
+    amount: '0.03 XLM',
+    service: 'sales-script',
+    memo: 'AI-BORA:sales-script',
+    time: '2026-09-27',
     status: 'Confirmed'
   },
   {
-    tx: '1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b',
-    type: 'Split',
-    amount: '50 XLM',
-    from: 'GAZJ...',
-    to: 'GDG...',
-    time: '10 min ago',
-    status: 'Confirmed'
-  },
-  {
-    tx: '2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c',
-    type: 'Payment',
-    amount: '25 USDC',
-    from: 'GDG...',
-    to: 'GAZJ...',
-    time: '15 min ago',
+    tx: '8793987d314d3b7089c3777145ec6aee3f6be5894343bbf442a49712a51b3fac',
+    type: 'Service Payment',
+    amount: '0.10 XLM',
+    service: 'contract-draft',
+    memo: 'AI-BORA:contract-draft',
+    time: '2026-09-27',
     status: 'Confirmed'
   }
 ];
 
 export function StellarTransactionMarquee() {
   return (
-    <div style={{ 
-      overflow: 'hidden', 
-      backgroundColor: '#0a0a0a', 
+    <div style={{
+      overflow: 'hidden',
+      backgroundColor: '#0a0a0a',
       padding: '32px 0',
       borderBottom: '1px solid rgba(34, 197, 94, 0.2)'
     }}>
@@ -51,17 +44,20 @@ export function StellarTransactionMarquee() {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginBottom: 8 }}>
           <div style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: '#22c55e', boxShadow: '0 0 12px #22c55e' }} />
           <span style={{ fontFamily: 'Montserrat, sans-serif', fontSize: 12, fontWeight: 700, color: '#22c55e', letterSpacing: '0.1em', textTransform: 'uppercase' }}>
-            Live on Stellar Testnet
+            Real Transactions on Stellar Testnet
           </span>
         </div>
-        <a 
+        <p style={{ fontFamily: 'monospace', fontSize: 11, color: 'rgba(255,255,255,0.5)', margin: 0, marginBottom: 8 }}>
+          Autonomous AI Agent Payments (verified, Sep 27, 2026)
+        </p>
+        <a
           href="https://stellar.expert/explorer/testnet"
           target="_blank"
           rel="noopener noreferrer"
-          style={{ 
-            fontFamily: 'monospace', 
-            fontSize: 11, 
-            color: 'rgba(255,255,255,0.5)', 
+          style={{
+            fontFamily: 'monospace',
+            fontSize: 11,
+            color: 'rgba(255,255,255,0.5)',
             textDecoration: 'none',
             display: 'inline-flex',
             alignItems: 'center',
@@ -91,12 +87,12 @@ export function StellarTransactionMarquee() {
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-              <span style={{ 
-                padding: '4px 10px', 
-                backgroundColor: 'rgba(34, 197, 94, 0.2)', 
-                color: '#22c55e', 
-                fontSize: 11, 
-                fontWeight: 700, 
+              <span style={{
+                padding: '4px 10px',
+                backgroundColor: 'rgba(34, 197, 94, 0.2)',
+                color: '#22c55e',
+                fontSize: 11,
+                fontWeight: 700,
                 borderRadius: 20,
                 fontFamily: 'Montserrat, sans-serif'
               }}>
@@ -106,15 +102,21 @@ export function StellarTransactionMarquee() {
                 ✓ {tx.status}
               </span>
             </div>
-            
+
             <div style={{ color: '#ffffff', fontFamily: 'monospace', fontSize: 14, fontWeight: 600, marginBottom: 8 }}>
               {tx.amount}
             </div>
-            
+
+            {(tx as any).service && (
+              <div style={{ color: 'rgba(255,255,255,0.7)', fontSize: 11, marginBottom: 4 }}>
+                Service: <span style={{ fontFamily: 'monospace' }}>{(tx as any).service}</span>
+              </div>
+            )}
+
             <div style={{ color: 'rgba(255,255,255,0.5)', fontSize: 11, fontFamily: 'monospace', marginBottom: 8, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               TX: {tx.tx.slice(0, 28)}...
             </div>
-            
+
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ color: 'rgba(255,255,255,0.4)', fontSize: 11 }}>{tx.time}</span>
               <a

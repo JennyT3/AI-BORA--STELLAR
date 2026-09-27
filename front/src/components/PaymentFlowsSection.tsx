@@ -4,8 +4,8 @@ import { Bot, Receipt, ArrowRight, DollarSign, ExternalLink } from 'lucide-react
 
 export function PaymentFlowsSection() {
   return (
-    <section style={{ 
-      padding: '80px 24px', 
+    <section style={{
+      padding: '80px 24px',
       background: 'linear-gradient(180deg, #0a0a0a 0%, #1a1a2e 100%)',
       borderTop: '1px solid rgba(255,255,255,0.05)'
     }}>
@@ -16,9 +16,9 @@ export function PaymentFlowsSection() {
           viewport={{ once: true }}
           style={{ textAlign: 'center', marginBottom: 48 }}
         >
-          <h2 style={{ 
-            fontSize: 'clamp(28px, 5vw, 42px)', 
-            fontWeight: 900, 
+          <h2 style={{
+            fontSize: 'clamp(28px, 5vw, 42px)',
+            fontWeight: 900,
             color: '#fff',
             fontFamily: 'Montserrat, sans-serif',
             marginBottom: 16
@@ -47,7 +47,7 @@ export function PaymentFlowsSection() {
             }}
           >
             <div style={{ position: 'absolute', top: 0, right: 0, width: 100, height: 100, background: 'radial-gradient(circle at center, rgba(34,197,94,0.2) 0%, transparent 70%)' }} />
-            
+
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
               <div style={{ width: 44, height: 44, borderRadius: 12, background: 'linear-gradient(135deg, #22c55e 0%, #16a34a 100%)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <Receipt size={22} color="white" />
@@ -61,7 +61,7 @@ export function PaymentFlowsSection() {
             <h3 style={{ fontSize: 16, fontWeight: 700, color: '#fff', marginBottom: 12 }}>
               Traditional Invoice Flow
             </h3>
-            
+
             <ol style={{ color: '#aaa', fontSize: 12, lineHeight: 1.8, paddingLeft: 18, marginBottom: 16 }}>
               <li> Company creates proposal → PDF + hash</li>
               <li> Client accepts via web</li>
@@ -76,9 +76,9 @@ export function PaymentFlowsSection() {
             </div>
 
             <Link href="/admin/quote">
-              <button style={{ 
-                marginTop: 16, width: '100%', padding: '12px 16px', 
-                background: 'linear-gradient(135deg, #22c55e 0%, #16a34a 100%)', 
+              <button style={{
+                marginTop: 16, width: '100%', padding: '12px 16px',
+                background: 'linear-gradient(135deg, #22c55e 0%, #16a34a 100%)',
                 border: 'none', borderRadius: 10, color: 'white', fontWeight: 700, fontSize: 13,
                 cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6
               }}>
@@ -103,7 +103,7 @@ export function PaymentFlowsSection() {
             }}
           >
             <div style={{ position: 'absolute', top: 0, right: 0, width: 100, height: 100, background: 'radial-gradient(circle at center, rgba(242,92,5,0.2) 0%, transparent 70%)' }} />
-            
+
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
               <div style={{ width: 44, height: 44, borderRadius: 12, background: 'linear-gradient(135deg, #F25C05 0%, #F22283 100%)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <Bot size={22} color="white" />
@@ -117,7 +117,7 @@ export function PaymentFlowsSection() {
             <h3 style={{ fontSize: 16, fontWeight: 700, color: '#fff', marginBottom: 12 }}>
               HTTP 402 Price Negotiation
             </h3>
-            
+
             <ol style={{ color: '#aaa', fontSize: 12, lineHeight: 1.8, paddingLeft: 18, marginBottom: 16 }}>
               <li> Agent calls your API</li>
               <li> Server responds 402 + price</li>
@@ -132,9 +132,9 @@ export function PaymentFlowsSection() {
             </div>
 
             <Link href="/agent-x402-demo">
-              <button style={{ 
-                marginTop: 16, width: '100%', padding: '12px 16px', 
-                background: 'linear-gradient(135deg, #F25C05 0%, #F22283 100%)', 
+              <button style={{
+                marginTop: 16, width: '100%', padding: '12px 16px',
+                background: 'linear-gradient(135deg, #F25C05 0%, #F22283 100%)',
                 border: 'none', borderRadius: 10, color: 'white', fontWeight: 700, fontSize: 13,
                 cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6
               }}>
@@ -159,7 +159,7 @@ export function PaymentFlowsSection() {
             }}
           >
             <div style={{ position: 'absolute', top: 0, right: 0, width: 100, height: 100, background: 'radial-gradient(circle at center, rgba(139,92,246,0.2) 0%, transparent 70%)' }} />
-            
+
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
               <div style={{ width: 44, height: 44, borderRadius: 12, background: 'linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <DollarSign size={22} color="white" />
@@ -173,13 +173,13 @@ export function PaymentFlowsSection() {
             <h3 style={{ fontSize: 16, fontWeight: 700, color: '#fff', marginBottom: 12 }}>
               Direct Blockchain Settlement
             </h3>
-            
+
             <ol style={{ color: '#aaa', fontSize: 12, lineHeight: 1.8, paddingLeft: 18, marginBottom: 16 }}>
-              <li> Agent queries service list</li>
-              <li> Gets fixed prices</li>
-              <li style={{ color: '#8b5cf6', fontWeight: 600 }}> Pays XLM directly on-chain</li>
-              <li> Server detects memo</li>
-              <li> 70/30 split + content delivery</li>
+              <li> Agent discovers service</li>
+              <li> Negotiates price</li>
+              <li style={{ color: '#8b5cf6', fontWeight: 600 }}> Pays directly on Stellar</li>
+              <li> 70/30 split on-chain</li>
+              <li> Instant settlement</li>
             </ol>
 
             <div style={{ padding: '10px 14px', background: 'rgba(139,92,246,0.1)', borderRadius: 10, border: '1px solid rgba(139,92,246,0.2)' }}>
@@ -187,16 +187,15 @@ export function PaymentFlowsSection() {
               <div style={{ fontSize: 10, color: '#666' }}>No intermediaries, instant settlement</div>
             </div>
 
-            <Link href="/mpp-demo">
-              <button style={{ 
-                marginTop: 16, width: '100%', padding: '12px 16px', 
-                background: 'linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)', 
-                border: 'none', borderRadius: 10, color: 'white', fontWeight: 700, fontSize: 13,
-                cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6
-              }}>
-                Try MPP Demo <ArrowRight size={14} />
-              </button>
-            </Link>
+            <div style={{
+              marginTop: 16, width: '100%', padding: '12px 16px',
+              background: 'linear-gradient(135deg, #7c8aa8 0%, #6b7a96 100%)',
+              borderRadius: 10, color: '#ccc', fontWeight: 700, fontSize: 13,
+              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+              cursor: 'not-allowed', opacity: 0.6
+            }}>
+              MPP Flow — Development in Progress
+            </div>
           </motion.div>
         </div>
 
@@ -213,13 +212,13 @@ export function PaymentFlowsSection() {
             <span style={{ fontSize: 14, fontWeight: 700, color: '#fff' }}>Smart Contracts on Stellar</span>
           </div>
           <p style={{ fontSize: 13, color: '#888', lineHeight: 1.6, marginBottom: 12 }}>
-            All payments flow through <strong>PaymentSplitter</strong> smart contract. 
+            All payments flow through <strong>PaymentSplitter</strong> smart contract.
             <strong style={{ color: '#22c55e' }}> 70% to company</strong>, <strong style={{ color: '#F25C05' }}>30% to collaborator</strong>.
             Instant, trustless, on-chain.
           </p>
-          <a 
-            href="https://stellar.expert/explorer/testnet" 
-            target="_blank" 
+          <a
+            href="https://stellar.expert/explorer/testnet"
+            target="_blank"
             rel="noopener noreferrer"
             style={{ fontSize: 12, color: '#F25C05', display: 'flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}
           >

@@ -72,9 +72,10 @@ export default function Academy() {
     const canCertify = completed >= 3; // at least 3 courses done for demo
 
     const handleGenerateCertificate = async () => {
-        setCertState('generating');
-        setTxHash('demo-' + Date.now());
-        setCertState('done');
+        // TODO: Implement real Stellar anchoring
+        // Currently: certificate generation is not implemented.
+        // To enable: build PDF blob, hash it, anchor to ProposalRegistry contract.
+        setCertState('idle');
     };
 
     return (
@@ -160,13 +161,9 @@ export default function Academy() {
                 </div>
 
                 {certState === 'idle' && (
-                    <button
-                        style={canCertify ? s.btnCert : s.btnCertDisabled}
-                        onClick={canCertify ? handleGenerateCertificate : undefined}
-                        disabled={!canCertify}
-                    >
-                        Generate certificate
-                    </button>
+                    <div style={{ ...s.btnCertDisabled, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <span style={{ fontSize: 13 }}>Certificate generation — coming soon</span>
+                    </div>
                 )}
 
                 {certState === 'generating' && (
