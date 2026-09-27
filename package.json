@@ -9,5 +9,11 @@
     "preview": "npm --prefix front run preview",
     "lint": "npm --prefix front run lint && npm --prefix back run lint && npm --prefix ai run lint",
     "test:contracts": "cargo test --workspace --manifest-path contracts/Cargo.toml"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
+    "@types/jest": "^30.0.0",
+    "firebase-tools": "^15.31.0",
+    "ts-jest": "^29.4.14"
   }
 }

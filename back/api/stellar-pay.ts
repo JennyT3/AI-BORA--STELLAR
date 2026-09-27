@@ -3,7 +3,7 @@ import * as StellarSdk from '@stellar/stellar-sdk';
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { registerPollarUser, isPollarConfigured } from '../services/pollar.js';
-import { applyCors, checkRateLimit } from './_lib/security.js';
+import { applyCors, checkRateLimit, verifyFirebaseIdToken } from './_lib/security.js';
 
 // Rate limit: payments move real funds. 10/min per IP is generous for
 // legitimate clients and caps abuse of the endpoint.
@@ -162,6 +162,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(404).json({ success: false, error: 'Invoice not found' });
     }
     const invoice = invoiceSnap.data() || {};
+
+    // SECURITY (C1 Layer 2 — Authorization gate):
+    // Verify that the caller is authorized to pay this invoice.
+    // Only the invoice owner or admin can initiate payment.
+    const session = await verifyFirebaseIdToken(req);
+    if (!session) {
+      return res.status(401).json({ error: 'Authentication required' });
+    }
+
+    const invoiceClientId = invoice.clientId;
+    const isOwner = session.uid === invoiceClientId || session.uid === `client:${invoiceClientId}`;
+    const isAdmin = session.role === 'admin';
+
+    if (!isOwner && !isAdmin) {
+      return res.status(403).json({
+        error: 'Forbidden',
+        message: 'You are not authorized to pay this invoice',
+      });
+    }
 
     const totalAmount = Number(invoice.totalAmount);
     if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
