@@ -138,9 +138,19 @@ async function verifyPayment(
   });
 }
 
+const ALLOWED_ORIGINS = [
+  'http://localhost:3000',
+  'http://localhost:5173',
+  'http://localhost:4173',
+  'https://ai-bora-stellar.vercel.app',
+  'https://ai-bora-staging.vercel.app',
+];
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const origin = req.headers.origin;
-  res.setHeader('Access-Control-Allow-Origin', origin || '');
+  if (!origin || ALLOWED_ORIGINS.includes(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin || '');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
