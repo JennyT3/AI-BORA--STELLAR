@@ -14,6 +14,8 @@ import ClientPage from "./pages/Client";
 import CollaboratorPage from "./pages/Collaborator";
 import TasksPage from "./pages/Tasks";
 import Academy from "./pages/academia/Academy";
+import AgentX402Demo from "./pages/AgentX402Demo";
+import MppDemo from "./pages/MppDemo";
 
 export default function App() {
   return (
@@ -38,6 +40,8 @@ export default function App() {
         <Route path="/collaborator/:id" component={CollaboratorPage} />
         <Route path="/admin" component={Admin} />
         <Route path="/academy" component={Academy} />
+        <Route path="/agent-x402-demo" component={AgentX402Demo} />
+        <Route path="/mpp-demo" component={MppDemo} />
         <Route>
           <div style={{minHeight:'100vh',display:'flex',alignItems:'center',justifyContent:'center',backgroundColor:'#f8f7f4',fontFamily:'Montserrat,sans-serif'}}>
             <div style={{textAlign:'center'}}>

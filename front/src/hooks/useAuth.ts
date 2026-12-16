@@ -45,10 +45,8 @@ export function useAuth() {
   const [salesRepReady, setSalesRepReady] = useState(false);
 
   useEffect(() => {
-    // Check JWT session first (sales reps)
     const initSalesRepFromSession = async () => {
       const savedSession = getSession();
-      
       if (savedSession && isSalesRepSession(savedSession)) {
         try {
           const v = await getSalesRep(savedSession.id);
@@ -62,38 +60,27 @@ export function useAuth() {
           clearSession();
         }
       }
-
       setSalesRepReady(true);
     };
 
     initSalesRepFromSession();
 
-    // Firebase Auth listener (admin and sales rep)
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser: FirebaseUser | null) => {
       if (firebaseUser) {
-        // Check if admin or sales rep
         const salesRepDoc = await getDoc(doc(db, 'salesReps', firebaseUser.uid));
-        
         if (salesRepDoc.exists()) {
-          // Vendedor — load Firestore data
           const salesRepData = salesRepDoc.data();
           setAuthenticated(true);
           setCurrentUser({
             id: firebaseUser.uid,
-            name: salesRepData?.name || firebaseUser.email?.split('@')[0] || 'Vendedor',
+            name: salesRepData?.name || firebaseUser.email?.split('@')[0] || 'Sales Rep',
             role: 'salesRep',
             email: firebaseUser.email || ''
           });
-          
-          // Add sales rep to state if missing
           if (!salesRep) {
-            setSalesRep({
-              id: firebaseUser.uid,
-              ...salesRepData
-            } as SalesRep);
+            setSalesRep({ id: firebaseUser.uid, ...salesRepData } as SalesRep);
           }
         } else {
-          // Admin (no sales rep document)
           setAuthenticated(true);
           setCurrentUser({
             id: firebaseUser.uid,
@@ -118,27 +105,14 @@ export function useAuth() {
         await signInWithEmailAndPassword(auth, data, password!);
         return { success: true };
       } catch (err: any) {
-        const msg = err.code === 'auth/invalid-credential'
-          ? 'Incorrect email or password'
-          : 'Could not sign in';
+        const msg = err.code === 'auth/invalid-credential' ? 'Incorrect email or password' : 'Could not sign in';
         return { success: false, error: msg };
       }
     } else if (type === 'salesRep') {
-      // data is the sales rep object returned by login (authService)
       setSalesRep(data);
-      
-      // Create secure JWT (no password stored)
-      const token = createSessionToken({
-        id: data.id,
-        name: data.name,
-        email: data.email || '',
-        role: 'salesRep'
-      });
-      
-      // Persist the token only (not the full sales rep object)
+      const token = createSessionToken({ id: data.id, name: data.name, email: data.email || '', role: 'salesRep' });
       saveSession(token);
       setSessionToken(token);
-      
       return { success: true };
     }
   };
@@ -147,7 +121,6 @@ export function useAuth() {
     if (type === 'admin') {
       await signOut(auth);
     } else {
-      // Clear JWT session and sign out of Firebase
       clearSession();
       setSessionToken(null);
       setSalesRep(null);

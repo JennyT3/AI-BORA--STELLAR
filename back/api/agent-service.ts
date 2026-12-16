@@ -1,17 +1,3 @@
-/**
- * API Endpoint: Paid AI service with an HTTP 402 (x402-style) handshake.
- *
- * Flow:
- *   1. `GET /api/agent-service?service=<id>` respond `402 Payment Required`
- *      with payment requirements (destination, amount, memo, network, session).
- *   2. The AI agent pays on Stellar (XLM) to the vendor with the required memo.
- *   3. `POST /api/agent-service` with `{ sessionId, txHash }` verifies the
- *      payment on-chain via Horizon and returns the service deliverable.
- *
- * This makes the autonomous AI agent (`ai/agent.ts`) pay for a real service
- * instead of just emitting a random payment transaction.
- */
-
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import * as StellarSdk from '@stellar/stellar-sdk';
 

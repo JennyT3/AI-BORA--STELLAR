@@ -20,10 +20,6 @@ const auth = getAuth(app);
 
 export { db, auth };
 
-// ============================================
-// UTILITIES
-// ============================================
-
 export function generateId(): string {
   const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
   let id = '';
@@ -33,36 +29,19 @@ export function generateId(): string {
   return id;
 }
 
-// Alias for backward compatibility
 export const generateProposalId = generateId;
-
-// ============================================
-// RE-EXPORT MODULES (BACKWARD COMPATIBILITY)
-// ============================================
 
 export * from './proposals';
 export * from './clients';
 export * from './tasks';
 export * from './contacts';
 
-// NOTE: Sales rep functions - imported directly from vendedores.ts
-// import { listActiveSalesReps, delegateClientToSalesRep } from './salesReps';
-
-// Re-export for backward compatibility
 import { listActiveSalesReps, delegateClientToSalesRep } from './salesReps';
 export { listActiveSalesReps, delegateClientToSalesRep };
 
-// ============================================
-// EMAIL LOGS (still in firebase.ts due to dependencies)
-// ============================================
-
 export async function createRegistoEmail(data: Partial<any>): Promise<string> {
   const id = 'email-' + generateId();
-  await setDoc(doc(db, 'email_records', id), {
-    ...data,
-    id,
-    sentAt: new Date().toISOString()
-  });
+  await setDoc(doc(db, 'email_records', id), { ...data, id, sentAt: new Date().toISOString() });
   return id;
 }
 
@@ -75,20 +54,13 @@ export async function listRecordsEmailByClient(clientId: string): Promise<any[]>
 
 export async function createInvoiceMonthlyLocal(data: Partial<any>): Promise<string> {
   const id = 'fat-' + generateId();
-  await setDoc(doc(db, 'recurring_invoices', id), {
-    ...data,
-    id,
-    createdAt: new Date().toISOString()
-  });
+  await setDoc(doc(db, 'recurring_invoices', id), { ...data, id, createdAt: new Date().toISOString() });
   return id;
 }
 
 export async function updateInvoiceStatus(id: string, status: string): Promise<void> {
   const { updateDoc, doc } = await import('firebase/firestore');
-  await updateDoc(doc(db, 'recurring_invoices', id), {
-    status,
-    updatedAt: new Date().toISOString()
-  });
+  await updateDoc(doc(db, 'recurring_invoices', id), { status, updatedAt: new Date().toISOString() });
 }
 
 export async function listInvoicesByClient(clientId: string): Promise<any[]> {
