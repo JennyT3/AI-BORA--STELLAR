@@ -88,9 +88,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(404).json({ found: false, agentPublicKey });
     }
 
-    const raw = simulated.result.xdr;
-    const scVal = StellarSdk.xdr.ScVal.fromXDR(raw, 'base64');
-    const native = scValToNative(scVal) as Record<string, unknown> | null;
+    const native = scValToNative(simulated.result.retval) as Record<string, unknown> | null;
 
     if (!native) {
       return res.status(404).json({ found: false, agentPublicKey });
