@@ -3,9 +3,9 @@
  *
  * Funds a collaborator's custodial Pollar wallet on-chain (CAP-33 sponsored createAccount).
  * Restricted to wallets registered via /api/pollar-register (verified against Firestore).
- * Idempotent: skips if the wallet is already funded.
+ * Idempotent: skips if the wallet is already funded or a fund is in progress.
  *
- * Body:  publicKey (Stellar G... address), invoiceId (optional)
+ * Body:  publicKey (Stellar G... address)
  * Auth:  admin Firebase ID token or INTERNAL_API_KEY
  */
 
@@ -13,13 +13,8 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { fundPollarWallet, isPollarConfigured } from '../services/pollar.js';
-import {
-  applyCors,
-  checkRateLimit,
-  verifyFirebaseIdToken,
-  PRIVILEGED_ROLES,
-  requireInternalApiKey,
-} from './_lib/security.js';
+import { applyCors, checkRateLimit, verifyFirebaseIdToken, PRIVILEGED_ROLES, requireInternalApiKey } from './_lib/security.js';
+import { acquirePollarFundLock, releasePollarFundLock } from './_lib/pollarFundLock.js';
 
 const RATE_LIMIT = { name: 'pollar-fund', limit: 10, windowMs: 60_000 } as const;
 
@@ -53,7 +48,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(503).json({ error: 'POLLAR_SECRET_KEY not configured.' });
   }
 
-  const { publicKey, invoiceId } = req.body ?? {};
+  const { publicKey } = req.body ?? {};
 
   if (!publicKey || typeof publicKey !== 'string') return res.status(400).json({ error: 'publicKey required' });
   if (!/^G[A-Z2-7]{55}$/.test(publicKey)) return res.status(400).json({ error: 'Invalid Stellar public key' });
@@ -65,32 +60,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(403).json({ error: 'publicKey is not a registered Pollar collaborator wallet.' });
   }
 
-  const invoiceDoc = registeredSnap.docs[0];
-
-  // Atomic check-and-set: prevent concurrent double-funding via a Firestore transaction.
-  // Two simultaneous requests would race to set pollarWalletFunding=true; only one wins.
-  let shouldFund = false;
-  await db.runTransaction(async (txn) => {
-    const snap = await txn.get(invoiceDoc.ref);
-    const data = snap.data() ?? {};
-    if (data.pollarWalletFunded === true || data.pollarWalletFunding === true) {
-      return;
-    }
-    txn.update(invoiceDoc.ref, { pollarWalletFunding: true });
-    shouldFund = true;
-  });
-
-  if (!shouldFund) {
+  // Per-wallet lock shared with stellar-pay.ts auto-fund — returns true only if lock was acquired.
+  const acquired = await acquirePollarFundLock(publicKey, 'pollar-fund');
+  if (!acquired) {
     return res.status(200).json({ success: true, skipped: true, reason: 'Already funded or in progress', publicKey });
   }
+
+  // Always write the funded flag to the invoice that owns the wallet (the locked one).
+  const lockedInvoice = registeredSnap.docs[0];
 
   try {
     const result = await fundPollarWallet(publicKey);
 
-    const updateRef = invoiceId ? db.collection('invoices').doc(String(invoiceId)) : invoiceDoc.ref;
-    await updateRef.update({
+    await lockedInvoice.ref.update({
       pollarWalletFunded: true,
-      pollarWalletFunding: false,
       pollarWalletFundedAt: new Date().toISOString(),
       pollarStartingBalance: result.startingBalance,
     });
@@ -98,8 +81,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(200).json({ success: true, publicKey: result.publicKey, startingBalance: result.startingBalance });
   } catch (error: any) {
     console.error('[PollarFund] Error:', error);
-    // Release the in-progress lock so a retry is possible.
-    await invoiceDoc.ref.update({ pollarWalletFunding: false }).catch(() => {});
+    await releasePollarFundLock(publicKey);
     return res.status(error?.status ?? 500).json({ success: false, error: error?.message ?? 'Pollar fund failed' });
   }
 }

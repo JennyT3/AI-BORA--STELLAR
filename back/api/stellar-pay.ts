@@ -4,6 +4,7 @@ import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { registerPollarUser, fundPollarWallet, isPollarConfigured } from '../services/pollar.js';
 import { applyCors, checkRateLimit, verifyFirebaseIdToken } from './_lib/security.js';
+import { acquirePollarFundLock, releasePollarFundLock } from './_lib/pollarFundLock.js';
 
 // Rate limit: payments move real funds. 10/min per IP is generous for
 // legitimate clients and caps abuse of the endpoint.
@@ -355,15 +356,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             pollarSplitExecutedAt: new Date().toISOString(),
           });
 
-          try {
-            const funded = await fundPollarWallet(pollarWallet);
-            await db.collection('invoices').doc(String(invoiceId)).update({
-              pollarWalletFunded: true,
-              pollarWalletFundedAt: new Date().toISOString(),
-              pollarStartingBalance: funded.startingBalance,
-            });
-          } catch (fundErr: any) {
-            console.warn('⚠️ Pollar wallet funding failed:', fundErr?.message);
+          // Use the same per-wallet lock as pollar-fund.ts to prevent concurrent double-funding.
+          const fundLockAcquired = await acquirePollarFundLock(pollarWallet, 'stellar-pay').catch(() => false);
+          if (fundLockAcquired) {
+            try {
+              const funded = await fundPollarWallet(pollarWallet);
+              await db.collection('invoices').doc(String(invoiceId)).update({
+                pollarWalletFunded: true,
+                pollarWalletFundedAt: new Date().toISOString(),
+                pollarStartingBalance: funded.startingBalance,
+              });
+            } catch (fundErr: any) {
+              await releasePollarFundLock(pollarWallet).catch(() => {});
+              console.warn('⚠️ Pollar wallet funding failed:', fundErr?.message);
+            }
           }
         }
       } catch (error: any) {
