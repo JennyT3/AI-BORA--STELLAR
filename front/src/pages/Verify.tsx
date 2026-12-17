@@ -176,10 +176,18 @@ export default function VerifyPage() {
           )}
 
           {!isVerified && !isPending && (
-            <div className="ab-alert ab-alert-warn" style={{ marginBottom: 16, flexDirection: 'column' }}>
-              <span>This document hash was not found in the registry.</span>
-              <code style={{ fontSize: 11, wordBreak: 'break-all' }}>Hash: {hash}</code>
-            </div>
+            <>
+              <div className="ab-alert ab-alert-warn" style={{ marginBottom: 16, flexDirection: 'column' }}>
+                <span>This document hash was not found in the registry.</span>
+                <code style={{ fontSize: 11, wordBreak: 'break-all' }}>Hash: {hash}</code>
+              </div>
+              <p className="ab-muted" style={{ fontSize: 13, marginBottom: 12 }}>
+                If you generated this proposal in AI BORA, the anchor may still be pending.
+              </p>
+              <button onClick={checkAgain} disabled={loading} className="ab-btn ab-btn-primary ab-btn-block">
+                {loading ? 'Checking…' : 'Check again'}
+              </button>
+            </>
           )}
 
           {isPending && (

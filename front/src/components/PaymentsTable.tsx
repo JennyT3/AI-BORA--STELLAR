@@ -3,6 +3,27 @@ import { motion, useReducedMotion } from './brand/MotionBits';
 import { EXPLORER_URLS } from '../config/contracts';
 import type { VendorPayment } from '../lib/agentPayments';
 
+export function PaymentsTableSkeleton({ rows = 4 }: { rows?: number }) {
+  return (
+    <div className="ab-table-wrap">
+      <table className="ab-table">
+        <thead>
+          <tr><th>Date (UTC)</th><th>From agent</th><th>Amount</th><th>Service</th><th>Status</th><th>Transaction</th></tr>
+        </thead>
+        <tbody>
+          {Array.from({ length: rows }).map((_, i) => (
+            <tr key={i} className="ab-skeleton-row">
+              {Array.from({ length: 6 }).map((__, j) => (
+                <td key={j}><span className="ab-skeleton" /></td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export function PaymentsTable({ payments }: { payments: VendorPayment[] }) {
   const reduce = useReducedMotion();
   return (

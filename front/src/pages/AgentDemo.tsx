@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'wouter';
 import { Bot, Play, Loader2, CheckCircle2, ExternalLink, AlertCircle, RotateCcw, Terminal, Store, ArrowRight } from 'lucide-react';
 import { Layout, shortAddr, GITHUB_URL } from '../components/brand/Layout';
-import { PaymentsTable } from '../components/PaymentsTable';
+import { PaymentsTable, PaymentsTableSkeleton } from '../components/PaymentsTable';
 import { Reveal, FlowLine, AnimatedCheck, motion, AnimatePresence, useReducedMotion } from '../components/brand/MotionBits';
 import { EXPLORER_URLS } from '../config/contracts';
 import {
@@ -186,7 +186,7 @@ export default function AgentDemo() {
         <div className="ab-container">
           <Reveal className="ab-section-head"><h2 style={{ fontSize: '1.5rem' }}>Recent payments</h2></Reveal>
           <div className="ab-card ab-table-card">
-            {recent === null && <p className="ab-muted">Loading…</p>}
+            {recent === null && <PaymentsTableSkeleton rows={3} />}
             {recent && recent.length === 0 && <p className="ab-muted">No payments to show.</p>}
             {recent && recent.length > 0 && <PaymentsTable payments={recent} />}
           </div>

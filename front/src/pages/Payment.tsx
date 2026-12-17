@@ -170,6 +170,14 @@ function InvoiceCheckout({ paymentLinkId }: { paymentLinkId: string }) {
       const account = await server.loadAccount(clientAddress);
       signal.throwIfAborted();
       const asset = new StellarSdk.Asset('USDC', invoice.usdcIssuer);
+      const hasTrustline = (account.balances as StellarSdk.Horizon.HorizonApi.BalanceLine[]).some(
+        b => b.asset_type !== 'native' && (b as StellarSdk.Horizon.HorizonApi.BalanceLineAsset).asset_code === 'USDC' &&
+          (b as StellarSdk.Horizon.HorizonApi.BalanceLineAsset).asset_issuer === invoice.usdcIssuer,
+      );
+      if (!hasTrustline) {
+        setError('Your wallet does not have a USDC trustline. Open Freighter, go to Assets, and add USDC (issuer ' + shortAddr(invoice.usdcIssuer, 6) + ') before paying.');
+        return;
+      }
       const memo = StellarSdk.hash(Buffer.from(`AI-BORA:invoice:${invoice.invoiceId}`));
       const tx = new StellarSdk.TransactionBuilder(account, {
         fee: StellarSdk.BASE_FEE,

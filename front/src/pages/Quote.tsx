@@ -363,21 +363,17 @@ export function Quote() {
     }
 
     setStep('generating');
-    console.log('[Proposal] Starting PDF generation...');
 
     try {
-      console.log('[Proposal] Creating PDF...');
       const doc = await createPdf();
       const blob = doc.output('blob');
       const url = URL.createObjectURL(blob);
       setPdfUrl(url);
-      console.log('[Proposal] PDF created, generating hash...');
 
       const arrayBuffer = await blob.arrayBuffer();
       const hashBuffer = await crypto.subtle.digest('SHA-256', arrayBuffer);
       const hashArray = Array.from(new Uint8Array(hashBuffer));
       const pdfHash = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-      console.log('[Proposal] Hash:', pdfHash);
 
       const proposalData = {
         client: client.name,
@@ -400,13 +396,10 @@ export function Quote() {
       };
 
       const id = await createProposal(proposalData);
-      console.log('[Proposal] Proposal ID:', id);
-
       const proposalCreated = await getProposal(id);
       const accessToken = proposalCreated?.accessToken || id;
       const link = `${window.location.origin}/proposal/${accessToken}`;
       setProposalLink(link);
-      console.log('[Proposal] Link:', link);
 
       if (!isFirebaseConfigured) {
         setStep('success');
@@ -431,34 +424,25 @@ export function Quote() {
           body: JSON.stringify({ proposalId: id, pdfHash }),
         });
         const anchorData = await anchorRes.json().catch(() => ({} as any));
-        if (anchorRes.ok && anchorData.txHash) {
-          console.log('[Proposal] Anchor tx:', anchorData.txHash, 'status:', anchorData.status);
-          if (anchorData.status === 'SUCCESS') {
-            await updateProposal(id, {
-              anchorTxHash: anchorData.txHash,
-              anchoredAt: new Date().toISOString(),
-            });
-            console.log('[Proposal] Anchor stored in proposal record');
-          }
-        } else {
-          console.warn('[Proposal] Anchoring failed (non-blocking):', anchorData?.error || anchorRes.status);
+        if (anchorRes.ok && anchorData.txHash && anchorData.status === 'SUCCESS') {
+          await updateProposal(id, {
+            anchorTxHash: anchorData.txHash,
+            anchoredAt: new Date().toISOString(),
+          });
         }
-      } catch (anchorErr) {
-        console.warn('[Proposal] Anchoring error (non-blocking):', anchorErr);
+      } catch {
+        // Anchoring is non-blocking; proposal is already saved.
       }
 
       if (client.email) {
-        console.log('[Proposal] Sending email...');
         import('../services/emailService')
           .then(({ sendProposalLinkEmail }) => sendProposalLinkEmail(client.email, client.name, link, dataValidadeStr))
-          .catch((e) => console.log('[Proposal] Email error:', e));
+          .catch(() => { /* email is non-blocking */ });
       }
 
       setStep('success');
-      console.log('[Proposal] Done!');
 
     } catch (err: any) {
-      console.error('[Proposal] Error:', err);
       alert("Error: " + (err?.message || err?.toString() || 'Unknown error'));
       setStep('form');
     }

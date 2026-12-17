@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { Layout, shortAddr } from '../components/brand/Layout';
 import { Reveal, Stagger, Item, FlowLine, CountUp, motion, useReducedMotion } from '../components/brand/MotionBits';
-import { PaymentsTable } from '../components/PaymentsTable';
+import { PaymentsTable, PaymentsTableSkeleton } from '../components/PaymentsTable';
 import { CONTRACT_IDS, EXPLORER_URLS } from '../config/contracts';
 import { VENDOR_PUBLIC, fetchVendorPayments, type VendorPayment } from '../lib/agentPayments';
 
@@ -180,7 +180,7 @@ export default function Landing() {
           )}
           <Reveal className="ab-card ab-table-card">
             {loadError && <div className="ab-alert ab-alert-warn">Could not load payments from Horizon. <a href={EXPLORER_URLS.account(VENDOR_PUBLIC)} target="_blank" rel="noopener noreferrer">Open Stellar Expert</a></div>}
-            {!loadError && payments === null && <p className="ab-muted">Loading from Stellar testnet…</p>}
+            {!loadError && payments === null && <PaymentsTableSkeleton rows={5} />}
             {payments && payments.length === 0 && <p className="ab-muted">No payments yet.</p>}
             {payments && payments.length > 0 && <PaymentsTable payments={payments} />}
           </Reveal>
