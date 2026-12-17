@@ -1,6 +1,9 @@
 {
-  "outputDirectory": ".",
-  "rewrites": [],
+  "functions": {
+    "api/**/*.ts": {
+      "runtime": "@vercel/node"
+    }
+  },
   "headers": [
     {
       "source": "/api/(.*)",
