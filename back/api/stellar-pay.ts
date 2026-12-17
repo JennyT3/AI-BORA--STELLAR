@@ -2,7 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import * as StellarSdk from '@stellar/stellar-sdk';
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { registerPollarUser, isPollarConfigured } from '../services/pollar.js';
+import { registerPollarUser, fundPollarWallet, isPollarConfigured } from '../services/pollar.js';
 import { applyCors, checkRateLimit, verifyFirebaseIdToken } from './_lib/security.js';
 
 // Rate limit: payments move real funds. 10/min per IP is generous for
@@ -354,6 +354,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             pollarSplitTxHash: split.txHash,
             pollarSplitExecutedAt: new Date().toISOString(),
           });
+
+          // Auto-fund the custodial wallet so it exists on-chain and can receive USDC.
+          // Non-blocking: failure here does not roll back the split.
+          fundPollarWallet(pollarWallet)
+            .then((funded) => {
+              console.log('✅ Pollar wallet funded:', funded.publicKey, 'balance:', funded.startingBalance);
+              db.collection('invoices').doc(String(invoiceId)).update({
+                pollarWalletFunded: true,
+                pollarWalletFundedAt: new Date().toISOString(),
+                pollarStartingBalance: funded.startingBalance,
+              }).catch(() => {/* non-critical */});
+            })
+            .catch((fundErr) => {
+              console.warn('⚠️ Pollar wallet funding failed (non-blocking):', fundErr?.message);
+            });
         }
       } catch (error: any) {
         splitError = error?.message || 'PaymentSplitter execution failed';
