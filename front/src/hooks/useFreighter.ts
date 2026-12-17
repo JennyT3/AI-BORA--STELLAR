@@ -29,18 +29,14 @@ export function useFreighter(): FreighterState & {
   useEffect(() => {
     const detectFreighter = async () => {
       try {
-        const isConnected = await FreighterApi.isConnected();
-        setState((prev) => ({
-          ...prev,
-          installed: true,
-          connected: isConnected,
-          loading: false,
-        }));
+        const connResult = await FreighterApi.isConnected();
+        const isConnected = typeof connResult === 'object' ? (connResult as any).isConnected : connResult;
+        setState((prev) => ({ ...prev, installed: true, connected: !!isConnected, loading: false }));
 
-        // If already connected, get public key
         if (isConnected) {
-          const publicKey = await FreighterApi.getPublicKey();
-          setState((prev) => ({ ...prev, publicKey }));
+          const addrResult = await (FreighterApi as any).getAddress?.() ?? await (FreighterApi as any).getPublicKey?.();
+          const publicKey = typeof addrResult === 'object' ? addrResult.address ?? addrResult : addrResult;
+          setState((prev) => ({ ...prev, publicKey: publicKey ?? null }));
         }
       } catch {
         setState((prev) => ({
@@ -59,14 +55,10 @@ export function useFreighter(): FreighterState & {
   const requestAccess = async (): Promise<string | null> => {
     try {
       setState((prev) => ({ ...prev, loading: true, error: null }));
-      const publicKey = await FreighterApi.requestAccess();
-      setState((prev) => ({
-        ...prev,
-        connected: true,
-        publicKey,
-        loading: false,
-      }));
-      return publicKey;
+      const result = await FreighterApi.requestAccess();
+      const publicKey = typeof result === 'object' ? (result as any).address ?? result : result;
+      setState((prev) => ({ ...prev, connected: true, publicKey: publicKey ?? null, loading: false }));
+      return publicKey ?? null;
     } catch (err: any) {
       const message = err?.message || 'Failed to connect to Freighter';
       setState((prev) => ({ ...prev, error: message, loading: false }));
@@ -80,11 +72,10 @@ export function useFreighter(): FreighterState & {
   ): Promise<string | null> => {
     try {
       setState((prev) => ({ ...prev, loading: true, error: null }));
-      const signedXdr = await FreighterApi.signTransaction(xdr, {
-        networkPassphrase,
-      });
+      const result = await FreighterApi.signTransaction(xdr, { networkPassphrase });
+      const signedXdr = typeof result === 'object' ? (result as any).signedTxXdr ?? result : result;
       setState((prev) => ({ ...prev, loading: false }));
-      return signedXdr;
+      return signedXdr ?? null;
     } catch (err: any) {
       const message = err?.message || 'Failed to sign transaction';
       setState((prev) => ({ ...prev, error: message, loading: false }));
