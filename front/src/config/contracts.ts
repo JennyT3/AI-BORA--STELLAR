@@ -24,7 +24,7 @@ export const EXPLORER_URLS = {
 
 export const USDC_ASSET = {
   code: 'USDC',
-  issuer: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
+  issuer: (import.meta.env.VITE_USDC_ISSUER as string) || '',
   decimals: 7,
 } as const;
 
