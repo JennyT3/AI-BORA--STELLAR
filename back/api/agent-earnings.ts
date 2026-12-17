@@ -17,11 +17,11 @@ const NETWORK_PASSPHRASE = process.env.STELLAR_NETWORK_PASSPHRASE || StellarSdk.
 const AGENT_REGISTRY_CONTRACT =
   process.env.AGENT_REGISTRY_CONTRACT || 'CCXDYLNIWJJB7VNTUWBWJOH26LUZOXKE24JWOPE7Y2E3MOTX2TC66T7M';
 
-const SERVICE_NAMES: Record<number, string> = {
-  0: 'marketing-analysis',
-  1: 'sales-script',
-  2: 'contract-draft',
-  3: 'custom',
+const SERVICE_NAMES: Record<string, string> = {
+  MarketingAnalysis: 'marketing-analysis',
+  SalesScript: 'sales-script',
+  ContractDraft: 'contract-draft',
+  Custom: 'custom',
 };
 
 function scValToNative(val: StellarSdk.xdr.ScVal): unknown {
@@ -84,11 +84,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(400).json({ error: 'Contract simulation failed', details: simulated.error });
     }
 
-    if (!('results' in simulated) || !simulated.results?.[0]) {
+    if (!('result' in simulated) || !simulated.result) {
       return res.status(404).json({ found: false, agentPublicKey });
     }
 
-    const raw = simulated.results[0].xdr;
+    const raw = simulated.result.xdr;
     const scVal = StellarSdk.xdr.ScVal.fromXDR(raw, 'base64');
     const native = scValToNative(scVal) as Record<string, unknown> | null;
 
@@ -100,8 +100,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const services: Record<string, number> = {};
     if (servicesRaw instanceof Map) {
       for (const [k, v] of servicesRaw.entries()) {
-        const serviceIndex = typeof k === 'number' ? k : Number(k);
-        const name = SERVICE_NAMES[serviceIndex] ?? `service_${serviceIndex}`;
+        // Keys are encoded as ScvVec([ScvSymbol("VariantName")]) → decoded as ["VariantName"]
+        const symbol = Array.isArray(k) ? String(k[0]) : String(k);
+        const name = SERVICE_NAMES[symbol] ?? symbol;
         services[name] = Number(v);
       }
     }
@@ -112,7 +113,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       contractId: AGENT_REGISTRY_CONTRACT,
       name: native.name,
       totalEarned: native.total_earned,
-      totalEarnedUsdc: Number(native.total_earned) / 1_000_000,
+      totalEarnedUsdc: Number(native.total_earned) / 10_000_000,
       active: native.active,
       services,
     });
