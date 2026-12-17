@@ -33,7 +33,7 @@ npm-debug.log*
 # Rust build artifacts
 target/
 contracts/**/target/
-contracts/**/Cargo.lock
+# contracts/**/Cargo.lock — tracked for reproducible CI builds
 **/*.wasm
 
 # Test snapshots
