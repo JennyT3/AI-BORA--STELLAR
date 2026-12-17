@@ -158,7 +158,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       StellarSdk.nativeToScVal(body.proposalId, { type: 'string' }),
       StellarSdk.nativeToScVal(clientEmail, { type: 'string' }),
       StellarSdk.nativeToScVal(hashBytes, { type: 'bytes' }),
-      StellarSdk.nativeToScVal(BigInt(Math.round(body.amount * 1000000)), { type: 'i128' }),
+      StellarSdk.nativeToScVal(BigInt(Math.round(body.amount * 10_000_000)), { type: 'i128' }),
     );
 
     const tx = new StellarSdk.TransactionBuilder(account, {

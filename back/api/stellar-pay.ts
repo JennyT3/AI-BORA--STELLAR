@@ -24,8 +24,7 @@ const db = getFirestore();
 const NETWORK_PASSPHRASE = StellarSdk.Networks.TESTNET;
 const HORIZON_URL = 'https://horizon-testnet.stellar.org';
 const RPC_URL = 'https://soroban-testnet.stellar.org';
-const USDC_ISSUER = process.env.USDC_ISSUER;
-// Set USDC_ISSUER in Vercel env to the testnet USDC issuer (GBBD47IF...)
+const USDC_ISSUER = process.env.USDC_ISSUER || 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
 
 const VENDOR_SECRET = process.env.VENDOR_SECRET;
 const VENDOR_PUBLIC = process.env.VENDOR_PUBLIC;
@@ -140,7 +139,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   //   - amount   -> invoices/{invoiceId}.totalAmount (if the invoice exists)
   //   - split destination -> invoices/{invoiceId}.collaboratorAddress
   // If the invoice does not exist in Firestore the request is rejected.
-  if (!USDC_ISSUER) return res.status(503).json({ error: 'USDC_ISSUER env var not configured. Set the testnet USDC issuer in Vercel.' });
   if (!checkRateLimit(req, res, RATE_LIMIT)) return;
 
   if (!VENDOR_SECRET || !VENDOR_PUBLIC) {
