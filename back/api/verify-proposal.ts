@@ -60,10 +60,24 @@ function bytesToHex(bytes: Uint8Array): string {
     .join('');
 }
 
-function scValBytesToHex(val: unknown): string | null {
+/**
+ * Converts the pdf_hash returned by scValToNative() to lowercase hex.
+ * scValToNative() decodes ScBytes as a Uint8Array/Buffer; older shapes may
+ * expose a data() accessor or a { data: number[] } object, so all are handled.
+ */
+export function scValBytesToHex(val: unknown): string | null {
   try {
-    const u8 = (val as { data(): Uint8Array })?.data?.();
-    if (u8 && u8.length) return bytesToHex(new Uint8Array(u8));
+    if (val instanceof Uint8Array) {
+      return val.length ? bytesToHex(val) : null;
+    }
+    const maybe = val as { data?: unknown } | null | undefined;
+    if (typeof maybe?.data === 'function') {
+      const u8 = (maybe.data as () => Uint8Array)();
+      if (u8 && u8.length) return bytesToHex(new Uint8Array(u8));
+    }
+    if (Array.isArray(maybe?.data) && maybe.data.length) {
+      return bytesToHex(Uint8Array.from(maybe.data as number[]));
+    }
   } catch {
     /* fallthrough */
   }
@@ -110,13 +124,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // 2) On-chain read per candidate
     const server = new StellarSdk.SorobanRpc.Server(RPC_URL);
     const contract = new StellarSdk.Contract(CONTRACT_ID);
+    let firstPending: Record<string, unknown> | null = null;
 
     for (const docSnap of snap.docs) {
       const proposalId = docSnap.id;
       const data = docSnap.data() as {
         anchorTxHash?: string;
         anchoredAt?: string;
-        client?: string;
         amount?: number;
         status?: string;
       };
@@ -158,7 +172,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const chainHash = chainProposal ? scValBytesToHex(chainProposal.pdf_hash) : null;
       const chainVerified = chainHash === hash;
 
-      return res.status(200).json({
+      // Public endpoint: never return client PII (name, email) here.
+      const body = {
         status: chainVerified ? 'verified' : 'pending',
         documentHash: hash,
         proposalId,
@@ -171,15 +186,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         contractId: CONTRACT_ID,
         contractVerified: chainVerified,
         contractStatus: chainProposal?.status ?? null,
-        clientName: data.client || '',
         message: chainVerified
           ? 'Hash matches both the registry record and the on-chain proposal.'
           : 'Hash registered in the platform but the on-chain anchor has not been confirmed yet.',
-      });
+      };
+
+      // Check every candidate: return the first one confirmed on-chain.
+      if (chainVerified) return res.status(200).json(body);
+      firstPending ??= body;
     }
 
-    // Unreachable (limit(5) loop always returns), kept for type safety.
-    return res.status(200).json({ status: 'not_found', documentHash: hash });
+    return res.status(200).json(firstPending ?? { status: 'not_found', documentHash: hash });
   } catch (error: any) {
     console.error('[VerifyProposal] Error:', error);
     return res.status(500).json({ error: 'Verification failed' });
