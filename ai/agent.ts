@@ -19,6 +19,7 @@ import {
   SorobanRpc,
   nativeToScVal,
   Address,
+  xdr,
 } from '@stellar/stellar-sdk';
 
 const HORIZON_URL = process.env.HORIZON_URL || 'https://horizon-testnet.stellar.org';
@@ -57,14 +58,20 @@ async function registerAgentOnChain(keypair: Keypair): Promise<string | null> {
     const contract = new Contract(AGENT_REGISTRY_CONTRACT);
     const agentAddress = new Address(keypair.publicKey());
 
-    const servicesScMap = nativeToScVal(
-      new Map([
-        [0, BigInt(50_000)],
-        [1, BigInt(30_000)],
-        [2, BigInt(100_000)],
-      ]),
-      { type: 'map', keyType: 'u32', valType: 'i128' }
-    );
+    const servicesScMap = xdr.ScVal.scvMap([
+      new xdr.ScMapEntry({
+        key: xdr.ScVal.scvVec([xdr.ScVal.scvSymbol('MarketingAnalysis')]),
+        val: nativeToScVal(BigInt(50_000), { type: 'i128' }),
+      }),
+      new xdr.ScMapEntry({
+        key: xdr.ScVal.scvVec([xdr.ScVal.scvSymbol('SalesScript')]),
+        val: nativeToScVal(BigInt(30_000), { type: 'i128' }),
+      }),
+      new xdr.ScMapEntry({
+        key: xdr.ScVal.scvVec([xdr.ScVal.scvSymbol('ContractDraft')]),
+        val: nativeToScVal(BigInt(100_000), { type: 'i128' }),
+      }),
+    ]);
 
     const registerOp = contract.call(
       'register_agent',

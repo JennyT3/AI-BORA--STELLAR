@@ -18,11 +18,11 @@ const RPC_URL = process.env.SOROBAN_RPC_URL || 'https://soroban-testnet.stellar.
 const NETWORK_PASSPHRASE = process.env.STELLAR_NETWORK_PASSPHRASE || StellarSdk.Networks.TESTNET;
 const AGENT_REGISTRY_CONTRACT = process.env.AGENT_REGISTRY_CONTRACT || 'CCXDYLNIWJJB7VNTUWBWJOH26LUZOXKE24JWOPE7Y2E3MOTX2TC66T7M';
 
-const SERVICE_ENUM: Record<string, number> = {
-  'marketing-analysis': 0,
-  'sales-script': 1,
-  'contract-draft': 2,
-  'custom': 3,
+const SERVICE_SYMBOLS: Record<string, string> = {
+  'marketing-analysis': 'MarketingAnalysis',
+  'sales-script': 'SalesScript',
+  'contract-draft': 'ContractDraft',
+  'custom': 'Custom',
 };
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -50,9 +50,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const contract = new StellarSdk.Contract(AGENT_REGISTRY_CONTRACT);
 
     const mapEntries = Object.entries(rawServices).map(([serviceId, price]) => {
-      const idx = SERVICE_ENUM[serviceId] ?? SERVICE_ENUM['custom'];
+      const symbol = SERVICE_SYMBOLS[serviceId] ?? SERVICE_SYMBOLS['custom'];
       return new StellarSdk.xdr.ScMapEntry({
-        key: StellarSdk.xdr.ScVal.scvVec([StellarSdk.xdr.ScVal.scvU32(idx)]),
+        key: StellarSdk.xdr.ScVal.scvVec([StellarSdk.xdr.ScVal.scvSymbol(symbol)]),
         val: StellarSdk.nativeToScVal(BigInt(price), { type: 'i128' }),
       });
     });
