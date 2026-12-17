@@ -85,7 +85,7 @@ export default function PaymentPage() {
       const account = await server.loadAccount(clientAddress);
 
       // Step 2: Build transaction — CLIENT pays VENDOR
-      const amountStroops = Math.floor((invoice.totalAmount || 1) * 10_000_000);
+      const _amountStroops = Math.floor((invoice.totalAmount || 1) * 10_000_000);
       const asset = new StellarSdk.Asset('USDC', process.env.REACT_APP_USDC_ISSUER || import.meta.env.VITE_USDC_ISSUER || 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN');
 
       const tx = new StellarSdk.TransactionBuilder(account, {

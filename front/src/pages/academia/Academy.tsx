@@ -64,17 +64,14 @@ type CertState = 'idle' | 'generating' | 'done';
 export default function Academy() {
     const [activeLesson, setActiveLesson] = useState < string | null > (null);
     const [certState, setCertState] = useState < CertState > ('idle');
-    const [txHash, setTxHash] = useState('');
+    const [txHash, _setTxHash] = useState('');
 
     const completed = COURSES.filter(c => c.completed).length;
     const total = COURSES.length;
     const progress = Math.round((completed / total) * 100);
     const canCertify = completed >= 3; // at least 3 courses done for demo
 
-    const handleGenerateCertificate = async () => {
-        // TODO: Implement real Stellar anchoring
-        // Currently: certificate generation is not implemented.
-        // To enable: build PDF blob, hash it, anchor to ProposalRegistry contract.
+    const _handleGenerateCertificate = async () => {
         setCertState('idle');
     };
 
