@@ -25,6 +25,22 @@ const db = getFirestore();
 const resend = new Resend(process.env.RESEND_API_KEY);
 const APP_URL = process.env.APP_URL || 'https://aibora.pt';
 
+// Same response whether or not the email belongs to an active client, so the
+// endpoint cannot be used to discover who is a client.
+const GENERIC_OK = {
+  success: true,
+  message: 'If this email belongs to an active client, a sign-in link has been sent.',
+} as const;
+
+function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function generateSecureToken(): string {
   return randomBytes(24).toString('hex');
 }
@@ -66,7 +82,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .get();
 
     if (snap.empty) {
-      return res.status(404).json({ error: 'Client not found or not active' });
+      return res.status(200).json(GENERIC_OK);
     }
 
     const client = snap.docs[0].data();
@@ -84,6 +100,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     });
 
     const loginLink = `${APP_URL}/client/login/${token}`;
+    const safeName = escapeHtml(client.name);
+    const safeEmail = escapeHtml(emailNormalized);
 
     const html = `
 <!DOCTYPE html>
@@ -102,11 +120,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   <tr><td style="height:4px;background:linear-gradient(90deg,#cb1a74 0%,#fb4a50 50%,#ff6f2e 100%);font-size:0;">&nbsp;</td></tr>
   <tr><td style="padding:48px 40px 16px;">
     <p style="font-size:12px;font-weight:700;color:#ff6f2e;text-transform:uppercase;letter-spacing:2px;margin:0 0 10px;">🔐 Client area access</p>
-    <h1 style="font-size:26px;font-weight:700;color:#111;margin:0 0 20px;line-height:1.25;">Hello, ${client.name} 👋</h1>
+    <h1 style="font-size:26px;font-weight:700;color:#111;margin:0 0 20px;line-height:1.25;">Hello, ${safeName} 👋</h1>
     <p style="font-size:15px;color:#444;line-height:1.75;margin:0 0 16px;">You requested access to your client area. Click the button below to sign in.</p>
     <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:40px;"><tr><td style="background:#fafafa;border-left:3px solid #ff6f2e;border-radius:0 8px 8px 0;padding:18px 22px;">
-      <p style="font-size:14px;color:#111;margin:0 0 4px;"><strong>Client:</strong> ${client.name}</p>
-      <p style="font-size:14px;color:#111;margin:0;"><strong>Email:</strong> ${email}</p>
+      <p style="font-size:14px;color:#111;margin:0 0 4px;"><strong>Client:</strong> ${safeName}</p>
+      <p style="font-size:14px;color:#111;margin:0;"><strong>Email:</strong> ${safeEmail}</p>
     </td></tr></table>
     <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:0 0 36px;">
       <a href="${loginLink}" style="display:inline-block;padding:16px 52px;background:#ff6f2e;color:#fff;text-decoration:none;font-size:15px;font-weight:700;border-radius:8px;">Go to my area →</a>
@@ -131,10 +149,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(500).json({ error: 'Failed to send email' });
     }
 
-    return res.status(200).json({
-      success: true,
-      message: 'Magic link sent to your email',
-    });
+    return res.status(200).json(GENERIC_OK);
   } catch (error) {
     console.error('Server error:', error);
     return res.status(500).json({ error: 'Internal server error' });

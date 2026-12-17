@@ -70,7 +70,7 @@ export default function ClientLoginPage() {
       if (response.ok) {
         setMagicLinkSent(true);
       } else {
-        setError('Email not found. Contact us to get access.');
+        setError('Could not send the link. Please try again or contact us.');
       }
     } catch (err) {
       setError('Could not send link. Please try again.');
