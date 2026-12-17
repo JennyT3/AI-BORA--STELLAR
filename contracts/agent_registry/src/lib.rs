@@ -256,5 +256,67 @@ mod test {
 
         let price = client.get_service_price(&agent_addr, &AgentService::ContractDraft);
         assert_eq!(price, 2000000);
+
+        // Unlisted service returns 0
+        assert_eq!(client.get_service_price(&agent_addr, &AgentService::SalesScript), 0);
+
+        // Unknown agent returns 0
+        let stranger = Address::generate(&env);
+        assert_eq!(client.get_service_price(&stranger, &AgentService::ContractDraft), 0);
+    }
+
+    #[test]
+    fn test_update_rates() {
+        let env = Env::default();
+        let admin = Address::generate(&env);
+        let contract_id = env.register(AgentRegistry, (&admin,));
+        let client = AgentRegistryClient::new(&env, &contract_id);
+        let agent_addr = Address::generate(&env);
+        env.mock_all_auths();
+
+        let mut services = Map::new(&env);
+        services.set(AgentService::MarketingAnalysis, 1000000);
+        client.register_agent(&agent_addr, &String::from_str(&env, "RateBot"), &services);
+
+        let mut updated = Map::new(&env);
+        updated.set(AgentService::MarketingAnalysis, 9999999);
+        updated.set(AgentService::SalesScript, 500000);
+        client.update_rates(&agent_addr, &updated);
+
+        assert_eq!(client.get_service_price(&agent_addr, &AgentService::MarketingAnalysis), 9999999);
+        assert_eq!(client.get_service_price(&agent_addr, &AgentService::SalesScript), 500000);
+    }
+
+    #[test]
+    fn test_deactivate_agent() {
+        let env = Env::default();
+        let admin = Address::generate(&env);
+        let contract_id = env.register(AgentRegistry, (&admin,));
+        let client = AgentRegistryClient::new(&env, &contract_id);
+        let agent_addr = Address::generate(&env);
+        env.mock_all_auths();
+
+        client.register_agent(&agent_addr, &String::from_str(&env, "GoneAgent"), &Map::new(&env));
+
+        let before = client.get_agent(&agent_addr).unwrap();
+        assert!(before.active);
+
+        client.deactivate_agent(&agent_addr);
+
+        let after = client.get_agent(&agent_addr).unwrap();
+        assert!(!after.active);
+    }
+
+    #[test]
+    fn duplicate_registration_panics() {
+        let env = Env::default();
+        let admin = Address::generate(&env);
+        let contract_id = env.register(AgentRegistry, (&admin,));
+        let client = AgentRegistryClient::new(&env, &contract_id);
+        let agent_addr = Address::generate(&env);
+        env.mock_all_auths();
+
+        client.register_agent(&agent_addr, &String::from_str(&env, "Bot"), &Map::new(&env));
+        assert!(client.try_register_agent(&agent_addr, &String::from_str(&env, "Bot2"), &Map::new(&env)).is_err());
     }
 }
