@@ -14,7 +14,7 @@ edition = "2021"
 license = "MIT"
 
 [workspace.dependencies]
-soroban-sdk = "25"
+soroban-sdk = "30"
 
 [profile.release]
 opt-level = "z"
