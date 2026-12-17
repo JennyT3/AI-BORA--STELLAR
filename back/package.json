@@ -16,5 +16,8 @@
     "@types/node": "^22.14.0",
     "@vercel/node": "^13.0.1",
     "typescript": "~5.8.2"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }
