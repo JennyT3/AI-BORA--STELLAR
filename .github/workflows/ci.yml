@@ -68,6 +68,10 @@ jobs:
         working-directory: back
         run: npm run lint
 
+      - name: Unit tests (node --test)
+        working-directory: back
+        run: npm test
+
   lint-ai:
     name: Lint (ai)
     runs-on: ubuntu-latest
