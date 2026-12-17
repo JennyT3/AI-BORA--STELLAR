@@ -7,6 +7,7 @@ import { isFirebaseConfigured } from "./config/firebase";
 
 const AgentDemo = lazy(() => import("./pages/AgentDemo"));
 const VerifyPage = lazy(() => import("./pages/Verify"));
+const BovedaPage = lazy(() => import("./pages/Boveda"));
 
 // Operational pages (proposals, clients, collaborators, admin) are kept because
 // they are opened from links sent by email or from the admin area. They are
@@ -72,6 +73,8 @@ export default function App() {
           <Route path="/" component={Landing} />
           <Route path="/agent-x402-demo" component={AgentDemo} />
           <Route path="/demo" component={AgentDemo} />
+          <Route path="/boveda" component={BovedaPage} />
+          <Route path="/vault" component={BovedaPage} />
           <Route path="/verify/:hash" component={VerifyPage} />
           <Route path="/payment/:id" component={PaymentPage} />
 

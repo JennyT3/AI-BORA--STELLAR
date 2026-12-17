@@ -70,6 +70,7 @@ export function Nav() {
           <a className="ab-nav-link" href="/#payments" onClick={e => { e.preventDefault(); scrollToHash('#payments'); }}>Payments</a>
           <a className="ab-nav-link" href="/#contracts" onClick={e => { e.preventDefault(); scrollToHash('#contracts'); }}>Contracts</a>
           <Link className="ab-nav-link" href="/agent-x402-demo" aria-current={isDemo ? 'page' : undefined}>Live demo</Link>
+          <Link className="ab-nav-link" href="/boveda" aria-current={location.startsWith('/boveda') || location.startsWith('/vault') ? 'page' : undefined}>Bóveda</Link>
           <span className="ab-net" title="All activity runs on the Stellar test network">Stellar Testnet</span>
           <Link className="ab-btn ab-btn-primary ab-btn-sm" href="/agent-x402-demo">Try the demo</Link>
         </nav>

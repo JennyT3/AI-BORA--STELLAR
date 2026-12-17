@@ -5,6 +5,8 @@ members = [
   "payment_splitter",
   "agent_registry",
 ]
+# Standalone crate (own soroban-sdk pin, matches the deployed Bóveda WASM)
+exclude = ["boveda"]
 
 [workspace.package]
 version = "0.1.0"
