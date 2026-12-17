@@ -44,6 +44,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   // Look up expected amount and asset from server-side table.
   const serviceSpec = SERVICE_PRICES[serviceId];
+  if (!serviceSpec) {
+    return res.status(400).json({ error: `Unknown serviceId: ${serviceId}`, known: Object.keys(SERVICE_PRICES) });
+  }
 
   // Verify the transaction actually exists on Horizon (prevents fake txHash claims)
   const server = new StellarSdk.Horizon.Server(HORIZON_URL);
@@ -80,27 +83,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   // Asset and amount checks use server-side values (not client-supplied).
-  if (serviceSpec) {
-    const { amount: required, asset: expectedAsset } = serviceSpec;
+  const { amount: required, asset: expectedAsset } = serviceSpec;
 
-    const assetOk = expectedAsset === 'XLM'
-      ? toVendor.asset_type === 'native'
-      : toVendor.asset_code === expectedAsset && toVendor.asset_issuer === USDC_ISSUER;
+  const assetOk = expectedAsset === 'XLM'
+    ? toVendor.asset_type === 'native'
+    : toVendor.asset_code === expectedAsset && toVendor.asset_issuer === USDC_ISSUER;
 
-    if (!assetOk) {
-      return res.status(403).json({
-        success: false,
-        error: `Expected asset ${expectedAsset}, got ${toVendor.asset_code ?? 'native'}`,
-      });
-    }
+  if (!assetOk) {
+    return res.status(403).json({
+      success: false,
+      error: `Expected asset ${expectedAsset}, got ${toVendor.asset_code ?? 'native'}`,
+    });
+  }
 
-    const paidAmount = parseFloat(toVendor.amount ?? '0');
-    if (paidAmount < required) {
-      return res.status(403).json({
-        success: false,
-        error: `Insufficient payment: expected ${required}, got ${paidAmount}`,
-      });
-    }
+  const paidAmount = parseFloat(toVendor.amount ?? '0');
+  if (paidAmount < required) {
+    return res.status(403).json({
+      success: false,
+      error: `Insufficient payment: expected ${required}, got ${paidAmount}`,
+    });
   }
 
   // Validate memo matches the service (replay protection)
