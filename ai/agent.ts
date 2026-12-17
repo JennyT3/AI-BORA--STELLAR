@@ -1,18 +1,38 @@
-// AI BORA Autonomous Agent v3.0
-// Direct Stellar payment (bypassing x402 library for native XLM)
+// AI BORA Autonomous Agent v4.0
+// Direct Stellar payment + on-chain AgentRegistry self-registration
 // Run: npx tsx agent.ts
 
 import dotenv from 'dotenv';
 dotenv.config();
 
-import { Keypair, Horizon, TransactionBuilder, Operation, Networks, Asset, BASE_FEE, Memo, hash } from '@stellar/stellar-sdk';
+import {
+  Keypair,
+  Horizon,
+  TransactionBuilder,
+  Operation,
+  Networks,
+  Asset,
+  BASE_FEE,
+  Memo,
+  hash,
+  Contract,
+  SorobanRpc,
+  nativeToScVal,
+  Address,
+} from '@stellar/stellar-sdk';
 
-const HORIZON_URL = 'https://horizon-testnet.stellar.org';
+const HORIZON_URL = process.env.HORIZON_URL || 'https://horizon-testnet.stellar.org';
+const RPC_URL = process.env.SOROBAN_RPC_URL || 'https://soroban-testnet.stellar.org';
 const NETWORK_PASSPHRASE = Networks.TESTNET;
 const horizon = new Horizon.Server(HORIZON_URL);
+const rpc = new SorobanRpc.Server(RPC_URL);
 
 const VENDOR_PUBLIC = process.env.VENDOR_PUBLIC || 'GDQX74MG4TVG7BBZCLDCOEOQX2PADCTRUIDAWG5KLIQ64LYURC5XC7CN';
 const CLIENT_SECRET = process.env.CLIENT_SECRET || process.env.STELLAR_CLIENT_SECRET || process.env.VENDOR_SECRET;
+const AGENT_REGISTRY_CONTRACT =
+  process.env.AGENT_REGISTRY_CONTRACT || 'CCXDYLNIWJJB7VNTUWBWJOH26LUZOXKE24JWOPE7Y2E3MOTX2TC66T7M';
+
+const AGENT_NAME = process.env.AGENT_NAME || 'Bora AI Agent';
 
 const MAX_PRICES: Record<string, number> = {
   'marketing-plan': 0.05,
@@ -31,29 +51,81 @@ interface ServiceResult {
   error?: string;
 }
 
-async function payAndCallService(serviceId: string): Promise<ServiceResult> {
-  console.log(`\n📡 Calling service: ${serviceId}`);
-  console.log('========================================');
+async function registerAgentOnChain(keypair: Keypair): Promise<string | null> {
+  console.log('\n  Registering agent in AgentRegistry contract...');
+  try {
+    const contract = new Contract(AGENT_REGISTRY_CONTRACT);
+    const agentAddress = new Address(keypair.publicKey());
 
-  if (!CLIENT_SECRET || !CLIENT_SECRET.startsWith('S')) {
-    console.log('❌ No CLIENT_SECRET configured');
-    console.log('Add to .env: CLIENT_SECRET=S...');
-    return { success: false };
+    const servicesScMap = nativeToScVal(
+      new Map([
+        [0, BigInt(50_000)],
+        [1, BigInt(30_000)],
+        [2, BigInt(100_000)],
+      ]),
+      { type: 'map', keyType: 'u32', valType: 'i128' }
+    );
+
+    const registerOp = contract.call(
+      'register_agent',
+      nativeToScVal(agentAddress, { type: 'address' }),
+      nativeToScVal(AGENT_NAME, { type: 'string' }),
+      servicesScMap
+    );
+
+    const account = await rpc.getAccount(keypair.publicKey());
+    const tx = new TransactionBuilder(account as any, {
+      fee: '200000',
+      networkPassphrase: NETWORK_PASSPHRASE,
+    })
+      .addOperation(registerOp)
+      .setTimeout(60)
+      .build();
+
+    const simulated = await rpc.simulateTransaction(tx);
+    if ('error' in simulated && simulated.error) {
+      console.log(`  Agent registry simulation failed (may already be registered): ${simulated.error}`);
+      return null;
+    }
+
+    const prepared = await rpc.prepareTransaction(tx);
+    (prepared as any).sign(keypair);
+
+    const result = await rpc.sendTransaction(prepared as any);
+    if (result.status === 'ERROR') {
+      console.log('  Agent registry submission error:', result.errorResult);
+      return null;
+    }
+
+    for (let i = 0; i < 15; i++) {
+      await sleep(2000);
+      const poll = await rpc.getTransaction(result.hash);
+      if (poll.status === 'SUCCESS') {
+        console.log(`  Agent registered on-chain: https://stellar.expert/explorer/testnet/tx/${result.hash}`);
+        return result.hash;
+      }
+      if (poll.status === 'FAILED') {
+        console.log('  Agent registration failed on-chain.');
+        return null;
+      }
+    }
+
+    console.log(`  Agent registration pending: ${result.hash}`);
+    return result.hash;
+  } catch (error: any) {
+    console.log(`  Agent registration skipped: ${error.message}`);
+    return null;
   }
+}
+
+async function payAndCallService(keypair: Keypair, serviceId: string): Promise<ServiceResult> {
+  console.log(`\n  Service: ${serviceId}`);
 
   const price = MAX_PRICES[serviceId] || 0.05;
-  const amountStroops = Math.floor(price * 10_000_000);
-
-  console.log(`   Price: ${price} XLM`);
-  console.log(`   Paying to: ${VENDOR_PUBLIC}`);
 
   try {
-    const keypair = Keypair.fromSecret(CLIENT_SECRET);
     const account = await horizon.loadAccount(keypair.publicKey());
 
-    console.log(`   ✅ Account loaded: ${keypair.publicKey().slice(0, 10)}...`);
-
-    // Build transaction
     const tx = new TransactionBuilder(account, {
       fee: BASE_FEE,
       networkPassphrase: NETWORK_PASSPHRASE,
@@ -63,107 +135,83 @@ async function payAndCallService(serviceId: string): Promise<ServiceResult> {
         asset: Asset.native(),
         amount: price.toString(),
       }))
-      // Use hash memo (32 bytes fixed) instead of text to stay under Stellar's 28-byte text limit
       .addMemo(Memo.hash(hash(Buffer.from(`AI-BORA:${serviceId}`))))
       .setTimeout(30)
       .build();
 
     tx.sign(keypair);
 
-    console.log(`   📡 Submitting payment to Stellar...`);
-
     const result = await horizon.submitTransaction(tx);
 
-    console.log('\n   ✅ PAYMENT SUCCESSFUL!');
-    console.log(`   TX Hash: ${result.hash}`);
-    console.log(`   Explorer: https://stellar.expert/explorer/testnet/tx/${result.hash}`);
+    console.log(`  Paid ${price} XLM — TX: ${result.hash}`);
+    console.log(`  Explorer: https://stellar.expert/explorer/testnet/tx/${result.hash}`);
 
-    return {
-      success: true,
-      txHash: result.hash,
-      service: serviceId,
-      price,
-      paidTo: VENDOR_PUBLIC
-    };
-
+    return { success: true, txHash: result.hash, service: serviceId, price, paidTo: VENDOR_PUBLIC };
   } catch (error: any) {
-    console.log(`   ❌ Payment failed:`, error.message);
-
-    if (error.response?.data?.extras?.result_codes) {
-      console.log('   Result:', error.response.data.extras.result_codes);
-    }
-
-    return { success: false, error: error.message };
+    const codes = error.response?.data?.extras?.result_codes;
+    const msg = codes ? JSON.stringify(codes) : error.message;
+    console.log(`  Failed: ${msg}`);
+    return { success: false, error: msg };
   }
 }
 
 async function main() {
   console.log('\n════════════════════════════════════════════════════');
-  console.log('  AI BORA Autonomous Agent v3.0');
-  console.log('  Direct Stellar Payment (NativeXLM)');
+  console.log('  Bora Autonomous Agent v4.0');
+  console.log('  Stellar payments + AgentRegistry on-chain');
   console.log('════════════════════════════════════════════════════\n');
 
-  console.log('  This agent:');
-  console.log('  1. Pays directly with XLM to vendor');
-  console.log('  2. No x402 library overhead');
-  console.log('  3. Simple Horizon API call');
-  console.log('');
-
-  console.log(`  Client: ${CLIENT_SECRET ? 'configured ✓' : 'NOT CONFIGURED ✗'}`);
-  console.log(`  Vendor: ${VENDOR_PUBLIC}`);
-  console.log('');
-
-  if (!CLIENT_SECRET) {
-    console.log('  ❌ Set CLIENT_SECRET in .env');
-    console.log('  Get testnet keys from: https://laboratory.stellar.org');
-    console.log('  Fund with: curl "https://friendbot.stellar.org/?addr=YOUR_PUBLIC"');
+  if (!CLIENT_SECRET || !CLIENT_SECRET.startsWith('S')) {
+    console.log('  Set CLIENT_SECRET in .env');
+    console.log('  Keys: https://laboratory.stellar.org');
+    console.log('  Fund: curl "https://friendbot.stellar.org/?addr=YOUR_PUBLIC"');
     process.exit(1);
   }
 
-  console.log('  Services:');
-  SERVICES.forEach(s => {
-    console.log(`    ${s}: ${MAX_PRICES[s]} XLM`);
-  });
+  const keypair = Keypair.fromSecret(CLIENT_SECRET);
+  console.log(`  Agent: ${keypair.publicKey().slice(0, 10)}...`);
+  console.log(`  Vendor: ${VENDOR_PUBLIC.slice(0, 10)}...`);
+  console.log(`  Registry: ${AGENT_REGISTRY_CONTRACT.slice(0, 10)}...`);
+
+  await registerAgentOnChain(keypair);
+
+  console.log('\n  Services:');
+  SERVICES.forEach(s => console.log(`    ${s}: ${MAX_PRICES[s]} XLM`));
   console.log('');
 
-  const results = [];
+  const results: { service: string; result: ServiceResult }[] = [];
 
   for (const service of SERVICES) {
-    const result = await payAndCallService(service);
+    const result = await payAndCallService(keypair, service);
     results.push({ service, result });
 
-    // Wait a bit between services
     if (result.success) {
-      console.log('   ⏳ Waiting 2s before next service...');
-      await new Promise(r => setTimeout(r, 2000));
+      await sleep(2000);
     }
   }
 
   console.log('\n════════════════════════════════════════════════════');
-  console.log('  Summary:');
-  console.log('════════════════════════════════════════════════════');
 
   let totalPaid = 0;
   let successCount = 0;
 
   results.forEach(({ service, result }) => {
     if (result.success) {
-      totalPaid += result.price || 0;
+      totalPaid += result.price ?? 0;
       successCount++;
-      console.log(`  ✅ ${service}: ${result.price ?? 0} XLM`);
-      console.log(`     TX: ${result.txHash?.slice(0, 20)}...`);
+      console.log(`  ${service}: ${result.price} XLM — ${result.txHash?.slice(0, 16)}...`);
     } else {
-      console.log(`  ❌ ${service}: FAILED`);
+      console.log(`  ${service}: FAILED`);
     }
   });
 
-  console.log('');
-  console.log(`  Total: ${successCount}/${SERVICES.length} services`);
-  console.log(`  Total paid: ${totalPaid} XLM`);
-  console.log('');
-  console.log('  View on Stellar Expert:');
+  console.log(`\n  ${successCount}/${SERVICES.length} services | ${totalPaid} XLM total`);
   console.log('  https://stellar.expert/explorer/testnet');
   console.log('');
 }
 
 main().catch(console.error);
+
+function sleep(ms: number) {
+  return new Promise<void>((r) => setTimeout(r, ms));
+}
