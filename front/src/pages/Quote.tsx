@@ -4,8 +4,8 @@ import { Sidebar } from "../components/admin/Sidebar";
 import { FileText, ExternalLink, Copy, CheckCircle, Loader2, Plus, Trash2 } from "lucide-react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
-import { createProposal } from "../services/proposals";
-import { sendProposalLinkEmail } from "../services/emailService";
+import { createProposal, getProposal, updateProposal } from "../services/proposals";
+import { isFirebaseConfigured } from "../config/firebase";
 
 const colors = {
   orange: '#ff6f2e',
@@ -32,7 +32,7 @@ interface ClientData {
 }
 
 export function Quote() {
-  const isAdminMode = window.location.href.includes("/admin");
+  const isAdminMode = isFirebaseConfigured && window.location.href.includes("/admin");
 
   const [quoteNumberInput, setNumberQuoteInput] = useState("ORC-0001");
   const [totalPrice, setPriceTotal] = useState<number>(0);
@@ -399,16 +399,19 @@ export function Quote() {
         status: 'pending'
       };
 
-      console.log('[Proposal] Saving to Firestore...');
       const id = await createProposal(proposalData);
       console.log('[Proposal] Proposal ID:', id);
 
-      const { getProposal } = await import('../services/firebase');
       const proposalCreated = await getProposal(id);
       const accessToken = proposalCreated?.accessToken || id;
       const link = `${window.location.origin}/proposal/${accessToken}`;
       setProposalLink(link);
       console.log('[Proposal] Link:', link);
+
+      if (!isFirebaseConfigured) {
+        setStep('success');
+        return;
+      }
 
       // (Bloque 3 fix) Blockchain anchoring via the server-side endpoint,
       // which verifies the hash against Firestore and anchors it through the
@@ -431,7 +434,6 @@ export function Quote() {
         if (anchorRes.ok && anchorData.txHash) {
           console.log('[Proposal] Anchor tx:', anchorData.txHash, 'status:', anchorData.status);
           if (anchorData.status === 'SUCCESS') {
-            const { updateProposal } = await import('../services/proposals');
             await updateProposal(id, {
               anchorTxHash: anchorData.txHash,
               anchoredAt: new Date().toISOString(),
@@ -447,12 +449,9 @@ export function Quote() {
 
       if (client.email) {
         console.log('[Proposal] Sending email...');
-        sendProposalLinkEmail(
-          client.email,
-          client.name,
-          link,
-          dataValidadeStr
-        ).catch((e) => console.log('[Proposal] Email error:', e));
+        import('../services/emailService')
+          .then(({ sendProposalLinkEmail }) => sendProposalLinkEmail(client.email, client.name, link, dataValidadeStr))
+          .catch((e) => console.log('[Proposal] Email error:', e));
       }
 
       setStep('success');
@@ -515,7 +514,7 @@ export function Quote() {
                 Proposal Created!
               </h1>
               <p style={{ color: '#666', fontSize: 16 }}>
-                Ready to send
+                {isFirebaseConfigured ? 'Ready to send' : 'Demo proposal saved in this browser.'}
               </p>
             </div>
 
@@ -545,7 +544,7 @@ export function Quote() {
                     {copied ? '✅ Link Copied!' : '🔗 Copy Proposal Link'}
                   </div>
                   <div style={{ fontSize: 14, color: '#666' }}>
-                    Send to client
+                    {isFirebaseConfigured ? 'Send to client' : 'Open the link in this browser'}
                   </div>
                 </div>
                 <Copy size={24} color={colors.magenta} />
@@ -569,7 +568,7 @@ export function Quote() {
             </div>
 
             <button
-              onClick={() => window.location.href = '/admin'}
+              onClick={() => window.location.href = isFirebaseConfigured ? '/admin' : '/quote'}
               style={{
                 marginTop: 40,
                 width: '100%',
@@ -583,7 +582,7 @@ export function Quote() {
                 cursor: 'pointer'
               }}
             >
-              ← Back to Dashboard
+              {isFirebaseConfigured ? '← Back to Dashboard' : 'Create another proposal'}
             </button>
           </div>
         </main>
@@ -651,7 +650,9 @@ export function Quote() {
             New Quote / Proposal
           </h1>
           <p style={{ color: '#666', marginBottom: isMobile ? 16 : 32, fontSize: isMobile ? 14 : 16 }}>
-            Create professional proposal with Stellar verification
+            {isFirebaseConfigured
+              ? 'Create professional proposal with Stellar verification'
+              : 'Firebase not configured. Demo proposals are saved in this browser. Configure Firebase to send proposals and verify them on Stellar.'}
           </p>
 
           <div style={{ display: 'grid', gap: isMobile ? 12 : 20, background: 'white', padding: isMobile ? 16 : 32, borderRadius: isMobile ? 12 : 20, boxShadow: '0 4px 20px rgba(0,0,0,0.05)' }}>

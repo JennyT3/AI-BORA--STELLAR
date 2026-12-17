@@ -90,18 +90,15 @@ docs/        Contract notes and screenshots
    | [`back/.env.example`](back/.env.example) | `VENDOR_SECRET`, `VENDOR_PUBLIC`, `STELLAR_ADMIN_SECRET`, `STELLAR_ADMIN_PUBLIC`, `USDC_ISSUER`, `PROPOSAL_REGISTRY_CONTRACT`, `PAYMENT_SPLITTER_CONTRACT`, `USDC_CONTRACT_ID`, `AGENT_REGISTRY_CONTRACT`, `INTERNAL_API_KEY`, `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`, `RESEND_API_KEY`, `POLLAR_SECRET_KEY`, `APP_URL`, `ALLOWED_ORIGINS` |
    | [`ai/.env.example`](ai/.env.example) | `CLIENT_SECRET`, `VENDOR_PUBLIC` |
 
-   The landing page and the agent demo only need a valid Firebase web config in `front/.env.local`; without it the app fails with `auth/invalid-api-key`. Leave `VITE_API_URL` empty locally: Vite proxies `/api` to `http://localhost:3001`.
+   You can open the landing page and agent demo without Firebase configuration. Visit `/quote` to create a demo proposal and open its link in the same browser. Demo proposals and responses are stored in that browser. Add a valid Firebase web config to `front/.env.local` to use Firebase-backed features such as invoices and the admin panel.
+
+   Leave `VITE_API_URL` empty locally so Vite proxies `/api` to `http://localhost:3001`.
 
 4. **Start the front**
    ```bash
    npm --prefix front run dev
    ```
    Open the local URL printed by Vite. It defaults to `http://localhost:5173` and tries the next available port if needed. To choose a port, run `npm --prefix front run dev -- --port 5180`.
-
-   If the dev server shows a blank page, use the production build instead:
-   ```bash
-   npm --prefix front run build && npm --prefix front run preview
-   ```
 
 5. **Start the API** (needed for invoices, proposals and verification)
    ```bash

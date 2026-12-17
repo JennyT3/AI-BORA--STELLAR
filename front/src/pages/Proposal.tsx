@@ -1,8 +1,8 @@
 import { useState, useEffect } from "react";
 import { useLocation, useParams } from "wouter";
-import { getProposal, isProposalValid, updateProposal, updateClient, createTask, getProposalByToken } from "../services/firebase";
-import { sendEmail } from "../services/emailService";
+import { getProposal, isProposalValid, updateProposal, getProposalByToken } from "../services/proposals";
 import { WHATSAPP_LINK, EMAIL } from "../lib/constants";
+import { isFirebaseConfigured } from "../config/firebase";
 
 export function ProposalPage() {
   const [, setLocation] = useLocation();
@@ -58,6 +58,7 @@ export function ProposalPage() {
         } else {
           setProposal(data);
         }
+        if (!isFirebaseConfigured) setResponseSent(data?.response ?? null);
       } catch (err: any) {
         setError("Error loading proposal: " + err.message);
       }
@@ -80,6 +81,14 @@ export function ProposalPage() {
         responseDate: new Date().toISOString(),
         status: type === 'yes' ? 'accepted' : (type === 'not' ? 'declined' : 'pending')
       });
+
+      if (!isFirebaseConfigured) {
+        setResponseSent(type);
+        return;
+      }
+
+      const { updateClient, createTask } = await import('../services/firebase');
+      const { sendEmail } = await import('../services/emailService');
 
       if (proposal.email) {
         const emailResponse = type === 'reschedule' ? 'Requisitou ajustes' : (type === 'yes' ? 'Aceitou' : 'Recusou');
@@ -193,9 +202,9 @@ export function ProposalPage() {
     } catch (err: any) {
       console.error("Error saving response:", err);
       alert("Could not save your response. Please try again.");
+    } finally {
+      setRespondendo(false);
     }
-    
-    setRespondendo(false);
   };
 
   // Dynamic title
@@ -226,7 +235,9 @@ export function ProposalPage() {
             {error}
           </h1>
           <p style={{ fontFamily: 'Montserrat, sans-serif', color: '#cccccc', marginBottom: 24 }}>
-            The proposal may have expired or does not exist.
+            {isFirebaseConfigured
+              ? 'The proposal may have expired or does not exist.'
+              : 'Firebase not configured. You can open demo proposals created in this browser.'}
           </p>
           <button 
             onClick={() => setLocation('/')}
@@ -272,9 +283,9 @@ export function ProposalPage() {
             {msg.title}
           </h1>
           <p style={{ fontSize: 16, color: '#cccccc', lineHeight: 1.6, marginBottom: 32 }}>
-            {msg.subtitle}
+            {isFirebaseConfigured ? msg.subtitle : 'Your demo response was saved in this browser.'}
           </p>
-          {responseSent === "yes" && (
+          {isFirebaseConfigured && responseSent === "yes" && (
             <a
               href={`https://wa.me/${WHATSAPP_LINK.replace(/\D/g, '')}`}
               target="_blank"
@@ -284,7 +295,7 @@ export function ProposalPage() {
               Chat on WhatsApp
             </a>
           )}
-          {responseSent !== "yes" && (
+          {(!isFirebaseConfigured || responseSent !== "yes") && (
             <a
               href="/"
               style={{ display: 'inline-flex', alignItems: 'center', gap: 8, color: '#aaaaaa', fontSize: 13, textDecoration: 'none' }}
@@ -306,6 +317,11 @@ export function ProposalPage() {
       </header>
 
       <main style={{ maxWidth: 1000, margin: '0 auto', padding: '60px 24px' }}>
+        {!isFirebaseConfigured && (
+          <p style={{ textAlign: 'center', color: '#cccccc', marginBottom: 24 }}>
+            Demo proposal. Your response will be saved in this browser.
+          </p>
+        )}
         {/* Hero Section */}
         <section style={{ textAlign: 'center', marginBottom: 80 }}>
           <div style={{ display: 'inline-block', padding: '6px 16px', background: 'rgba(242,92,5,0.1)', color: '#F25C05', borderRadius: 100, fontSize: 12, fontWeight: 800, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 24 }}>

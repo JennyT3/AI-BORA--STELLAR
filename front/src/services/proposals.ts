@@ -1,6 +1,6 @@
-import { db, app } from './firebase';
 import { collection, doc, setDoc, getDoc, updateDoc, deleteDoc, query, where, getDocs, orderBy, limit } from 'firebase/firestore';
-import { generateId } from './firebase';
+import { isFirebaseConfigured } from '../config/firebase';
+import { generateId } from '../lib/ids';
 
 const DEMO_STORAGE_KEY = 'aibora_proposals_demo';
 
@@ -13,13 +13,9 @@ function generateToken(length = 32): string {
   return token;
 }
 
-const isFirebaseConfigured = (): boolean => {
-  try {
-    return !!(app?.options?.apiKey && app.options.apiKey !== 'your_firebase_api_key');
-  } catch {
-    return false;
-  }
-};
+async function getProposalDb() {
+  return isFirebaseConfigured ? (await import('./firebase')).db : null;
+}
 
 const getDemoStorage = (): Record<string, any> => {
   try {
@@ -31,9 +27,7 @@ const getDemoStorage = (): Record<string, any> => {
 };
 
 const saveToDemoStorage = (proposals: Record<string, any>) => {
-  try {
-    localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(proposals));
-  } catch {}
+  localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(proposals));
 };
 
 export interface Proposal {
@@ -86,7 +80,8 @@ export async function createProposal(data: Partial<Proposal>): Promise<string> {
     validUntil: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString()
   };
 
-  if (isFirebaseConfigured()) {
+  const db = await getProposalDb();
+  if (db) {
     await setDoc(doc(db, 'proposals', id), docData);
   } else {
     const storage = getDemoStorage();
@@ -98,7 +93,8 @@ export async function createProposal(data: Partial<Proposal>): Promise<string> {
 }
 
 export async function getProposalByToken(token: string): Promise<Proposal | null> {
-  if (isFirebaseConfigured()) {
+  const db = await getProposalDb();
+  if (db) {
     const q = query(collection(db, 'proposals'), where('accessToken', '==', token), limit(1));
     const snap = await getDocs(q);
     if (snap.empty) return null;
@@ -112,7 +108,8 @@ export async function getProposalByToken(token: string): Promise<Proposal | null
 }
 
 export async function getProposal(id: string): Promise<Proposal | null> {
-  if (isFirebaseConfigured()) {
+  const db = await getProposalDb();
+  if (db) {
     const docSnap = await getDoc(doc(db, 'proposals', id));
     if (docSnap.exists()) {
       return { id: docSnap.id, ...docSnap.data() } as Proposal;
@@ -126,7 +123,8 @@ export async function getProposal(id: string): Promise<Proposal | null> {
 
 export async function updateProposal(id: string, data: Partial<Proposal>): Promise<void> {
   const updateData = { ...data, updatedAt: new Date().toISOString() };
-  if (isFirebaseConfigured()) {
+  const db = await getProposalDb();
+  if (db) {
     await updateDoc(doc(db, 'proposals', id), updateData);
   } else {
     const storage = getDemoStorage();
@@ -136,7 +134,8 @@ export async function updateProposal(id: string, data: Partial<Proposal>): Promi
 }
 
 export async function deleteProposal(id: string): Promise<void> {
-  if (isFirebaseConfigured()) {
+  const db = await getProposalDb();
+  if (db) {
     await deleteDoc(doc(db, 'proposals', id));
   } else {
     const storage = getDemoStorage();
@@ -156,7 +155,8 @@ export async function isProposalValid(id: string): Promise<boolean> {
 }
 
 export async function listProposals(limitNum = 100): Promise<Proposal[]> {
-  if (isFirebaseConfigured()) {
+  const db = await getProposalDb();
+  if (db) {
     const q = query(collection(db, 'proposals'), orderBy('createdAt', 'desc'), limit(limitNum));
     const snap = await getDocs(q);
     return snap.docs.map(d => ({ id: d.id, ...d.data() } as Proposal));
@@ -167,7 +167,8 @@ export async function listProposals(limitNum = 100): Promise<Proposal[]> {
 }
 
 export async function listProposalsBySalesRep(salesRepId: string): Promise<Proposal[]> {
-  if (isFirebaseConfigured()) {
+  const db = await getProposalDb();
+  if (db) {
     const q = query(collection(db, 'proposals'), where('salesRepId', '==', salesRepId), orderBy('createdAt', 'desc'));
     const snap = await getDocs(q);
     return snap.docs.map(d => ({ id: d.id, ...d.data() } as Proposal));
@@ -178,7 +179,8 @@ export async function listProposalsBySalesRep(salesRepId: string): Promise<Propo
 }
 
 export async function listProposalsByClient(clientId: string): Promise<Proposal[]> {
-  if (isFirebaseConfigured()) {
+  const db = await getProposalDb();
+  if (db) {
     const q = query(collection(db, 'proposals'), where('clientId', '==', clientId), orderBy('createdAt', 'desc'));
     const snap = await getDocs(q);
     return snap.docs.map(d => ({ id: d.id, ...d.data() } as Proposal));

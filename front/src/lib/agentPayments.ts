@@ -10,8 +10,10 @@ import {
 
 export const HORIZON_URL = 'https://horizon-testnet.stellar.org';
 export const FRIENDBOT_URL = 'https://friendbot.stellar.org';
-export const VENDOR_PUBLIC =
-  (import.meta.env.VITE_VENDOR_PUBLIC as string) || 'GDQX74MG4TVG7BBZCLDCOEOQX2PADCTRUIDAWG5KLIQ64LYURC5XC7CN';
+const configuredVendor = import.meta.env.VITE_VENDOR_PUBLIC?.trim();
+export const VENDOR_PUBLIC = configuredVendor && configuredVendor !== 'YOUR_VENDOR_PUBLIC_KEY_HERE'
+  ? configuredVendor
+  : 'GDQX74MG4TVG7BBZCLDCOEOQX2PADCTRUIDAWG5KLIQ64LYURC5XC7CN';
 
 export const AGENT_DEMO_SERVICES = [
   { id: 'marketing-plan', label: 'Marketing plan', price: '0.05' },

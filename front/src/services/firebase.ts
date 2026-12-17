@@ -1,16 +1,12 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import { getFirestore, collection, doc, setDoc } from 'firebase/firestore';
+import { firebaseConfig, isFirebaseConfigured } from '../config/firebase';
+import { generateId } from '../lib/ids';
 
-const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID,
-  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID
-};
+if (!isFirebaseConfigured) {
+  throw new Error('Firebase not configured');
+}
 
 const app = initializeApp(firebaseConfig);
 export { app };
@@ -24,14 +20,7 @@ export { db, auth };
 // UTILITIES
 // ============================================
 
-export function generateId(): string {
-  const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
-  let id = '';
-  for (let i = 0; i < 8; i++) {
-    id += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return id;
-}
+export { generateId };
 
 // Alias for backward compatibility
 export const generateProposalId = generateId;

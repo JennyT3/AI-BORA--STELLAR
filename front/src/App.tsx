@@ -1,25 +1,46 @@
-import { lazy, Suspense } from "react";
-import { Route, Switch, Redirect } from "wouter";
+import { lazy, Suspense, type ComponentType } from "react";
+import { Link, Route, Switch, Redirect } from "wouter";
 import { Analytics } from "@vercel/analytics/react";
 import { Loader2 } from "lucide-react";
 import Landing from "./pages/Landing";
 import AgentDemo from "./pages/AgentDemo";
 import VerifyPage from "./pages/Verify";
+import { isFirebaseConfigured } from "./config/firebase";
 
 // Operational pages (proposals, clients, collaborators, admin) are kept because
 // they are opened from links sent by email or from the admin area. They are
 // loaded on demand so the public pages stay light and do not depend on Firebase.
 const ProposalPage = lazy(() => import("./pages/Proposal").then(m => ({ default: m.ProposalPage })));
-const ClientLoginPage = lazy(() => import("./pages/ClientLogin"));
-const PaymentPage = lazy(() => import("./pages/Payment"));
-const Admin = lazy(() => import("./pages/Admin").then(m => ({ default: m.Admin })));
+const ClientLoginPage = firebasePage(lazy(() => import("./pages/ClientLogin")));
+const PaymentPage = firebasePage(lazy(() => import("./pages/Payment")));
+const Admin = firebasePage(lazy(() => import("./pages/Admin").then(m => ({ default: m.Admin }))));
 const Quote = lazy(() => import("./pages/Quote"));
 const RegisterPage = lazy(() => import("./pages/Register"));
 const Onboarding = lazy(() => import("./pages/Onboarding"));
-const Services = lazy(() => import("./pages/Services").then(m => ({ default: m.Services })));
-const ClientPage = lazy(() => import("./pages/Client"));
-const CollaboratorPage = lazy(() => import("./pages/Collaborator"));
-const TasksPage = lazy(() => import("./pages/Tasks"));
+const Services = firebasePage(lazy(() => import("./pages/Services").then(m => ({ default: m.Services }))));
+const ClientPage = firebasePage(lazy(() => import("./pages/Client")));
+const CollaboratorPage = firebasePage(lazy(() => import("./pages/Collaborator")));
+const TasksPage = firebasePage(lazy(() => import("./pages/Tasks")));
+
+function firebasePage(Page: ComponentType) {
+  return isFirebaseConfigured ? Page : FirebaseSetupRequired;
+}
+
+function FirebaseSetupRequired() {
+  return (
+    <div className="ab">
+      <div className="ab-center-page">
+        <main className="ab-card ab-center-card ab-center">
+          <h1>Firebase not configured</h1>
+          <p className="ab-muted" style={{ margin: '14px 0 24px' }}>
+            Add your Firebase web configuration to <code>front/.env.local</code> to use this page locally.
+          </p>
+          <Link href="/" className="ab-btn ab-btn-primary">Back to home</Link>
+        </main>
+      </div>
+    </div>
+  );
+}
 
 function NotFound() {
   return (
