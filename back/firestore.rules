@@ -20,6 +20,15 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.token.role == 'admin';
     }
 
+    function isSalesRep() {
+      return isAuthenticated() && request.auth.token.role == 'salesRep';
+    }
+
+    // Magic-link client sessions use uid "client:<clientId>" (client-login-validate.ts)
+    function isClientSession(clientId) {
+      return isAuthenticated() && request.auth.uid == 'client:' + clientId;
+    }
+
     function isOwner(userId) {
       return isAuthenticated() && request.auth.uid == userId;
     }
@@ -68,13 +77,22 @@ service cloud.firestore {
       allow write: if isAdmin() ||
         (isOwner(collaboratorId) &&
          // Can only set pollarExternalId if it doesn't already exist (create, not update)
-         (!resource.data.exists || !resource.data.pollarExternalId) &&
+         (resource == null || !('pollarExternalId' in resource.data)) &&
          // Can only write pollarExternalId field (security: prevent other field injection)
          request.resource.data.keys().hasOnly(['pollarExternalId', 'pollarRegisteredAt']) &&
          // externalId must be non-empty string
          request.resource.data.pollarExternalId is string &&
          request.resource.data.pollarExternalId.size() > 0 &&
          request.resource.data.pollarExternalId.size() <= 255);
+    }
+
+    // Clients - managed by admins and sales reps; a signed-in client can
+    // read only its own record. The collection was previously not covered,
+    // so every client-side read/write was denied by default.
+    match /clients/{clientId} {
+      allow read: if isAdmin() || isSalesRep() || isClientSession(clientId);
+      allow create, update: if isAdmin() || isSalesRep();
+      allow delete: if isAdmin();
     }
 
     // Payments - Only involved parties can access
