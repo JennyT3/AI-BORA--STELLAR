@@ -25,9 +25,15 @@ export function useFreighter(): FreighterState & {
     loading: true,
   });
 
-  // Detect Freighter on mount
   useEffect(() => {
     const detectFreighter = async () => {
+      // Extension injects window.freighter — if absent, it's not installed.
+      const extensionPresent = typeof window !== 'undefined' && 'freighter' in window;
+      if (!extensionPresent) {
+        setState((prev) => ({ ...prev, installed: false, connected: false, loading: false }));
+        return;
+      }
+
       try {
         const connResult = await FreighterApi.isConnected();
         const isConnected = typeof connResult === 'object' ? (connResult as any).isConnected : connResult;

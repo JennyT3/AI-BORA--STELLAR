@@ -63,17 +63,13 @@ type CertState = 'idle' | 'generating' | 'done';
 
 export default function Academy() {
     const [activeLesson, setActiveLesson] = useState < string | null > (null);
-    const [certState, setCertState] = useState < CertState > ('idle');
-    const [txHash, _setTxHash] = useState('');
+    const [certState] = useState < CertState > ('idle');
+    const [txHash] = useState('');
 
     const completed = COURSES.filter(c => c.completed).length;
     const total = COURSES.length;
     const progress = Math.round((completed / total) * 100);
-    const canCertify = completed >= 3; // at least 3 courses done for demo
-
-    const _handleGenerateCertificate = async () => {
-        setCertState('idle');
-    };
+    const canCertify = completed >= 3;
 
     return (
         <div style={s.page}>
