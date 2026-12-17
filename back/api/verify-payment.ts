@@ -8,6 +8,14 @@ const RATE_LIMIT = { name: 'verify-payment', limit: 30, windowMs: 60_000 } as co
 const VENDOR_PUBLIC = process.env.VENDOR_PUBLIC;
 const USDC_ISSUER = process.env.USDC_ISSUER || 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
 
+// Service price table (server-side — not supplied by client).
+// Amount in XLM (native). Add USDC services with asset: 'USDC' as needed.
+const SERVICE_PRICES: Record<string, { amount: number; asset: 'XLM' | 'USDC' }> = {
+  'marketing-plan': { amount: 0.05, asset: 'XLM' },
+  'sales-script':   { amount: 0.03, asset: 'XLM' },
+  'contract-draft': { amount: 0.10, asset: 'XLM' },
+};
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method === 'OPTIONS') {
     applyCors(req, res);
@@ -20,8 +28,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   applyCors(req, res);
   if (!checkRateLimit(req, res, RATE_LIMIT)) return;
 
-  // expectedAmount: decimal USDC or XLM (e.g. 0.05), expectedAsset: 'USDC' | 'XLM'
-  const { serviceId, txHash, memoValue, memoType, expectedAmount, expectedAsset } = req.body;
+  // VENDOR_PUBLIC is required: without it we cannot verify the destination.
+  if (!VENDOR_PUBLIC) {
+    return res.status(503).json({ error: 'VENDOR_PUBLIC not configured on server' });
+  }
+
+  const { serviceId, txHash, memoValue, memoType } = req.body;
 
   if (!serviceId || !txHash) {
     return res.status(400).json({ error: 'serviceId and txHash required' });
@@ -29,6 +41,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (typeof txHash !== 'string' || !/^[0-9a-f]{64}$/i.test(txHash)) {
     return res.status(400).json({ error: 'txHash must be a 64-hex transaction hash' });
   }
+
+  // Look up expected amount and asset from server-side table.
+  const serviceSpec = SERVICE_PRICES[serviceId];
 
   // Verify the transaction actually exists on Horizon (prevents fake txHash claims)
   const server = new StellarSdk.Horizon.Server(HORIZON_URL);
@@ -56,42 +71,35 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const paymentOps: any[] = (opsPage.records ?? []).filter((op: any) => op.type === 'payment');
 
-  // Destination check: at least one payment must go to the vendor account.
-  if (VENDOR_PUBLIC) {
-    const toVendor = paymentOps.find((op: any) => op.to === VENDOR_PUBLIC);
-    if (!toVendor) {
+  const toVendor = paymentOps.find((op: any) => op.to === VENDOR_PUBLIC);
+  if (!toVendor) {
+    return res.status(403).json({
+      success: false,
+      error: 'No payment to vendor found in transaction',
+    });
+  }
+
+  // Asset and amount checks use server-side values (not client-supplied).
+  if (serviceSpec) {
+    const { amount: required, asset: expectedAsset } = serviceSpec;
+
+    const assetOk = expectedAsset === 'XLM'
+      ? toVendor.asset_type === 'native'
+      : toVendor.asset_code === expectedAsset && toVendor.asset_issuer === USDC_ISSUER;
+
+    if (!assetOk) {
       return res.status(403).json({
         success: false,
-        error: 'No payment to vendor found in transaction',
-        expected: VENDOR_PUBLIC,
+        error: `Expected asset ${expectedAsset}, got ${toVendor.asset_code ?? 'native'}`,
       });
     }
 
-    // Asset check: validate asset code and issuer.
-    if (expectedAsset) {
-      const assetCode = expectedAsset.toUpperCase();
-      const assetOk = assetCode === 'XLM'
-        ? toVendor.asset_type === 'native'
-        : toVendor.asset_code === assetCode && toVendor.asset_issuer === USDC_ISSUER;
-
-      if (!assetOk) {
-        return res.status(403).json({
-          success: false,
-          error: `Expected asset ${assetCode}, got ${toVendor.asset_code ?? 'native'}`,
-        });
-      }
-    }
-
-    // Amount check: ensure paid amount is at least the expected amount.
-    if (expectedAmount !== undefined && expectedAmount !== null) {
-      const paidAmount = parseFloat(toVendor.amount ?? '0');
-      const required = parseFloat(String(expectedAmount));
-      if (!isNaN(required) && paidAmount < required) {
-        return res.status(403).json({
-          success: false,
-          error: `Insufficient payment: expected ${required}, got ${paidAmount}`,
-        });
-      }
+    const paidAmount = parseFloat(toVendor.amount ?? '0');
+    if (paidAmount < required) {
+      return res.status(403).json({
+        success: false,
+        error: `Insufficient payment: expected ${required}, got ${paidAmount}`,
+      });
     }
   }
 
