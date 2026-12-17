@@ -15,6 +15,7 @@
 
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import * as StellarSdk from '@stellar/stellar-sdk';
+import { hashEmailForChain } from './_lib/privacy.js';
 
 const RPC_URL = 'https://soroban-testnet.stellar.org';
 const NETWORK_PASSPHRASE = 'Test SDF Network ; September 2015';
@@ -156,7 +157,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const operationCall = contract.call(
       'store_proposal',
       StellarSdk.nativeToScVal(body.proposalId, { type: 'string' }),
-      StellarSdk.nativeToScVal(clientEmail, { type: 'string' }),
+      // Hashed: the ledger is public and permanent (see _lib/privacy.ts).
+      StellarSdk.nativeToScVal(hashEmailForChain(clientEmail), { type: 'string' }),
       StellarSdk.nativeToScVal(hashBytes, { type: 'bytes' }),
       StellarSdk.nativeToScVal(BigInt(Math.round(body.amount * 10_000_000)), { type: 'i128' }),
     );

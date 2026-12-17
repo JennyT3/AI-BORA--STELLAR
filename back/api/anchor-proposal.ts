@@ -25,6 +25,7 @@ import * as StellarSdk from '@stellar/stellar-sdk';
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { applyCors, verifyFirebaseIdToken, requireInternalApiKey, PRIVILEGED_ROLES, checkRateLimit } from './_lib/security.js';
+import { hashEmailForChain } from './_lib/privacy.js';
 
 const NETWORK_PASSPHRASE = 'Test SDF Network ; September 2015';
 const RPC_URL = 'https://soroban-testnet.stellar.org';
@@ -107,7 +108,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (amount <= 0) {
     return res.status(422).json({ success: false, error: 'Proposal has no valid amount' });
   }
-  const clientEmail = typeof proposal.email === 'string' ? proposal.email : 'unknown@aibora.pt';
+  // Never write the plaintext email to the public ledger (see _lib/privacy.ts).
+  const clientRef = hashEmailForChain(typeof proposal.email === 'string' ? proposal.email : 'unknown');
 
   try {
     const server = new StellarSdk.SorobanRpc.Server(RPC_URL);
@@ -134,7 +136,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const operationCall = contract.call(
       'store_proposal',
       StellarSdk.nativeToScVal(proposalId, { type: 'string' }),
-      StellarSdk.nativeToScVal(clientEmail, { type: 'string' }),
+      StellarSdk.nativeToScVal(clientRef, { type: 'string' }),
       StellarSdk.nativeToScVal(hashBytes, { type: 'bytes' }),
       StellarSdk.nativeToScVal(BigInt(Math.round(amount * 1e7)), { type: 'i128' }),
     );
