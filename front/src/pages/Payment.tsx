@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useLocation, useRoute } from 'wouter';
-import { Loader, CheckCircle, AlertCircle, ExternalLink, Zap, Wallet } from 'lucide-react';
+import { Loader2, CheckCircle2, AlertCircle, ExternalLink, Zap, Wallet } from 'lucide-react';
+import { Layout, shortAddr } from '../components/brand/Layout';
+import { EXPLORER_URLS } from '../config/contracts';
 import * as StellarSdk from '@stellar/stellar-sdk';
 import { getPaymentLink, markAsPaid } from '../services/payments';
 import { getInvoice } from '../services/invoices';
@@ -170,221 +172,129 @@ export default function PaymentPage() {
   };
 
   if (loading) return (
-    <div style={styles.center}>
-      <Loader size={40} color="#F25C05" style={{ animation: 'spin 1s linear infinite' }} />
-      <p style={{ marginTop: 16, color: '#666' }}>Loading payment...</p>
-      <style>{`@keyframes spin { 100% { transform: rotate(360deg); } }`}</style>
-    </div>
+    <Layout>
+      <div className="ab-center-page">
+        <div style={{ textAlign: 'center' }}>
+          <Loader2 size={36} color="#ff8a4d" className="ab-spin" />
+          <p className="ab-muted" style={{ marginTop: 14 }}>Loading payment…</p>
+        </div>
+      </div>
+    </Layout>
   );
 
   if (paid) return (
-    <div style={styles.center}>
-      <div style={styles.card}>
-        <CheckCircle size={56} color="#22c55e" style={{ marginBottom: 16 }} />
-        <h1 style={{ fontSize: 24, fontWeight: 900, color: '#1b1c1b', marginBottom: 8 }}>
-          Payment confirmed! ✅
-        </h1>
-        <p style={{ color: '#666', marginBottom: 16 }}>
-          Your invoice has been paid via Stellar x402 (USDC testnet).
-        </p>
-        <p style={{ color: '#F25C05', fontWeight: 700, marginBottom: 24 }}>
-          {splitTxHash
-            ? '70/30 split executed on-chain via PaymentSplitter contract + Pollar'
-            : 'Payment recorded. On-chain split is pending configuration.'}
-        </p>
+    <Layout>
+      <div className="ab-center-page">
+        <div className="ab-card ab-card-cyan ab-center-card ab-center">
+          <CheckCircle2 size={52} color="#68e0ee" style={{ margin: '0 auto 14px' }} />
+          <h1 style={{ fontSize: 26, color: '#68e0ee' }}>Payment confirmed</h1>
+          <p className="ab-muted" style={{ margin: '8px 0 14px', fontSize: 14 }}>Your invoice was paid in USDC on Stellar testnet.</p>
+          <span className={'ab-badge ' + (splitTxHash ? 'ab-badge-ok' : 'ab-badge-warn')}>
+            {splitTxHash ? '70/30 split executed by PaymentSplitter' : 'Payment recorded · on-chain split pending'}
+          </span>
 
-        {txHash && (
-          <div style={{ marginBottom: 16 }}>
-            <p style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}>Payment Transaction:</p>
-            <a
-              href={`https://stellar.expert/explorer/testnet/tx/${txHash}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              style={styles.explorerBtn}
-            >
-              <ExternalLink size={16} />
-              View on Stellar Explorer
+          {txHash && (
+            <a className="ab-btn ab-btn-cyan ab-btn-block" style={{ marginTop: 20 }} href={EXPLORER_URLS.transaction(txHash)} target="_blank" rel="noopener noreferrer">
+              View payment on Stellar Expert <ExternalLink size={15} />
             </a>
-          </div>
-        )}
-
-        {splitTxHash && (
-          <div style={{ marginBottom: 16 }}>
-            <p style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}>Split Transaction:</p>
-            <a
-              href={`https://stellar.expert/explorer/testnet/tx/${splitTxHash}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{ ...styles.explorerBtn, backgroundColor: '#F25C05' }}
-            >
-              <ExternalLink size={16} />
-              View Split on Blockchain
+          )}
+          {splitTxHash && (
+            <a className="ab-btn ab-btn-ghost ab-btn-block" style={{ marginTop: 10 }} href={EXPLORER_URLS.transaction(splitTxHash)} target="_blank" rel="noopener noreferrer">
+              View 70/30 split transaction <ExternalLink size={15} />
             </a>
-          </div>
-        )}
-
-        <button
-          onClick={() => setLocation(`/c/${paymentLink?.clientId}`)}
-          style={{ ...styles.btn, marginTop: 24, backgroundColor: '#1b1c1b' }}
-        >
-          Back to my area
-        </button>
+          )}
+          <button className="ab-btn ab-btn-primary ab-btn-block" style={{ marginTop: 10 }} onClick={() => setLocation('/c/' + paymentLink?.clientId)}>
+            Back to my area
+          </button>
+        </div>
       </div>
-    </div>
+    </Layout>
   );
 
   if (error && !invoice) return (
-    <div style={styles.center}>
-      <div style={styles.card}>
-        <AlertCircle size={48} color="#dc2626" style={{ marginBottom: 16 }} />
-        <p style={{ color: '#666' }}>{error}</p>
-        <button onClick={() => setLocation('/')} style={{ ...styles.btn, marginTop: 16 }}>Back</button>
+    <Layout>
+      <div className="ab-center-page">
+        <div className="ab-card ab-center-card ab-center">
+          <AlertCircle size={44} color="#ff5c6c" style={{ margin: '0 auto 14px' }} />
+          <h1 style={{ fontSize: 22 }}>Payment unavailable</h1>
+          <p className="ab-muted" style={{ margin: '8px 0 18px' }}>{error}</p>
+          <button className="ab-btn ab-btn-ghost" onClick={() => setLocation('/')}>Back to home</button>
+        </div>
       </div>
-    </div>
+    </Layout>
   );
 
-  return (
-    <div style={styles.center}>
-      <div style={styles.card}>
-        <div style={{ textAlign: 'center', marginBottom: 24 }}>
-          <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-            <Zap size={32} color="#F25C05" />
-            <span style={{ fontSize: 13, fontWeight: 700, color: '#F25C05', letterSpacing: 1 }}>STELLAR x402</span>
-          </div>
-          <h1 style={{ fontSize: 24, fontWeight: 900, color: '#1b1c1b', marginBottom: 8 }}>
-            Invoice Payment
-          </h1>
-          <p style={{ color: '#666', fontSize: 14 }}>
-            Secure on-chain payment via Stellar testnet (USDC)
-          </p>
-          <p style={{ color: '#F25C05', fontSize: 12, fontWeight: 600, marginTop: 8 }}>
-            Payment automatically splits 70/30 on-chain
-          </p>
-        </div>
+  const step = paid ? 3 : clientAddress ? 2 : 1;
 
-        {invoice && (
-          <div style={{ backgroundColor: '#f8f7f4', borderRadius: 12, padding: 20, marginBottom: 24 }}>
-            <Row label="Invoice no." value={invoice.number} />
-            <Row label="Description" value={invoice.description || 'AI BORA services'} />
-            <Row label="Due date" value={invoice.dueDate || '15 days'} />
-            <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 12, borderTop: '1px solid #e5e7eb', marginTop: 8 }}>
-              <span style={{ fontWeight: 700, color: '#1b1c1b' }}>Total</span>
-              <div style={{ textAlign: 'right' }}>
-                <span style={{ fontSize: 24, fontWeight: 900, color: '#F25C05' }}>
-                  {invoice.totalAmount?.toFixed(2) || '0.00'} USDC
-                </span>
-                <div style={{ fontSize: 11, color: '#9ca3af' }}>
-                  ≈ {invoice.totalAmount?.toFixed(2) || '0.00'} USDC (testnet)
-                </div>
+  return (
+    <Layout>
+      <div className="ab-center-page">
+        <div className="ab-card ab-card-glow ab-center-card">
+          <div className="ab-center" style={{ marginBottom: 20 }}>
+            <span className="ab-eyebrow"><Zap size={14} /> Invoice payment · USDC on Stellar testnet</span>
+            <h1 style={{ fontSize: 26, marginTop: 10 }}>Pay your invoice</h1>
+            <p className="ab-muted" style={{ fontSize: 14, marginTop: 6 }}>Approve the payment with your Freighter wallet. It is split 70/30 on-chain.</p>
+          </div>
+
+          <ol style={{ listStyle: 'none', padding: 0, margin: '0 0 20px', display: 'flex', gap: 8, justifyContent: 'center', fontSize: 12 }}>
+            {['Connect wallet', 'Approve payment', 'Confirmed'].map((label, i) => (
+              <li key={label} className={'ab-badge ' + (step > i + 1 ? 'ab-badge-ok' : step === i + 1 ? 'ab-badge-brand' : '')}>
+                {i + 1}. {label}
+              </li>
+            ))}
+          </ol>
+
+          {invoice && (
+            <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 14, padding: '6px 16px', marginBottom: 18 }}>
+              <div className="ab-kv"><span className="k">Invoice no.</span><span className="v">{invoice.number}</span></div>
+              <div className="ab-kv"><span className="k">Description</span><span className="v">{invoice.description || 'AI BORA services'}</span></div>
+              <div className="ab-kv"><span className="k">Due date</span><span className="v">{invoice.dueDate || '15 days'}</span></div>
+              <div className="ab-kv" style={{ alignItems: 'center' }}>
+                <span className="k" style={{ fontWeight: 700, color: '#fff' }}>Total</span>
+                <span className="v ab-grad-text" style={{ fontSize: 24, fontWeight: 800 }}>{invoice.totalAmount?.toFixed(2) || '0.00'} USDC</span>
               </div>
             </div>
-          </div>
-        )}
-
-        <div style={{ backgroundColor: '#eff6ff', borderRadius: 8, padding: '10px 14px', marginBottom: 20, display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-          <span style={{ fontSize: 18 }}>⭐</span>
-          <div>
-            <p style={{ fontSize: 12, fontWeight: 700, color: '#1d4ed8', margin: 0 }}>Powered by Stellar x402 + Soroban</p>
-            <p style={{ fontSize: 11, color: '#3b82f6', margin: 0 }}>
-              Fast settlement · On-chain split · Transparent distribution
-            </p>
-          </div>
-        </div>
-
-        <div style={{ backgroundColor: '#fef3c7', borderRadius: 6, padding: '8px 12px', marginBottom: 16, fontSize: 11, color: '#92400e', textAlign: 'center' }}>
-          💳 Paying from: GBM4USEN... (testnet wallet)
-        </div>
-
-        {error && (
-          <div style={{ backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: '10px 14px', marginBottom: 16, fontSize: 13, color: '#dc2626' }}>
-            ⚠️ {error}
-          </div>
-        )}
-
-        {!freighter.installed && (
-          <div style={{ backgroundColor: '#fef3c7', borderRadius: 8, padding: '14px', marginBottom: 16, fontSize: 12, color: '#92400e', textAlign: 'center' }}>
-            <p style={{ margin: '0 0 8px' }}>🔗 Freighter wallet not detected</p>
-            <a
-              href="https://www.freighter.app/"
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{ color: '#b45309', textDecoration: 'underline', fontWeight: 600 }}
-            >
-              Install Freighter extension
-            </a>
-          </div>
-        )}
-
-        {freighter.installed && !clientAddress && (
-          <button
-            onClick={handleConnectFreighter}
-            disabled={freighter.loading}
-            style={{
-              ...styles.btn,
-              backgroundColor: freighter.loading ? '#9ca3af' : '#22c55e',
-              cursor: freighter.loading ? 'not-allowed' : 'pointer',
-              marginBottom: 12,
-            }}
-          >
-            {freighter.loading ? (
-              <><Loader size={18} style={{ animation: 'spin 1s linear infinite' }} /> Connecting...</>
-            ) : (
-              <><Wallet size={18} /> Connect Freighter Wallet</>
-            )}
-          </button>
-        )}
-
-        {clientAddress && (
-          <div style={{ backgroundColor: '#dbeafe', borderRadius: 8, padding: '10px 14px', marginBottom: 16, fontSize: 11, color: '#1e40af', textAlign: 'center' }}>
-            ✅ Connected: {clientAddress.slice(0, 8)}...{clientAddress.slice(-8)}
-          </div>
-        )}
-
-        <button
-          onClick={handleStellarPay}
-          disabled={processing || !clientAddress}
-          style={{
-            ...styles.btn,
-            backgroundColor: !clientAddress ? '#d1d5db' : processing ? '#9ca3af' : '#F25C05',
-            cursor: !clientAddress || processing ? 'not-allowed' : 'pointer',
-          }}
-        >
-          {!clientAddress ? (
-            <>Connect wallet first</>
-          ) : processing ? (
-            <><Loader size={18} style={{ animation: 'spin 1s linear infinite' }} /> Processing Payment...</>
-          ) : (
-            <><Zap size={18} /> Pay with Stellar</>
           )}
-        </button>
 
-        <p style={{ textAlign: 'center', fontSize: 11, color: '#9ca3af', marginTop: 12 }}>
-          Stellar testnet · x402 protocol · Soroban PaymentSplitter
-        </p>
+          {error && (
+            <div className="ab-alert ab-alert-err" style={{ marginBottom: 14 }}>
+              <AlertCircle size={17} style={{ flexShrink: 0 }} /><span>{error}</span>
+            </div>
+          )}
 
-        <div style={{ textAlign: 'center', marginTop: 16, paddingTop: 16, borderTop: '1px solid #e5e7eb' }}>
-          <a href={`/c/${paymentLink?.clientId}`} style={{ color: '#666', fontSize: 13 }}>
-            Back to my area
-          </a>
+          {!freighter.installed && (
+            <div className="ab-alert ab-alert-warn" style={{ marginBottom: 14 }}>
+              <Wallet size={17} style={{ flexShrink: 0 }} />
+              <span>
+                To pay you need the <strong>Freighter</strong> wallet extension in your browser.{' '}
+                <a href="https://www.freighter.app/" target="_blank" rel="noopener noreferrer">Install Freighter</a>, then reload this page.
+              </span>
+            </div>
+          )}
+
+          {freighter.installed && !clientAddress && (
+            <button className="ab-btn ab-btn-ghost ab-btn-block" onClick={handleConnectFreighter} disabled={freighter.loading} style={{ marginBottom: 10 }}>
+              {freighter.loading ? <><Loader2 size={17} className="ab-spin" /> Connecting…</> : <><Wallet size={17} /> Connect Freighter wallet</>}
+            </button>
+          )}
+
+          {clientAddress && (
+            <div className="ab-alert ab-alert-ok" style={{ marginBottom: 12, justifyContent: 'center' }}>
+              <CheckCircle2 size={16} /> Connected: <span className="ab-mono">{shortAddr(clientAddress, 6)}</span>
+            </div>
+          )}
+
+          <button className="ab-btn ab-btn-primary ab-btn-block" onClick={handleStellarPay} disabled={processing || !clientAddress}>
+            {!clientAddress ? <>Connect your wallet first</> : processing ? <><Loader2 size={17} className="ab-spin" /> Waiting for confirmation…</> : <><Zap size={17} /> Pay {invoice?.totalAmount?.toFixed(2) || ''} USDC</>}
+          </button>
+
+          <p className="ab-center ab-faint" style={{ fontSize: 12, marginTop: 14 }}>Stellar testnet · USDC · Soroban PaymentSplitter 70/30</p>
+
+          <div className="ab-center" style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+            <a href={'/c/' + paymentLink?.clientId} className="ab-muted" style={{ fontSize: 13 }}>Back to my area</a>
+          </div>
         </div>
       </div>
-      <style>{`@keyframes spin { 100% { transform: rotate(360deg); } }`}</style>
-    </div>
+    </Layout>
   );
 }
-
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
-      <span style={{ color: '#666', fontSize: 14 }}>{label}</span>
-      <span style={{ color: '#1b1c1b', fontSize: 14 }}>{value}</span>
-    </div>
-  );
-}
-
-const styles = {
-  center: { minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#f8f7f4', padding: 20 } as React.CSSProperties,
-  card: { backgroundColor: '#fff', borderRadius: 16, padding: 32, maxWidth: 480, width: '100%', boxShadow: '0 4px 20px rgba(0,0,0,0.1)' } as React.CSSProperties,
-  btn: { width: '100%', padding: 16, backgroundColor: '#F25C05', color: '#fff', border: 'none', borderRadius: 12, fontSize: 15, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 } as React.CSSProperties,
-  explorerBtn: { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '10px 20px', backgroundColor: '#0ea5e9', color: '#fff', borderRadius: 8, textDecoration: 'none', fontWeight: 600, fontSize: 14 } as React.CSSProperties,
-};

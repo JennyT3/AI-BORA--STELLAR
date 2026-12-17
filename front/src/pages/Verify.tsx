@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useRoute, useLocation } from 'wouter';
-import { Shield, CheckCircle, AlertCircle, ExternalLink, FileText, Link } from 'lucide-react';
+import { Shield, CheckCircle2, AlertCircle, ExternalLink, Loader2, Clock } from 'lucide-react';
+import { Layout, shortAddr } from '../components/brand/Layout';
 
 interface VerificationData {
   documentHash: string;
@@ -17,7 +18,7 @@ interface VerificationData {
 export default function VerifyPage() {
   const [match, params] = useRoute('/verify/:hash');
   const [, setLocation] = useLocation();
-  
+
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<VerificationData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -62,31 +63,31 @@ export default function VerifyPage() {
     }
   };
 
-  if (loading) {
-    return (
-      <div style={styles.container}>
-        <div style={styles.card}>
-          <div style={styles.loader}>
-            <div style={styles.spinner}></div>
-            <p>Verifying document on Stellar blockchain...</p>
-          </div>
-        </div>
+  const shell = (content: React.ReactNode) => (
+    <Layout>
+      <div className="ab-center-page">
+        <div className="ab-card ab-center-card ab-center">{content}</div>
       </div>
+    </Layout>
+  );
+
+  if (loading) {
+    return shell(
+      <>
+        <Loader2 size={36} color="#ff8a4d" className="ab-spin" style={{ margin: '0 auto 14px' }} />
+        <p className="ab-muted">Verifying document on Stellar…</p>
+      </>
     );
   }
 
   if (error) {
-    return (
-      <div style={styles.container}>
-        <div style={styles.card}>
-          <AlertCircle size={48} color="#dc2626" style={{ marginBottom: 16 }} />
-          <h2 style={styles.title}>Verification Error</h2>
-          <p style={styles.error}>{error}</p>
-          <button onClick={() => setLocation('/')} style={styles.button}>
-            Go Home
-          </button>
-        </div>
-      </div>
+    return shell(
+      <>
+        <AlertCircle size={44} color="#ff5c6c" style={{ margin: '0 auto 14px' }} />
+        <h1 style={{ fontSize: 22 }}>Verification error</h1>
+        <p className="ab-muted" style={{ margin: '8px 0 18px' }}>{error}</p>
+        <button onClick={() => setLocation('/')} className="ab-btn ab-btn-ghost">Go home</button>
+      </>
     );
   }
 
@@ -94,254 +95,79 @@ export default function VerifyPage() {
   const isPending = data?.status === 'pending';
 
   return (
-    <div style={styles.container}>
-      <div style={styles.card}>
-        <div style={styles.header}>
-          {isVerified ? (
-            <Shield size={48} color="#22c55e" />
-          ) : (
-            <AlertCircle size={48} color="#f59e0b" />
+    <Layout>
+      <div className="ab-center-page">
+        <div className={'ab-card ab-center-card ' + (isVerified ? 'ab-card-cyan' : '')}>
+          <div className="ab-center" style={{ marginBottom: 20 }}>
+            {isVerified ? (
+              <Shield size={46} color="#68e0ee" style={{ margin: '0 auto' }} />
+            ) : isPending ? (
+              <Clock size={46} color="#f5b544" style={{ margin: '0 auto' }} />
+            ) : (
+              <AlertCircle size={46} color="#f5b544" style={{ margin: '0 auto' }} />
+            )}
+            <span className="ab-eyebrow" style={{ marginTop: 12 }}>Proposal verification</span>
+            <h1 style={{ fontSize: 26, marginTop: 8 }}>
+              {isVerified ? 'Document verified' : isPending ? 'Anchor pending' : 'Document not found'}
+            </h1>
+          </div>
+
+          {isVerified && data && (
+            <>
+              <div className="ab-alert ab-alert-ok" style={{ marginBottom: 16 }}>
+                <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
+                <span>This document is authentic and has not been modified.</span>
+              </div>
+
+              <div className="ab-kv" style={{ flexDirection: 'column', gap: 4 }}>
+                <span className="k">Document hash (SHA-256)</span>
+                <code style={{ fontSize: 12, wordBreak: 'break-all' }}>{data.documentHash}</code>
+              </div>
+              <div className="ab-kv">
+                <span className="k">Stellar transaction</span>
+                <span className="v">
+                  {data.anchorTxHash ? (
+                    <a href={data.explorerUrl} target="_blank" rel="noopener noreferrer">{shortAddr(data.anchorTxHash, 8)} <ExternalLink size={12} /></a>
+                  ) : <span className="ab-faint">Anchor pending</span>}
+                </span>
+              </div>
+              <div className="ab-kv">
+                <span className="k">Anchored on</span>
+                <span className="v">{data.anchoredAt ? new Date(data.anchoredAt).toLocaleString() : '—'}</span>
+              </div>
+              {data.contractStatus && (
+                <div className="ab-kv"><span className="k">ProposalRegistry status</span><span className="v">{data.contractStatus}</span></div>
+              )}
+
+              {data.explorerUrl && (
+                <a href={data.explorerUrl} target="_blank" rel="noopener noreferrer" className="ab-btn ab-btn-cyan ab-btn-block" style={{ marginTop: 18 }}>
+                  View transaction on Stellar Expert <ExternalLink size={15} />
+                </a>
+              )}
+              <p className="ab-center" style={{ marginTop: 12 }}><span className="ab-badge ab-badge-ok">Verified on Stellar testnet</span></p>
+            </>
           )}
-          <h1 style={styles.title}>
-            {isVerified ? 'Document Verified' : 'Document Not Found'}
-          </h1>
+
+          {isPending && (
+            <div className="ab-alert ab-alert-warn" style={{ marginBottom: 16, flexDirection: 'column' }}>
+              <strong>Registered, but the on-chain anchor is not confirmed yet.</strong>
+              <span>{data?.message || 'Check again in a few minutes.'}</span>
+              <code style={{ fontSize: 11, wordBreak: 'break-all' }}>Hash: {params?.hash || 'N/A'}</code>
+            </div>
+          )}
+
+          {!isVerified && !isPending && (
+            <div className="ab-alert ab-alert-warn" style={{ marginBottom: 16, flexDirection: 'column' }}>
+              <span>This document hash was not found in the registry.</span>
+              <code style={{ fontSize: 11, wordBreak: 'break-all' }}>Hash: {params?.hash || 'N/A'}</code>
+            </div>
+          )}
+
+          <button onClick={() => setLocation('/')} className="ab-btn ab-btn-ghost ab-btn-block" style={{ marginTop: 10 }}>
+            Back to home
+          </button>
         </div>
-
-        {isVerified && data && (
-          <>
-            <div style={styles.successBox}>
-              <CheckCircle size={20} color="#22c55e" />
-              <span>This document is authentic and has not been modified.</span>
-            </div>
-
-            <div style={styles.details}>
-              <div style={styles.row}>
-                <span style={styles.label}>
-                  <FileText size={16} />
-                  Document Hash (SHA-256)
-                </span>
-                <code style={styles.hash}>{data.documentHash}</code>
-              </div>
-
-              <div style={styles.row}>
-                <span style={styles.label}>
-                  <Link size={16} />
-                  Stellar Transaction
-                </span>
-                {data.anchorTxHash ? (
-                  <a
-                    href={data.explorerUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style={styles.link}
-                  >
-                    {data.anchorTxHash.substring(0, 12)}...
-                    <ExternalLink size={14} />
-                  </a>
-                ) : (
-                  <span style={{ fontSize: 13, color: '#666' }}>Anchor pending</span>
-                )}
-              </div>
-
-              <div style={styles.row}>
-                <span style={styles.label}>
-                  <Shield size={16} />
-                  Anchored On
-                </span>
-                <span>{new Date(data.anchoredAt).toLocaleString()}</span>
-              </div>
-            </div>
-
-            <a 
-              href={data.explorerUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              style={styles.explorerButton}
-            >
-              <ExternalLink size={16} />
-              View Transaction on Stellar Explorer
-            </a>
-
-            <div style={styles.stellarBadge}>
-              <span>🔗</span>
-              <span>Verified on Stellar Testnet</span>
-            </div>
-          </>
-        )}
-
-        {isPending && (
-          <div style={styles.notFoundBox}>
-            <p style={{ fontWeight: 600 }}>
-              Registered, but the on-chain anchor is not confirmed yet.
-            </p>
-            <p style={{ fontSize: 13, color: '#666', marginTop: 8 }}>
-              {data?.message || 'Check again in a few minutes.'}
-            </p>
-            <p style={{ fontSize: 12, color: '#666', marginTop: 8 }}>
-              Hash: {params?.hash || 'N/A'}
-            </p>
-          </div>
-        )}
-
-        {!isVerified && !isPending && (
-          <div style={styles.notFoundBox}>
-            <p>This document hash was not found in the Stellar blockchain.</p>
-            <p style={{ fontSize: 12, color: '#666', marginTop: 8 }}>
-              Hash: {params?.hash || 'N/A'}
-            </p>
-          </div>
-        )}
-
-        <button onClick={() => setLocation('/')} style={styles.button}>
-          Back to Home
-        </button>
       </div>
-
-      <style>{`
-        @keyframes spin { 100% { transform: rotate(360deg); } }
-      `}</style>
-    </div>
+    </Layout>
   );
 }
-
-const styles = {
-  container: {
-    minHeight: '100vh',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#f8f7f4',
-    padding: 20,
-  } as React.CSSProperties,
-  card: {
-    backgroundColor: '#fff',
-    borderRadius: 16,
-    padding: 32,
-    maxWidth: 520,
-    width: '100%',
-    boxShadow: '0 4px 20px rgba(0,0,0,0.1)',
-  } as React.CSSProperties,
-  header: {
-    textAlign: 'center' as const,
-    marginBottom: 24,
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: 900,
-    color: '#1b1c1b',
-    marginTop: 12,
-    marginBottom: 0,
-  } as React.CSSProperties,
-  loader: {
-    textAlign: 'center' as const,
-    color: '#666',
-  } as React.CSSProperties,
-  spinner: {
-    width: 32,
-    height: 32,
-    border: '3px solid #e5e7eb',
-    borderTopColor: '#F25C05',
-    borderRadius: '50%',
-    animation: 'spin 1s linear infinite',
-    margin: '0 auto 16px',
-  } as React.CSSProperties,
-  error: {
-    color: '#dc2626',
-    marginBottom: 16,
-  } as React.CSSProperties,
-  button: {
-    width: '100%',
-    padding: 14,
-    backgroundColor: '#1b1c1b',
-    color: '#fff',
-    border: 'none',
-    borderRadius: 10,
-    fontSize: 14,
-    fontWeight: 600,
-    cursor: 'pointer',
-    marginTop: 16,
-  } as React.CSSProperties,
-  successBox: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 10,
-    padding: '14px 18px',
-    backgroundColor: '#f0fdf4',
-    border: '1px solid #bbf7d0',
-    borderRadius: 10,
-    marginBottom: 24,
-    fontSize: 14,
-    color: '#166534',
-  } as React.CSSProperties,
-  details: {
-    marginBottom: 24,
-  } as React.CSSProperties,
-  row: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: '12px 0',
-    borderBottom: '1px solid #e5e7eb',
-  } as React.CSSProperties,
-  label: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    color: '#666',
-    fontSize: 13,
-  } as React.CSSProperties,
-  hash: {
-    fontSize: 11,
-    color: '#1b1c1b',
-    backgroundColor: '#f3f4f6',
-    padding: '4px 8px',
-    borderRadius: 4,
-    wordBreak: 'break-all' as const,
-    fontFamily: 'monospace',
-  } as React.CSSProperties,
-  link: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    color: '#0ea5e9',
-    fontSize: 13,
-    textDecoration: 'none',
-  } as React.CSSProperties,
-  explorerButton: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    width: '100%',
-    padding: 14,
-    backgroundColor: '#0ea5e9',
-    color: '#fff',
-    borderRadius: 10,
-    textDecoration: 'none',
-    fontSize: 14,
-    fontWeight: 600,
-    marginBottom: 16,
-  } as React.CSSProperties,
-  stellarBadge: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    padding: '10px 16px',
-    backgroundColor: '#eff6ff',
-    borderRadius: 8,
-    marginBottom: 20,
-    fontSize: 12,
-    color: '#1d4ed8',
-  } as React.CSSProperties,
-  notFoundBox: {
-    padding: '14px 18px',
-    backgroundColor: '#fef3c7',
-    border: '1px solid #fcd34d',
-    borderRadius: 10,
-    marginBottom: 24,
-    fontSize: 14,
-    color: '#92400e',
-    textAlign: 'center' as const,
-  } as React.CSSProperties,
-};
