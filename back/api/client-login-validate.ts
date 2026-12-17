@@ -58,47 +58,49 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   const docRef = db.collection('client_logins').doc(token.trim());
-  const snap = await docRef.get();
 
-  if (!snap.exists) {
-    return res.status(400).json({ error: 'Link invalid' });
-  }
-
-  const login = snap.data();
-
-  if (!login) {
-    return res.status(400).json({ error: 'Link invalid' });
-  }
-
-  if (login.used) {
-    return res.status(400).json({ error: 'Link already used' });
-  }
-
-  if (new Date(login.expiresAt) < new Date()) {
-    return res.status(400).json({ error: 'Link expired' });
-  }
-
-  // Mark single-use BEFORE minting the session token.
-  await docRef.update({ used: true, usedAt: new Date().toISOString() });
-
-  const clientId = String(login.clientId);
-  const sessionUid = `client:${clientId}`;
-
-  // Ensure the virtual Auth user exists for this client (idempotent).
   try {
-    await getAuth().getUser(sessionUid);
-  } catch {
-    await getAuth().createUser({ uid: sessionUid });
+    // Atomically check and consume the single-use token. Two concurrent
+    // requests with the same token can no longer both mint a session.
+    const outcome = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(docRef);
+      const login = snap.exists ? snap.data() : undefined;
+      if (!login) return { error: 'Link invalid' } as const;
+      if (login.used) return { error: 'Link already used' } as const;
+      if (new Date(login.expiresAt) < new Date()) return { error: 'Link expired' } as const;
+
+      // Mark single-use BEFORE minting the session token.
+      tx.update(docRef, { used: true, usedAt: new Date().toISOString() });
+      return { clientId: String(login.clientId) } as const;
+    });
+
+    if ('error' in outcome) {
+      return res.status(400).json({ error: outcome.error });
+    }
+
+    const clientId = outcome.clientId;
+    const sessionUid = `client:${clientId}`;
+
+    // Ensure the virtual Auth user exists for this client (idempotent).
+    try {
+      await getAuth().getUser(sessionUid);
+    } catch (error: any) {
+      if (error?.code !== 'auth/user-not-found') throw error;
+      await getAuth().createUser({ uid: sessionUid });
+    }
+
+    const customToken = await getAuth().createCustomToken(sessionUid, {
+      role: 'client',
+      clientId,
+    });
+
+    return res.status(200).json({
+      success: true,
+      customToken,
+      clientId,
+    });
+  } catch (error) {
+    console.error('[ClientLoginValidate] Error:', error);
+    return res.status(500).json({ error: 'Internal server error' });
   }
-
-  const customToken = await getAuth().createCustomToken(sessionUid, {
-    role: 'client',
-    clientId,
-  });
-
-  return res.status(200).json({
-    success: true,
-    customToken,
-    clientId,
-  });
 }
