@@ -1,10 +1,21 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { Resend } from 'resend';
-import { applyCors, verifyFirebaseIdToken, checkRateLimit, PRIVILEGED_ROLES } from './_lib/security.js';
+import {
+  applyCors,
+  verifyFirebaseIdToken,
+  checkRateLimit,
+  isValidInternalApiKey,
+  PRIVILEGED_ROLES,
+} from './_lib/security.js';
 
 // Rate limit: 30 emails/min per IP. Legitimate users trigger 1-2 emails;
 // this caps Resend quota burn from a single origin.
 const RATE_LIMIT = { name: 'send-email', limit: 30, windowMs: 60_000 } as const;
+// Public templates can be triggered without a session, so also cap how many
+// emails a single recipient can receive (stops using us as a mail relay).
+const RATE_LIMIT_RECIPIENT = { name: 'send-email-recipient', limit: 3, windowMs: 60 * 60_000 } as const;
+
+const EMAIL_RE = /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/;
 
 // H4 fix: escape all interpolated template data. Templates were inlining
 // templateData raw into HTML (${data.clientName}, href="${data.proposalLink}"),
@@ -544,10 +555,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // Unknown template names are rejected (no template probing).
   if (!checkRateLimit(req, res, RATE_LIMIT)) return;
 
-  const { to, templateId } = req.body;
-  if (!to || !templateId) {
+  const { to: rawTo, templateId } = req.body ?? {};
+  if (!rawTo || !templateId) {
     return res.status(400).json({ error: 'Missing required fields' });
   }
+  // Exactly one recipient, as a plain email address.
+  if (typeof rawTo !== 'string' || rawTo.length > 254 || !EMAIL_RE.test(rawTo.trim())) {
+    return res.status(400).json({ error: 'Invalid recipient' });
+  }
+  const to = rawTo.trim().toLowerCase();
 
   const templateName = String(templateId);
   if (PRIVILEGED_TEMPLATES.includes(templateName)) {
@@ -559,14 +575,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const privileged = session && PRIVILEGED_ROLES.includes(session.role as never);
     if (!privileged) {
       // Fallback for server-to-server callers: internal API key.
-      const INTERNAL_API_KEY = process.env.INTERNAL_API_KEY;
       const providedKey = req.headers['x-api-key'] as string | undefined;
-      if (!INTERNAL_API_KEY || !providedKey || providedKey !== INTERNAL_API_KEY) {
+      if (!isValidInternalApiKey(providedKey)) {
         return res.status(403).json({ error: 'Forbidden: privileged role required' });
       }
     }
   } else if (!PUBLIC_TEMPLATES.includes(templateName)) {
     return res.status(400).json({ error: 'Template not found' });
+  } else if (!checkRateLimit(req, res, { ...RATE_LIMIT_RECIPIENT, keyOverride: to })) {
+    return;
   }
 
   try {

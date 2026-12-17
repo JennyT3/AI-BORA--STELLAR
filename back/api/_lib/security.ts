@@ -19,6 +19,18 @@ import { timingSafeEqual } from 'node:crypto';
 // Internal API key gate (same pattern as sign-and-submit.ts)
 // ---------------------------------------------------------------
 
+/**
+ * Constant-time check of a provided x-api-key against INTERNAL_API_KEY.
+ * Returns false when the key is not configured or does not match.
+ */
+export function isValidInternalApiKey(providedKey: string | undefined): boolean {
+  const INTERNAL_API_KEY = process.env.INTERNAL_API_KEY;
+  if (!INTERNAL_API_KEY || !providedKey) return false;
+  const a = Buffer.from(providedKey);
+  const b = Buffer.from(INTERNAL_API_KEY);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 export function requireInternalApiKey(req: VercelRequest, res: VercelResponse): boolean {
   const INTERNAL_API_KEY = process.env.INTERNAL_API_KEY;
 
@@ -33,11 +45,7 @@ export function requireInternalApiKey(req: VercelRequest, res: VercelResponse): 
   }
 
   const providedKey = req.headers['x-api-key'] as string | undefined;
-
-  // Constant-time comparison (avoids leaking the key via timing probes).
-  const a = Buffer.from(providedKey || '');
-  const b = Buffer.from(INTERNAL_API_KEY);
-  const equal = a.length === b.length && timingSafeEqual(a, b);
+  const equal = isValidInternalApiKey(providedKey);
 
   if (!providedKey || !equal) {
     res.status(401).json({ error: 'Unauthorized' });

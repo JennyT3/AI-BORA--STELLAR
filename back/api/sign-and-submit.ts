@@ -15,6 +15,7 @@
 
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import * as StellarSdk from '@stellar/stellar-sdk';
+import { applyCors, isValidInternalApiKey } from './_lib/security.js';
 
 const RPC_URL = 'https://soroban-testnet.stellar.org';
 const NETWORK_PASSPHRASE = 'Test SDF Network ; September 2015';
@@ -27,14 +28,6 @@ const SERVER_PUBLIC = process.env.VENDOR_PUBLIC || process.env.STELLAR_ADMIN_PUB
 // Shared internal API key. Endpoint is DISABLED unless configured.
 const INTERNAL_API_KEY = process.env.INTERNAL_API_KEY;
 
-const ALLOWED_ORIGINS = [
-  'http://localhost:3000',
-  'http://localhost:5173',
-  'http://localhost:4173',
-  'https://ai-bora-stellar.vercel.app',
-  'https://ai-bora-staging.vercel.app',
-];
-
 interface SignRequest {
   proposalId?: string;
   clientEmail?: string;
@@ -43,19 +36,9 @@ interface SignRequest {
   operation?: 'store_proposal';
 }
 
-function isAllowedOrigin(origin: string | undefined): boolean {
-  if (!origin) return true;
-  return ALLOWED_ORIGINS.includes(origin);
-}
-
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  // CORS headers - restricted to known origins only
-  const origin = req.headers.origin;
-  if (isAllowedOrigin(origin)) {
-    res.setHeader('Access-Control-Allow-Origin', origin || '');
-  }
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Api-Key');
+  // CORS: shared allowlist from _lib/security (single source of truth)
+  applyCors(req, res);
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
@@ -74,7 +57,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     });
   }
   const providedKey = req.headers['x-api-key'] as string | undefined;
-  if (!providedKey || providedKey !== INTERNAL_API_KEY) {
+  if (!isValidInternalApiKey(providedKey)) {
     return res.status(401).json({ error: 'Unauthorized' });
   }
 
