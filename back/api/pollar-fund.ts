@@ -1,19 +1,12 @@
 /**
  * POST /api/pollar-fund
  *
- * Triggers on-chain funding of a collaborator's custodial Pollar wallet
- * (CAP-33 sponsored createAccount). Should be called after the PaymentSplitter
- * executes the 30% transfer so the collaborator's wallet is active on Stellar
- * and can receive USDC.
+ * Funds a collaborator's custodial Pollar wallet on-chain (CAP-33 sponsored createAccount).
+ * Restricted to wallets registered via /api/pollar-register (verified against Firestore).
+ * Idempotent: skips if the wallet is already funded.
  *
- * Body:
- *   publicKey  — Stellar G... public key of the Pollar custodial wallet to fund
- *   invoiceId  — optional — stored on the invoice record on success
- *
- * Auth: requires admin Firebase ID token OR INTERNAL_API_KEY.
- *       stellar-pay calls this internally after a successful split.
- *
- * Idempotent: Pollar's /wallets/fund returns 200 if already funded.
+ * Body:  publicKey (Stellar G... address), invoiceId (optional)
+ * Auth:  admin Firebase ID token or INTERNAL_API_KEY
  */
 
 import type { VercelRequest, VercelResponse } from '@vercel/node';
@@ -28,7 +21,7 @@ import {
   requireInternalApiKey,
 } from './_lib/security.js';
 
-const RATE_LIMIT = { name: 'pollar-fund', limit: 20, windowMs: 60_000 } as const;
+const RATE_LIMIT = { name: 'pollar-fund', limit: 10, windowMs: 60_000 } as const;
 
 if (!getApps().length) {
   initializeApp({
@@ -43,72 +36,53 @@ if (!getApps().length) {
 const db = getFirestore();
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (req.method === 'OPTIONS') {
-    applyCors(req, res);
-    return res.status(200).end();
-  }
-  if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Method not allowed' });
-  }
+  if (req.method === 'OPTIONS') { applyCors(req, res); return res.status(200).end(); }
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   applyCors(req, res);
   if (!checkRateLimit(req, res, RATE_LIMIT)) return;
 
   const session = await verifyFirebaseIdToken(req);
   const isPrivileged = session && PRIVILEGED_ROLES.includes(session.role as never);
-  const internalKey = req.headers['x-api-key'];
-  const configured = process.env.INTERNAL_API_KEY;
-  const keyOk = configured && internalKey === configured;
-
+  const keyOk = process.env.INTERNAL_API_KEY && req.headers['x-api-key'] === process.env.INTERNAL_API_KEY;
   if (!isPrivileged && !keyOk) {
     if (!requireInternalApiKey(req, res)) return;
   }
 
   if (!isPollarConfigured()) {
-    return res.status(503).json({
-      error: 'Pollar not configured',
-      message: 'Set POLLAR_SECRET_KEY in environment variables.',
-    });
+    return res.status(503).json({ error: 'POLLAR_SECRET_KEY not configured.' });
   }
 
   const { publicKey, invoiceId } = req.body ?? {};
 
-  if (!publicKey || typeof publicKey !== 'string') {
-    return res.status(400).json({ error: 'publicKey is required' });
+  if (!publicKey || typeof publicKey !== 'string') return res.status(400).json({ error: 'publicKey required' });
+  if (!/^G[A-Z2-7]{55}$/.test(publicKey)) return res.status(400).json({ error: 'Invalid Stellar public key' });
+
+  // Restrict to wallets registered as Pollar collaborator wallets in Firestore.
+  const registeredSnap = await db.collection('invoices').where('pollarWallet', '==', publicKey).limit(1).get();
+  if (registeredSnap.empty) {
+    return res.status(403).json({ error: 'publicKey is not a registered Pollar collaborator wallet.' });
   }
 
-  if (!/^G[A-Z2-7]{55}$/.test(publicKey)) {
-    return res.status(400).json({ error: 'publicKey is not a valid Stellar public key' });
+  // Cap: skip if already funded (1 funding per wallet maximum).
+  const invoiceDoc = registeredSnap.docs[0];
+  if (invoiceDoc.data().pollarWalletFunded === true) {
+    return res.status(200).json({ success: true, skipped: true, reason: 'Already funded', publicKey });
   }
 
   try {
     const result = await fundPollarWallet(publicKey);
 
-    if (invoiceId && typeof invoiceId === 'string') {
-      try {
-        await db.collection('invoices').doc(invoiceId).update({
-          pollarWalletFunded: true,
-          pollarWalletFundedAt: new Date().toISOString(),
-          pollarStartingBalance: result.startingBalance,
-        });
-      } catch {
-        // Non-blocking — wallet is funded regardless of Firestore write.
-      }
-    }
+    const updateRef = invoiceId ? db.collection('invoices').doc(String(invoiceId)) : invoiceDoc.ref;
+    await updateRef.update({
+      pollarWalletFunded: true,
+      pollarWalletFundedAt: new Date().toISOString(),
+      pollarStartingBalance: result.startingBalance,
+    });
 
-    return res.status(200).json({
-      success: true,
-      publicKey: result.publicKey,
-      startingBalance: result.startingBalance,
-      invoiceId: invoiceId ?? null,
-    });
+    return res.status(200).json({ success: true, publicKey: result.publicKey, startingBalance: result.startingBalance });
   } catch (error: any) {
-    const status = error?.status ?? 500;
-    const message = error?.message ?? 'Pollar wallet funding failed';
     console.error('[PollarFund] Error:', error);
-    return res.status(status >= 400 && status < 600 ? status : 500).json({
-      success: false,
-      error: message,
-    });
+    return res.status(error?.status ?? 500).json({ success: false, error: error?.message ?? 'Pollar fund failed' });
   }
 }

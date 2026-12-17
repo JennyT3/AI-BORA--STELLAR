@@ -355,20 +355,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             pollarSplitExecutedAt: new Date().toISOString(),
           });
 
-          // Auto-fund the custodial wallet so it exists on-chain and can receive USDC.
-          // Non-blocking: failure here does not roll back the split.
-          fundPollarWallet(pollarWallet)
-            .then((funded) => {
-              console.log('✅ Pollar wallet funded:', funded.publicKey, 'balance:', funded.startingBalance);
-              db.collection('invoices').doc(String(invoiceId)).update({
-                pollarWalletFunded: true,
-                pollarWalletFundedAt: new Date().toISOString(),
-                pollarStartingBalance: funded.startingBalance,
-              }).catch(() => {/* non-critical */});
-            })
-            .catch((fundErr) => {
-              console.warn('⚠️ Pollar wallet funding failed (non-blocking):', fundErr?.message);
+          try {
+            const funded = await fundPollarWallet(pollarWallet);
+            await db.collection('invoices').doc(String(invoiceId)).update({
+              pollarWalletFunded: true,
+              pollarWalletFundedAt: new Date().toISOString(),
+              pollarStartingBalance: funded.startingBalance,
             });
+          } catch (fundErr: any) {
+            console.warn('⚠️ Pollar wallet funding failed:', fundErr?.message);
+          }
         }
       } catch (error: any) {
         splitError = error?.message || 'PaymentSplitter execution failed';
