@@ -1,16 +1,12 @@
 import { db, app } from './firebase';
 import { collection, doc, setDoc, getDoc, updateDoc, deleteDoc, query, where, getDocs, orderBy, limit } from 'firebase/firestore';
 import { generateId } from './firebase';
+import { secureToken } from '../lib/ids';
 
 const DEMO_STORAGE_KEY = 'aibora_proposals_demo';
 
 function generateToken(length = 32): string {
-  const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-  let token = '';
-  for (let i = 0; i < length; i++) {
-    token += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return token;
+  return secureToken(length);
 }
 
 const isFirebaseConfigured = (): boolean => {

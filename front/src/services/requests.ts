@@ -1,6 +1,7 @@
 import { collection, doc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, query, orderBy, limit } from 'firebase/firestore';
 import { db } from './firebase';
 import { sendQuoteConfirmation } from './emailService';
+import { secureId } from '../lib/ids';
 
 export interface Request {
   id?: string;
@@ -19,10 +20,7 @@ export interface Request {
 }
 
 function generateId() {
-  const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
-  let id = '';
-  for (let i = 0; i < 8; i++) id += chars.charAt(Math.floor(Math.random() * chars.length));
-  return 'sol-' + id;
+  return 'sol-' + secureId(12);
 }
 
 export async function createRequest(data: Partial<Request>): Promise<string> {

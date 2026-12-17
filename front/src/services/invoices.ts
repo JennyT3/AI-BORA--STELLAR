@@ -1,6 +1,7 @@
 import { db } from './firebase';
 import { collection, doc, setDoc, getDoc, updateDoc, query, where, getDocs, orderBy, limit } from 'firebase/firestore';
 import { generateCommission } from './commissions';
+import { secureId } from '../lib/ids';
 
 const IVA_RATE = 0.23;
 const PAYMENT_DAYS = 15;
@@ -83,7 +84,7 @@ export async function createInvoice(data: {
   const vatAmount = subtotalAmount * IVA_RATE;
   const totalAmount = subtotalAmount + vatAmount;
   
-  const id = 'fat-' + Math.random().toString(36).substring(2, 10);
+  const id = 'fat-' + secureId(12);
   
   const invoice: Omit<Invoice, 'id'> = {
     number,
