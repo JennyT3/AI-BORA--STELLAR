@@ -51,14 +51,25 @@ export function requireInternalApiKey(req: VercelRequest, res: VercelResponse): 
 // CORS allowlist (shared across endpoints)
 // ---------------------------------------------------------------
 
-export const ALLOWED_ORIGINS = [
+const DEFAULT_ORIGINS = [
   'http://localhost:3000',
   'http://localhost:5173',
   'http://localhost:4173',
   'https://ai-bora-stellar.vercel.app',
   'https://aibora-api.vercel.app',
   'https://ai-bora-staging.vercel.app',
+  'https://aibora.pt',
+  'https://www.aibora.pt',
 ];
+
+function buildAllowedOrigins(): string[] {
+  const extra = process.env.ALLOWED_ORIGINS;
+  if (!extra) return DEFAULT_ORIGINS;
+  const parsed = extra.split(',').map((o) => o.trim()).filter(Boolean);
+  return [...new Set([...DEFAULT_ORIGINS, ...parsed])];
+}
+
+export const ALLOWED_ORIGINS = buildAllowedOrigins();
 
 /**
  * Sets CORS headers when the request origin is allowlisted.
