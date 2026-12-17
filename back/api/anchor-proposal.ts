@@ -136,9 +136,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       StellarSdk.nativeToScVal(proposalId, { type: 'string' }),
       StellarSdk.nativeToScVal(clientEmail, { type: 'string' }),
       StellarSdk.nativeToScVal(hashBytes, { type: 'bytes' }),
-      // ProposalRegistry expects micro-USDC (amount * 1e6), same convention
-      // as the pre-existing sign-and-submit.ts endpoint.
-      StellarSdk.nativeToScVal(BigInt(Math.round(amount * 1e6)), { type: 'i128' }),
+      StellarSdk.nativeToScVal(BigInt(Math.round(amount * 1e7)), { type: 'i128' }),
     );
 
     const tx = new StellarSdk.TransactionBuilder(account, {
