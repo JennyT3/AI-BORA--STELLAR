@@ -1,7 +1,6 @@
 # AI BORA — Agentic Sales on Stellar
 
 [![Stellar](https://img.shields.io/badge/Stellar-Soroban%20Testnet-orange)](https://stellar.org)
-[![BAF Ship It](https://img.shields.io/badge/BAF-Ship%20It%20Hackathon-blue)](https://www.thebafnetwork.com/hackathons/ar/ship-it/)
 
 **On-chain proposals, autonomous AI payments, and 70/30 profit sharing on Stellar.**
 
@@ -90,5 +89,4 @@ npx vercel dev --cwd back --listen 3001
 - **Live App**: https://ai-bora-stellar.vercel.app
 - **Source**: https://github.com/JennyT3/AI-BORA--STELLAR
 - **Stellar Explorer**: https://stellar.expert/explorer/testnet
-- **BAF Ship It**: https://www.thebafnetwork.com/hackathons/ar/ship-it/
 - **Pollar**: https://docs.pollar.xyz
