@@ -1,92 +1,141 @@
-# AI BORA — Agentic Sales on Stellar
+# AI BORA — Agentic Payments on Stellar
 
-[![Stellar](https://img.shields.io/badge/Stellar-Soroban%20Testnet-orange)](https://stellar.org)
+**AI agents pay service providers on Stellar, automatically.** AI BORA runs autonomous agent payments in XLM and client invoice payments in USDC with an on-chain 70/30 split, on Stellar testnet.
 
-**On-chain proposals, autonomous AI payments, and 70/30 profit sharing on Stellar.**
+Live app: https://ai-bora-stellar.vercel.app
 
----
+## Screenshots
+
+![AI BORA landing page](docs/screenshots/desktop-home.png)
+
+![Live demo: agent payment confirmed on Stellar testnet](docs/screenshots/demo.gif)
+
+| Live demo, payment confirmed | Landing on mobile |
+|---|---|
+| ![Live demo with a confirmed payment](docs/screenshots/desktop-demo-confirmed.png) | <img src="docs/screenshots/mobile-home.png" alt="Landing page on mobile" width="300"> |
 
 ## What it does
 
-1. **Proposals** — PDF generated, SHA-256 hash anchored on `ProposalRegistry`
-2. **Clients** accept via magic-link; status updated on-chain
-3. **Collaborators** pick tasks; completion triggers payment
-4. **Payments** in USDC → `PaymentSplitter` executes 70/30 split on-chain
-5. **AI agents** pay for services via x402 (memo-based replay protection)
-6. **Pollar** moves the collaborator 30% from Stellar USDC to local fiat (Africa ↔ LatAm)
+- **Agent payments (XLM).** An AI agent pays a provider a fixed price per service: marketing plan 0.05, sales script 0.03, contract draft 0.10 XLM. Each payment carries the memo `hash(AI-BORA:<service>)`.
+- **Client invoices (USDC).** A client pays an invoice in testnet USDC from the Freighter wallet. The API submits the payment and calls `PaymentSplitter`, which splits it 70% company / 30% collaborator.
+- **Proposals.** The API anchors a proposal PDF hash on `ProposalRegistry`; `/verify/:hash` reads it back to check a document.
+- **Pollar.** Provisions a custodial wallet for collaborators so they can receive their 30% share.
 
----
+## How it connects to Stellar
 
-## Smart Contracts (Stellar Testnet)
+```mermaid
+flowchart LR
+  User([User]) --> Front["front/ · React + Vite"]
+  User -. signs invoice payment .-> Freighter[Freighter wallet]
+  Freighter -. signed USDC tx .-> Front
 
-| Contract | Address | Explorer |
-|----------|---------|---------|
-| **ProposalRegistry** | `CBUTZRV7YSJAYQTVSP3NSEDW3URRVCH3WDJQOXYASYQRNZFSLSIGROU5` | [view](https://stellar.expert/explorer/testnet/contract/CBUTZRV7YSJAYQTVSP3NSEDW3URRVCH3WDJQOXYASYQRNZFSLSIGROU5) |
-| **PaymentSplitter** | `CCP4JPWI33BC2XCDOLEDOIURMP7NPBY7I532H4N56ZDBCXX3A6BZNZ3P` | [view](https://stellar.expert/explorer/testnet/contract/CCP4JPWI33BC2XCDOLEDOIURMP7NPBY7I532H4N56ZDBCXX3A6BZNZ3P) |
-| **AgentRegistry** | `CCXDYLNIWJJB7VNTUWBWJOH26LUZOXKE24JWOPE7Y2E3MOTX2TC66T7M` | [view](https://stellar.expert/explorer/testnet/contract/CCXDYLNIWJJB7VNTUWBWJOH26LUZOXKE24JWOPE7Y2E3MOTX2TC66T7M) |
+  Front -- "live demo: fund agent wallet" --> Friendbot[Friendbot]
+  Front -- "live demo: XLM payment,<br/>read recent payments" --> Horizon["Stellar testnet<br/>Horizon"]
+  Front -- "invoice: signed USDC tx<br/>proposals, verification" --> API["back/ · Serverless API"]
 
----
+  Agent["ai/agent.ts<br/>AI agent"] -- "XLM payment" --> Horizon
 
-## Structure
+  API -- "submit client USDC payment" --> Horizon
+  API -- "70/30 split,<br/>anchor / read proposal" --> RPC["Stellar testnet<br/>Soroban RPC"]
+  RPC --> Contracts["Soroban contracts<br/>PaymentSplitter<br/>ProposalRegistry<br/>AgentRegistry"]
+```
+
+Horizon: `https://horizon-testnet.stellar.org` · Soroban RPC: `https://soroban-testnet.stellar.org`
+
+### Smart contracts (Stellar testnet)
+
+| Contract | Purpose | Address |
+|---|---|---|
+| PaymentSplitter | 70/30 split of client USDC payments | [`CCP4JPWI33BC2XCDOLEDOIURMP7NPBY7I532H4N56ZDBCXX3A6BZNZ3P`](https://stellar.expert/explorer/testnet/contract/CCP4JPWI33BC2XCDOLEDOIURMP7NPBY7I532H4N56ZDBCXX3A6BZNZ3P) |
+| ProposalRegistry | Anchors proposal PDF hashes | [`CBUTZRV7YSJAYQTVSP3NSEDW3URRVCH3WDJQOXYASYQRNZFSLSIGROU5`](https://stellar.expert/explorer/testnet/contract/CBUTZRV7YSJAYQTVSP3NSEDW3URRVCH3WDJQOXYASYQRNZFSLSIGROU5) |
+| AgentRegistry | On-chain AI agent registry | [`CCXDYLNIWJJB7VNTUWBWJOH26LUZOXKE24JWOPE7Y2E3MOTX2TC66T7M`](https://stellar.expert/explorer/testnet/contract/CCXDYLNIWJJB7VNTUWBWJOH26LUZOXKE24JWOPE7Y2E3MOTX2TC66T7M) |
+
+## Project structure
 
 ```
-front/       React 19 + Vite 6 + Tailwind 4 (Vercel)
-back/        Vercel Serverless Functions + Firestore
+front/       React 19 + Vite 6 + Tailwind 4
+back/        Vercel serverless API (back/api) + Firestore
 contracts/   Soroban smart contracts (Rust)
-ai/          Autonomous payment agent (x402)
+ai/          Autonomous payment agent (ai/agent.ts)
+docs/        Contract notes and screenshots
 ```
 
-| Package | Key commands |
-|---------|--------------|
-| `front` | `npm --prefix front run dev` / `build` / `lint` |
-| `back` | `npm --prefix back run lint` |
-| `contracts` | `cargo test --workspace --manifest-path contracts/Cargo.toml` |
-| `ai` | `npm --prefix ai start` |
+## Run locally
 
----
+**Prerequisites:** Node.js 20 or 22+ (CI uses Node 22), npm. Rust (stable) only for the contract tests.
 
-## Quick Start
+1. **Clone**
+   ```bash
+   git clone https://github.com/JennyT3/AI-BORA--STELLAR.git
+   cd AI-BORA--STELLAR
+   ```
+
+2. **Install each package**
+   ```bash
+   npm --prefix front install
+   npm --prefix back install
+   npm --prefix ai install
+   ```
+
+3. **Configure environment variables** (names only; see each `.env.example`)
+   ```bash
+   cp front/.env.example front/.env.local
+   cp back/.env.example back/.env.local
+   cp ai/.env.example ai/.env
+   ```
+
+   | File | Variables |
+   |---|---|
+   | [`front/.env.example`](front/.env.example) | `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`, `VITE_FIREBASE_MEASUREMENT_ID`, `VITE_API_URL`, `VITE_POLLAR_PUBLIC_KEY`, `VITE_USDC_ISSUER`, `VITE_VENDOR_PUBLIC` |
+   | [`back/.env.example`](back/.env.example) | `VENDOR_SECRET`, `VENDOR_PUBLIC`, `STELLAR_ADMIN_SECRET`, `STELLAR_ADMIN_PUBLIC`, `USDC_ISSUER`, `PROPOSAL_REGISTRY_CONTRACT`, `PAYMENT_SPLITTER_CONTRACT`, `USDC_CONTRACT_ID`, `AGENT_REGISTRY_CONTRACT`, `INTERNAL_API_KEY`, `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`, `RESEND_API_KEY`, `POLLAR_SECRET_KEY`, `APP_URL`, `ALLOWED_ORIGINS` |
+   | [`ai/.env.example`](ai/.env.example) | `CLIENT_SECRET`, `VENDOR_PUBLIC` |
+
+   The landing page and the agent demo only need a valid Firebase web config in `front/.env.local`; without it the app fails with `auth/invalid-api-key`. Leave `VITE_API_URL` empty locally: Vite proxies `/api` to `http://localhost:3001`.
+
+4. **Start the front**
+   ```bash
+   npm --prefix front run dev        # http://localhost:3000
+   ```
+   If the dev server shows a blank page, use the production build instead:
+   ```bash
+   npm --prefix front run build && npm --prefix front run preview
+   ```
+
+5. **Start the API** (needed for invoices, proposals and verification)
+   ```bash
+   npx vercel dev --cwd back --listen 3001
+   ```
+
+## Get a funded testnet account
+
+Create a keypair in [Stellar Laboratory](https://laboratory.stellar.org/#account-creator?network=test), then fund it with Friendbot:
 
 ```bash
-npm --prefix front install && npm --prefix back install
-cp front/.env.example front/.env.local && cp back/.env.example back/.env.local
-npm --prefix front run dev        # → http://localhost:3000
-npx vercel dev --cwd back --listen 3001
+curl "https://friendbot.stellar.org/?addr=YOUR_PUBLIC_KEY"
 ```
 
----
+Use testnet accounts only. Never commit secret keys.
 
-## API Routes
+## Run the demo
 
-| Route | Purpose |
-|-------|---------|
-| `stellar-pay.ts` | USDC payment → PaymentSplitter 70/30 |
-| `anchor-proposal.ts` | Anchors PDF hash on ProposalRegistry |
-| `sign-and-submit.ts` | Signs + submits Soroban contract calls |
-| `verify-payment.ts` | Validates Stellar payment memo, blocks replay |
-| `register-agent.ts` | Registers AI agent in AgentRegistry |
-| `agent-earnings.ts` | Reads per-agent earnings from contract |
-| `task-approve.ts` | Admin: approve / reject / request revision |
-| `pollar-register.ts` | Provisions collaborator Pollar custodial wallet |
-| `pollar-fund.ts` | Funds collaborator Pollar wallet on-chain |
-| `client-magic-link.ts` | Issues single-use login link |
-| `client-login-validate.ts` | Validates magic-link token |
+**In the browser:** open http://localhost:3000/agent-x402-demo (live demo). Pick a service and run the agent payment: the page creates a temporary agent wallet, funds it with Friendbot, pays the provider in XLM and shows the confirmed transaction with a link to Stellar Expert.
 
----
+**From the command line** (`ai/agent.ts` pays the three services in XLM on testnet):
+```bash
+# ai/.env: CLIENT_SECRET=S... (funded testnet account), VENDOR_PUBLIC=G...
+npm --prefix ai start
+```
 
-## Security
+## Other commands
 
-- `require_auth()` on all state-changing contract functions
-- Firebase admin credentials and Stellar secrets stay server-side only
-- Magic-link tokens are single-use
-- Memo-based replay protection on AI agent payments
-- Server-side hash verification before anchoring
-
----
+| Command | Purpose |
+|---|---|
+| `npm run lint` | Typecheck front, back and ai |
+| `npm --prefix front run build` | Production build of the front |
+| `npm run test:contracts` | Soroban contract tests (Rust) |
 
 ## Links
 
-- **Live App**: https://ai-bora-stellar.vercel.app
-- **Source**: https://github.com/JennyT3/AI-BORA--STELLAR
-- **Stellar Explorer**: https://stellar.expert/explorer/testnet
-- **Pollar**: https://docs.pollar.xyz
+- Source: https://github.com/JennyT3/AI-BORA--STELLAR
+- Stellar testnet explorer: https://stellar.expert/explorer/testnet
+- ProposalRegistry notes: [docs/proposal-registry.md](docs/proposal-registry.md)
