@@ -14,7 +14,7 @@ import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { fundPollarWallet, isPollarConfigured } from '../services/pollar.js';
 import { applyCors, checkRateLimit, verifyFirebaseIdToken, PRIVILEGED_ROLES, requireInternalApiKey } from './_lib/security.js';
-import { acquirePollarFundLock, releasePollarFundLock } from './_lib/pollarFundLock.js';
+import { acquirePollarFundLock, markPollarFundComplete, releasePollarFundLock } from './_lib/pollarFundLock.js';
 
 const RATE_LIMIT = { name: 'pollar-fund', limit: 10, windowMs: 60_000 } as const;
 
@@ -69,19 +69,30 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // Always write the funded flag to the invoice that owns the wallet (the locked one).
   const lockedInvoice = registeredSnap.docs[0];
 
+  let fundResult: { publicKey: string; startingBalance: string };
   try {
-    const result = await fundPollarWallet(publicKey);
+    fundResult = await fundPollarWallet(publicKey);
+  } catch (fundError: any) {
+    // Money has NOT moved — safe to release the lock and allow retry.
+    await releasePollarFundLock(publicKey);
+    console.error('[PollarFund] fundPollarWallet failed:', fundError?.message);
+    return res.status(fundError?.status ?? 500).json({ success: false, error: fundError?.message ?? 'Pollar fund failed' });
+  }
 
+  // Money has moved — mark lock as permanently funded before writing the invoice flag.
+  // This prevents any concurrent or future retry from double-funding even if the write below fails.
+  await markPollarFundComplete(publicKey);
+
+  try {
     await lockedInvoice.ref.update({
       pollarWalletFunded: true,
       pollarWalletFundedAt: new Date().toISOString(),
-      pollarStartingBalance: result.startingBalance,
+      pollarStartingBalance: fundResult.startingBalance,
     });
-
-    return res.status(200).json({ success: true, publicKey: result.publicKey, startingBalance: result.startingBalance });
-  } catch (error: any) {
-    console.error('[PollarFund] Error:', error);
-    await releasePollarFundLock(publicKey);
-    return res.status(error?.status ?? 500).json({ success: false, error: error?.message ?? 'Pollar fund failed' });
+  } catch (writeError: any) {
+    // Lock stays (funded: true) so no double-fund possible. Invoice flag is best-effort.
+    console.error('[PollarFund] Invoice flag write failed (wallet was funded):', writeError?.message);
   }
+
+  return res.status(200).json({ success: true, publicKey: fundResult.publicKey, startingBalance: fundResult.startingBalance });
 }
