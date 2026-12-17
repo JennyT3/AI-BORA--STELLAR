@@ -1,29 +1,17 @@
 #![no_std]
-use soroban_sdk::{contract, contractimpl, contracttype, token, Address, Env, String};
+use soroban_sdk::{
+    contract, contractevent, contractimpl, contracttype, token, Address, Env, String,
+};
 
-/// ========================================
-/// CONSTANTS FOR TTL MANAGEMENT
-/// ========================================
-///
-/// PAYMENT SPLITTER TTL STRATEGY:
-/// - Use instance().extend_ttl(threshold, extend_to) to extend ALL data
-/// - New payments: extended ~200 days to allow time for settlement
-/// - Completed payments: extended ~400 days for audit trail
-///
-/// RATIONALE:
-/// - B2B payments can take days to weeks
-/// - Completed payments need long retention for financial audit
-/// - Audit requirements usually mandate 1-7 years of records
-
-/// TTL threshold: extend if current TTL < this
 const TTL_THRESHOLD: u32 = 50_000;
-
-/// TTL extension amount: ~200 days
 const TTL_EXTEND: u32 = 100_000;
-
-/// Additional TTL for completed payments (audit trail)
-/// ~400 days total for audit compliance
 const COMPLETED_TTL_EXTEND: u32 = 200_000;
+
+#[contracttype]
+enum DataKey {
+    Admin,
+    Payment(String),
+}
 
 #[contracttype]
 pub struct Payment {
@@ -37,26 +25,119 @@ pub struct Payment {
     pub created_at: u64,
 }
 
+#[contractevent(topics = ["payment", "created"], data_format = "vec")]
+pub struct PaymentCreated {
+    pub id: String,
+    pub total_amount: i128,
+}
+
+#[contractevent(topics = ["payment", "split"], data_format = "vec")]
+pub struct PaymentSplit {
+    pub id: String,
+    pub admin_amount: i128,
+    pub collaborator_amount: i128,
+}
+
 #[contract]
 pub struct PaymentSplitter;
 
+fn require_admin(env: &Env, admin: &Address) {
+    let owner: Address = env
+        .storage()
+        .instance()
+        .get(&DataKey::Admin)
+        .expect("Admin not set");
+    assert!(
+        &owner == admin,
+        "Only the splitter admin can modify payments"
+    );
+    owner.require_auth();
+}
+
+fn extend_ttl(env: &Env, key: &DataKey, target: u32) {
+    let target = target.min(env.storage().max_ttl());
+    let threshold = if target > TTL_EXTEND {
+        target
+    } else {
+        TTL_THRESHOLD.min(target)
+    };
+    env.storage()
+        .persistent()
+        .extend_ttl(key, threshold, target);
+    env.storage().instance().extend_ttl(threshold, target);
+}
+
+fn create_record(
+    env: &Env,
+    id: &String,
+    total_amount: i128,
+    token_contract: Address,
+    admin_address: Address,
+    collaborator_address: Address,
+) {
+    let key = DataKey::Payment(id.clone());
+    let storage = env.storage().persistent();
+    assert!(!storage.has(&key), "Payment id already exists");
+
+    let (admin_amount, collaborator_amount) = PaymentSplitter::calculate_split(total_amount);
+    assert!(
+        admin_amount > 0 && collaborator_amount > 0,
+        "Payment amount too small for split"
+    );
+
+    let payment = Payment {
+        total_amount,
+        admin_amount,
+        collaborator_amount,
+        status: String::from_str(env, "pending"),
+        token_contract,
+        admin_address,
+        collaborator_address,
+        created_at: env.ledger().timestamp(),
+    };
+    storage.set(&key, &payment);
+    extend_ttl(env, &key, TTL_EXTEND);
+    PaymentCreated {
+        id: id.clone(),
+        total_amount,
+    }
+    .publish(env);
+}
+
+fn split_record(env: &Env, admin: &Address, id: String) -> (i128, i128) {
+    let key = DataKey::Payment(id.clone());
+    let storage = env.storage().persistent();
+    let mut payment: Payment = storage.get(&key).expect("Payment not found");
+    let completed = String::from_str(env, "completed");
+    assert!(payment.status != completed, "Payment already executed");
+
+    payment.status = completed;
+    storage.set(&key, &payment);
+    extend_ttl(env, &key, COMPLETED_TTL_EXTEND);
+
+    let token_client = token::Client::new(env, &payment.token_contract);
+    token_client.transfer(admin, &payment.admin_address, &payment.admin_amount);
+    token_client.transfer(
+        admin,
+        &payment.collaborator_address,
+        &payment.collaborator_amount,
+    );
+    PaymentSplit {
+        id,
+        admin_amount: payment.admin_amount,
+        collaborator_amount: payment.collaborator_amount,
+    }
+    .publish(env);
+    (payment.admin_amount, payment.collaborator_amount)
+}
+
 #[contractimpl]
 impl PaymentSplitter {
-    /// Create a new payment record with 70/30 split calculation.
-    ///
-    /// # Arguments
-    /// * `admin` - The authorized admin address
-    /// * `id` - Unique payment identifier
-    /// * `total_amount` - Total amount in micro-units (amount * 10^decimals)
-    /// * `token_contract` - Address of the token contract (USDC, XLM, etc.)
-    /// * `admin_address` - Where to send the 70% share
-    /// * `collaborator_address` - Where to send the 30% share
-    ///
-    /// # TTL
-    /// Payment is stored with extended TTL (~200 days)
-    ///
-    /// # Returns
-    /// The payment ID
+    pub fn __constructor(env: Env, admin: Address) {
+        env.storage().instance().set(&DataKey::Admin, &admin);
+    }
+
+    /// Create a payment record. Amounts are in the token's smallest unit.
     pub fn create_payment(
         env: Env,
         admin: Address,
@@ -66,192 +147,143 @@ impl PaymentSplitter {
         admin_address: Address,
         collaborator_address: Address,
     ) -> String {
-        admin.require_auth();
-
-        // SECURITY FIX (auditoría): create-only guard.
-        // BEFORE: this `set` silently overwrote any existing record, which
-        // meant (a) a completed payment could be reset to `pending` and its
-        // split executed again (double payout on retries with the same id),
-        // and (b) ANY address could hijack another admin's payment record
-        // (the only auth was over the caller's own address) and redirect the
-        // 70/30 destinations, or DoS the vendor's execute_split.
-        if env.storage().instance().has(&id) {
-            panic!("Payment id already exists");
-        }
-
-        // Calculate split: admin gets 70%, collaborator gets remainder
-        let admin_amt = (total_amount * 70) / 100;
-        let collab_amt = total_amount - admin_amt;
-
-        // Validate amounts
-        if admin_amt <= 0 || collab_amt <= 0 {
-            panic!("Payment amount too small for split");
-        }
-
-        let payment = Payment {
+        require_admin(&env, &admin);
+        create_record(
+            &env,
+            &id,
             total_amount,
-            admin_amount: admin_amt,
-            collaborator_amount: collab_amt,
-            status: String::from_str(&env, "pending"),
-            token_contract: token_contract.clone(),
-            admin_address: admin_address.clone(),
-            collaborator_address: collaborator_address.clone(),
-            created_at: env.ledger().timestamp(),
-        };
-
-        env.storage().instance().set(&id, &payment);
-
-        // Extend TTL for all instance storage (~200 days)
-        env.storage()
-            .instance()
-            .extend_ttl(TTL_THRESHOLD, TTL_EXTEND);
-
+            token_contract,
+            admin_address,
+            collaborator_address,
+        );
         id
     }
 
-    /// Execute the 70/30 split by transferring tokens to recipients.
-    ///
-    /// # SECURITY
-    /// - Checks for re-execution (idempotent)
-    /// - Updates status BEFORE transfer (checks-effects-interactions)
-    /// - Validates amounts are positive
-    ///
-    /// # FLOW
-    /// 1. Admin calls create_payment() - creates payment record
-    /// 2. Admin transfers tokens TO this contract (or approves spending)
-    /// 3. Admin calls execute_split() - distributes tokens
-    ///
-    /// # TTL
-    /// Extends TTL to ~400 days for audit compliance
+    /// Distribute the payment from the splitter admin's token balance.
     pub fn execute_split(env: Env, admin: Address, id: String) -> (i128, i128) {
-        // ========================================
-        // 1. AUTHORIZATION CHECK
-        // ========================================
-        admin.require_auth();
+        require_admin(&env, &admin);
+        split_record(&env, &admin, id)
+    }
 
-        // ========================================
-        // 2. LOAD AND VALIDATE PAYMENT (CHECKS)
-        // ========================================
-        let mut payment: Payment = env
-            .storage()
-            .instance()
-            .get(&id)
-            .expect("Payment not found");
-
-        // Reentrancy guard: prevent double execution
-        if payment.status == String::from_str(&env, "completed") {
-            panic!("Payment already executed - cannot split again");
-        }
-
-        // Validate that payment was created by authorized admin
-        if payment.admin_address != admin {
-            panic!("Only the admin who created this payment can execute it");
-        }
-
-        // Validate amounts
-        if payment.admin_amount <= 0 {
-            panic!("Invalid admin amount: must be positive");
-        }
-        if payment.collaborator_amount <= 0 {
-            panic!("Invalid collaborator amount: must be positive");
-        }
-
-        // ========================================
-        // 3. UPDATE STATE FIRST (EFFECTS)
-        // ========================================
-        // Mark as completed BEFORE transfers to prevent reentrancy
-        payment.status = String::from_str(&env, "completed");
-        env.storage().instance().set(&id, &payment);
-
-        // Extend TTL for audit trail (~400 days total)
-        env.storage()
-            .instance()
-            .extend_ttl(TTL_THRESHOLD, COMPLETED_TTL_EXTEND);
-
-        // ========================================
-        // 4. TRANSFER TOKENS (INTERACTIONS)
-        // ========================================
-        let token_client = token::Client::new(&env, &payment.token_contract);
-
-        // Transfer admin's 70% share
-        token_client.transfer(&admin, &payment.admin_address, &payment.admin_amount);
-
-        // Transfer collaborator's 30% share
-        token_client.transfer(
-            &admin,
-            &payment.collaborator_address,
-            &payment.collaborator_amount,
+    /// Register and distribute a payment in one atomic contract invocation.
+    pub fn create_and_execute_split(
+        env: Env,
+        admin: Address,
+        id: String,
+        total_amount: i128,
+        token_contract: Address,
+        admin_address: Address,
+        collaborator_address: Address,
+    ) -> (i128, i128) {
+        require_admin(&env, &admin);
+        create_record(
+            &env,
+            &id,
+            total_amount,
+            token_contract,
+            admin_address,
+            collaborator_address,
         );
-
-        // ========================================
-        // 5. RETURN RESULT
-        // ========================================
-        (payment.admin_amount, payment.collaborator_amount)
+        split_record(&env, &admin, id)
     }
 
-    /// Get payment details by ID.
     pub fn get_payment(env: Env, id: String) -> Option<Payment> {
-        env.storage().instance().get(&id)
+        env.storage().persistent().get(&DataKey::Payment(id))
     }
 
-    /// Get payment status only.
     pub fn get_status(env: Env, id: String) -> Option<String> {
-        env.storage()
-            .instance()
-            .get::<String, Payment>(&id)
-            .map(|p| p.status)
+        Self::get_payment(env, id).map(|payment| payment.status)
     }
 
-    /// Manually extend payment TTL.
-    ///
-    /// Extends ALL instance storage TTL by ~200 days.
-    ///
-    /// # Security
-    /// Requires admin authorization to prevent unauthorized TTL extensions.
-    pub fn extend_payment_ttl(env: Env, admin: Address) {
-        admin.require_auth();
-
-        env.storage()
-            .instance()
-            .extend_ttl(TTL_THRESHOLD, TTL_EXTEND);
+    /// Refresh one payment and the splitter instance.
+    pub fn extend_payment_ttl(env: Env, admin: Address, id: String) {
+        require_admin(&env, &admin);
+        extend_ttl(&env, &DataKey::Payment(id), TTL_EXTEND);
     }
 
-    /// Check if payment exists and hasn't expired.
     pub fn payment_exists(env: Env, id: String) -> bool {
-        env.storage().instance().has(&id)
+        env.storage().persistent().has(&DataKey::Payment(id))
     }
 
-    /// Calculate split amounts without creating payment.
-    ///
-    /// Useful for UI to show exact amounts before creating payment.
     pub fn calculate_split(total_amount: i128) -> (i128, i128) {
-        let admin_amt = (total_amount * 70) / 100;
-        let collab_amt = total_amount - admin_amt;
-        (admin_amt, collab_amt)
+        // Dividing before multiplying avoids overflow for valid i128 totals.
+        let admin_amount = total_amount / 100 * 70 + total_amount % 100 * 70 / 100;
+        (admin_amount, total_amount - admin_amount)
     }
 }
 
 #[cfg(test)]
 mod test {
     use super::*;
-    use soroban_sdk::testutils::Address as _;
+    use soroban_sdk::testutils::{Address as _, Events as _};
+
+    #[test]
+    fn atomic_split_persists_only_after_both_transfers() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let admin = Address::generate(&env);
+        let recipient = Address::generate(&env);
+        let collaborator = Address::generate(&env);
+        let contract_id = env.register(PaymentSplitter, (&admin,));
+        let client = PaymentSplitterClient::new(&env, &contract_id);
+        let token = env
+            .register_stellar_asset_contract_v2(admin.clone())
+            .address();
+        let token_admin = token::StellarAssetClient::new(&env, &token);
+        let balance = token::Client::new(&env, &token);
+        let id = String::from_str(&env, "pay-atomic");
+
+        token_admin.mint(&admin, &70);
+        assert!(client
+            .try_create_and_execute_split(&admin, &id, &100, &token, &recipient, &collaborator)
+            .is_err());
+        assert!(!client.payment_exists(&id));
+        assert_eq!(balance.balance(&recipient), 0);
+
+        token_admin.mint(&admin, &30);
+        assert_eq!(
+            client.create_and_execute_split(&admin, &id, &100, &token, &recipient, &collaborator),
+            (70, 30)
+        );
+        assert_eq!(
+            env.events()
+                .all()
+                .filter_by_contract(&contract_id)
+                .events()
+                .len(),
+            2
+        );
+        assert_eq!(balance.balance(&recipient), 70);
+        assert_eq!(balance.balance(&collaborator), 30);
+        assert!(client.try_execute_split(&admin, &id).is_err());
+    }
 
     #[test]
     fn test_create_payment() {
         let env = Env::default();
-        let contract_id = env.register(PaymentSplitter, ());
-        let client = PaymentSplitterClient::new(&env, &contract_id);
-
         let admin = Address::generate(&env);
+        let contract_id = env.register(PaymentSplitter, (&admin,));
+        let client = PaymentSplitterClient::new(&env, &contract_id);
         let token = Address::generate(&env);
         let admin_receiver = Address::generate(&env);
         let collaborator = Address::generate(&env);
 
         env.mock_all_auths();
 
-        let payment_id = client.create_payment(
+        let id = String::from_str(&env, "pay-001");
+        assert!(client
+            .try_create_payment(
+                &collaborator,
+                &id,
+                &1000000000,
+                &token,
+                &admin_receiver,
+                &collaborator
+            )
+            .is_err());
+        let _payment_id = client.create_payment(
             &admin,
-            &String::from_str(&env, "pay-001"),
+            &id,
             &1000000000,
             &token,
             &admin_receiver,
@@ -271,10 +303,9 @@ mod test {
     #[test]
     fn test_70_30_split_precision() {
         let env = Env::default();
-        let contract_id = env.register(PaymentSplitter, ());
-        let client = PaymentSplitterClient::new(&env, &contract_id);
-
         let admin = Address::generate(&env);
+        let contract_id = env.register(PaymentSplitter, (&admin,));
+        let client = PaymentSplitterClient::new(&env, &contract_id);
         let token = Address::generate(&env);
         let admin_receiver = Address::generate(&env);
         let collaborator = Address::generate(&env);
@@ -310,10 +341,9 @@ mod test {
     #[test]
     fn test_extend_payment_ttl() {
         let env = Env::default();
-        let contract_id = env.register(PaymentSplitter, ());
-        let client = PaymentSplitterClient::new(&env, &contract_id);
-
         let admin = Address::generate(&env);
+        let contract_id = env.register(PaymentSplitter, (&admin,));
+        let client = PaymentSplitterClient::new(&env, &contract_id);
         let token = Address::generate(&env);
         let admin_receiver = Address::generate(&env);
         let collaborator = Address::generate(&env);
@@ -329,7 +359,7 @@ mod test {
             &collaborator,
         );
 
-        client.extend_payment_ttl(&admin);
+        client.extend_payment_ttl(&admin, &String::from_str(&env, "pay-004"));
 
         assert!(client.payment_exists(&String::from_str(&env, "pay-004")));
     }
@@ -359,10 +389,9 @@ mod test {
         // SECURITY FIX VERIFICATION: Payment records cannot be registered twice.
         // If this test fails, H1 (double-payout) is NOT fixed.
         let env = Env::default();
-        let contract_id = env.register(PaymentSplitter, ());
-        let client = PaymentSplitterClient::new(&env, &contract_id);
-
         let admin = Address::generate(&env);
+        let contract_id = env.register(PaymentSplitter, (&admin,));
+        let client = PaymentSplitterClient::new(&env, &contract_id);
         let token = Address::generate(&env);
         let admin_receiver = Address::generate(&env);
         let collaborator = Address::generate(&env);

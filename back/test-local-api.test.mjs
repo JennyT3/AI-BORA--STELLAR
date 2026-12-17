@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { readdir } from 'node:fs/promises';
+import { Readable } from 'node:stream';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+let api;
+let baseUrl;
+
+before(async () => {
+  api = spawn(process.execPath, ['--import', 'tsx', 'dev-server.mts'], {
+    cwd: fileURLToPath(new URL('.', import.meta.url)),
+    env: { PATH: process.env.PATH, BACKEND_PORT: '0' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  baseUrl = await new Promise((resolve, reject) => {
+    let log = '';
+    const timeout = setTimeout(() => reject(new Error('Local API startup timed out:\n' + log)), 10_000);
+    function readOutput(chunk) {
+      log = (log + chunk).slice(-4096);
+      const address = log.match(/Local API listening at (http:\/\/127\.0\.0\.1:\d+)/)?.[1];
+      if (address) {
+        clearTimeout(timeout);
+        resolve(address);
+      }
+    }
+    api.stdout.on('data', readOutput);
+    api.stderr.on('data', readOutput);
+    api.once('error', (error) => {
+      clearTimeout(timeout);
+      reject(error);
+    });
+    api.once('exit', (code) => {
+      clearTimeout(timeout);
+      reject(new Error('Local API exited with code ' + code + ':\n' + log));
+    });
+  });
+});
+
+after(async () => {
+  if (api && api.exitCode === null && api.signalCode === null) {
+    const exit = once(api, 'exit');
+    api.kill();
+    await exit;
+  }
+});
+
+test('the existing ping handler works from loopback without service credentials', async () => {
+  const response = await fetch(baseUrl + '/api/ping?endpoint=missing');
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await response.json(), { ok: true, runtime: process.version });
+});
+
+test('unknown paths and private helpers return 404', async () => {
+  for (const path of ['/unknown', '/api/missing', '/api/_lib/security', '/api/[endpoint]?endpoint=ping']) {
+    const response = await fetch(baseUrl + path);
+    assert.equal(response.status, 404);
+    assert.deepEqual(await response.json(), { error: 'API route not found' });
+  }
+});
+
+test('health method guard and actual handler method checks return 405', async () => {
+  const health = await fetch(baseUrl + '/api/ping', { method: 'POST' });
+  assert.equal(health.status, 405);
+  assert.equal(health.headers.get('allow'), 'GET, HEAD');
+
+  const groupedHandlers = (await readdir(new URL('./handlers/', import.meta.url)))
+    .filter((file) => file.endsWith('.ts') && file !== 'ping.ts' && file !== 'bare.ts')
+    .map((file) => file.slice(0, -3));
+  for (const name of [...groupedHandlers, 'stellar-pay', 'staff-passkey']) {
+    const response = await fetch(baseUrl + '/api/' + name, { method: 'PATCH' });
+    assert.equal(response.status, 405, '/api/' + name);
+    assert.deepEqual(await response.json(), { error: 'Method not allowed' });
+  }
+});
+
+test('shared CORS and JSON helpers run through the actual handler', async () => {
+  const url = baseUrl + '/api/client-magic-link';
+  const origin = 'http://localhost:5173';
+  const preflight = await fetch(url, { method: 'OPTIONS', headers: { Origin: origin } });
+  assert.equal(preflight.status, 200);
+  assert.equal(preflight.headers.get('access-control-allow-origin'), origin);
+
+  const text = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain' },
+    body: '{}',
+  });
+  assert.equal(text.status, 415);
+  assert.deepEqual(await text.json(), { error: 'Content-Type must be application/json' });
+
+  const valid = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    body: JSON.stringify({ email: 'invalid-address' }),
+  });
+  assert.equal(valid.status, 400);
+  assert.deepEqual(await valid.json(), { error: 'Invalid email' });
+});
+
+test('the adapter rejects malformed JSON and oversized fixed and streamed bodies', async () => {
+  const url = baseUrl + '/api/client-magic-link';
+  const headers = { 'Content-Type': 'application/json' };
+  const malformed = await fetch(url, { method: 'POST', headers, body: '{' });
+  assert.equal(malformed.status, 400);
+  assert.deepEqual(await malformed.json(), { error: 'Request body must be valid JSON' });
+
+  const bytes = Buffer.alloc(1024 * 1024 + 1, 0x20);
+  for (const body of [bytes, Readable.from([bytes.subarray(0, 700000), bytes.subarray(700000)])]) {
+    const response = await fetch(url, { method: 'POST', headers, body, duplex: 'half' });
+    assert.equal(response.status, 413);
+    assert.deepEqual(await response.json(), { error: 'Request body exceeds 1 MiB' });
+  }
+});

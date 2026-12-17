@@ -4,26 +4,36 @@
  * Provides:
  *  - requireInternalApiKey(): x-api-key gate for privileged/money-moving endpoints.
  *  - applyCors(): shared origin allowlist.
- *  - checkRateLimit(): best-effort fixed-window limiter backed by a shared Map.
+ *  - checkRateLimit(): in-process protection for bursts.
+ *  - checkSharedRateLimit(): persistent rolling-window limits backed by Firestore.
  *
  * NOTE ON RATE LIMITING ON SERVERLESS: Vercel cold-starts/isolates function
  * instances, so an in-memory Map is BEST-EFFORT only (each warm instance has
- * its own Map). It stops casual abuse and burst spam, but for hard guarantees
- * pair it with Vercel WAF rate limiting or an Upstash/Redis counter.
+ * its own Map). Routes that need a deployment-wide cap use Firestore.
  */
 
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { isIP } from 'node:net';
+import { getFirebaseAdminAuth as getAdminAuth, getFirebaseAdminDb } from './firebaseAdmin.js';
 
 // ---------------------------------------------------------------
 // Internal API key gate (same pattern as sign-and-submit.ts)
 // ---------------------------------------------------------------
 
-export function requireInternalApiKey(req: VercelRequest, res: VercelResponse): boolean {
-  const INTERNAL_API_KEY = process.env.INTERNAL_API_KEY;
+export function hasInternalApiKey(req: VercelRequest): boolean {
+  const expected = process.env.INTERNAL_API_KEY;
+  const provided = req.headers['x-api-key'];
+  if (!expected || typeof provided !== 'string' || !provided) return false;
 
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+export function requireInternalApiKey(req: VercelRequest, res: VercelResponse): boolean {
   // Safe-by-default: endpoint is DISABLED unless the key is configured.
-  if (!INTERNAL_API_KEY) {
+  if (!process.env.INTERNAL_API_KEY) {
     console.error('[Security] DISABLED: INTERNAL_API_KEY not configured');
     res.status(503).json({
       error: 'Endpoint disabled',
@@ -32,14 +42,7 @@ export function requireInternalApiKey(req: VercelRequest, res: VercelResponse): 
     return false;
   }
 
-  const providedKey = req.headers['x-api-key'] as string | undefined;
-
-  // Constant-time comparison (avoids leaking the key via timing probes).
-  const a = Buffer.from(providedKey || '');
-  const b = Buffer.from(INTERNAL_API_KEY);
-  const equal = a.length === b.length && timingSafeEqual(a, b);
-
-  if (!providedKey || !equal) {
+  if (!hasInternalApiKey(req)) {
     res.status(401).json({ error: 'Unauthorized' });
     return false;
   }
@@ -79,11 +82,29 @@ export function applyCors(req: VercelRequest, res: VercelResponse): string | nul
   const origin = req.headers.origin;
   if (origin && ALLOWED_ORIGINS.includes(origin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
-    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Api-Key, Authorization');
     return origin;
   }
   return null;
+}
+
+export function requireJsonBody(req: VercelRequest, res: VercelResponse): boolean {
+  const contentType = req.headers['content-type'];
+  if (typeof contentType !== 'string' || contentType.split(';')[0].trim().toLowerCase() !== 'application/json') {
+    res.status(415).json({ error: 'Content-Type must be application/json' });
+    return false;
+  }
+
+  try {
+    const body = req.body;
+    if (body && typeof body === 'object' && !Array.isArray(body)) return true;
+  } catch {
+    // Vercel's body getter can throw while parsing malformed JSON.
+  }
+
+  res.status(400).json({ error: 'Request body must be a JSON object' });
+  return false;
 }
 
 // ---------------------------------------------------------------
@@ -111,10 +132,14 @@ function cleanup(now: number): void {
   }
 }
 
-function getClientIp(req: VercelRequest): string {
-  const forwarded = req.headers['x-forwarded-for'] as string | undefined;
-  if (forwarded) {
-    return forwarded.split(',')[0].trim();
+export function getClientIp(req: VercelRequest): string {
+  if (process.env.VERCEL === '1') {
+    for (const header of ['x-vercel-forwarded-for', 'x-real-ip', 'x-forwarded-for']) {
+      const value = req.headers[header];
+      if (typeof value !== 'string') continue;
+      const address = value.split(',').at(-1)?.trim();
+      if (address && isIP(address)) return address;
+    }
   }
   return (req.socket && req.socket.remoteAddress) || 'unknown';
 }
@@ -123,31 +148,13 @@ function getClientIp(req: VercelRequest): string {
 // Firebase ID token verification (for admin-tier endpoints)
 // ---------------------------------------------------------------
 
-let adminAuthPromise: Promise<import('firebase-admin/auth').Auth> | null = null;
-
 /**
  * Lazily initializes firebase-admin (Auth + Firestore share the app) and
  * returns the Auth instance. Shared by token verification, custom token
  * minting and custom claim assignment.
  */
 export async function getFirebaseAdminAuth() {
-  if (!adminAuthPromise) {
-    adminAuthPromise = (async () => {
-      const { initializeApp, cert, getApps } = await import('firebase-admin/app');
-      const { getAuth } = await import('firebase-admin/auth');
-      if (!getApps().length) {
-        initializeApp({
-          credential: cert({
-            projectId: process.env.FIREBASE_PROJECT_ID,
-            clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
-            privateKey: process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, '\n'),
-          }),
-        });
-      }
-      return getAuth();
-    })();
-  }
-  return adminAuthPromise;
+  return getAdminAuth();
 }
 
 /**
@@ -160,6 +167,7 @@ export const PRIVILEGED_ROLES = ['admin', 'salesRep'] as const;
 export interface VerifiedSession {
   uid: string;
   role: string | null;
+  authTime?: number;
 }
 
 /**
@@ -168,19 +176,20 @@ export interface VerifiedSession {
  * Returns null when invalid (no response sent — caller decides).
  */
 export async function verifyFirebaseIdToken(
-  req: VercelRequest
+  req: VercelRequest,
+  options?: { checkRevoked?: boolean },
 ): Promise<VerifiedSession | null> {
-  const header = req.headers.authorization as string | undefined;
-  if (!header || !header.startsWith('Bearer ')) return null;
+  const header = req.headers.authorization;
+  if (typeof header !== 'string' || !header.startsWith('Bearer ')) return null;
   const idToken = header.slice('Bearer '.length).trim();
   if (!idToken) return null;
 
   try {
     const auth = await getFirebaseAdminAuth();
-    const decoded = await auth.verifyIdToken(idToken);
+    const decoded = await auth.verifyIdToken(idToken, options?.checkRevoked);
     // H3/H9 fix: expose the role claim so callers can enforce it.
     const role = typeof decoded.role === 'string' ? decoded.role : null;
-    return { uid: decoded.uid, role };
+    return { uid: decoded.uid, role, authTime: decoded.auth_time };
   } catch (error) {
     console.error('[Security] Firebase ID token verification failed:', error);
     return null;
@@ -220,12 +229,68 @@ export function checkRateLimit(
 
   rec.count += 1;
 
-  res.setHeader('X-RateLimit-Limit', String(opts.limit));
-  res.setHeader('X-RateLimit-Remaining', String(Math.max(0, opts.limit - rec.count)));
-  res.setHeader('X-RateLimit-Reset', String(Math.ceil(rec.resetAt / 1000)));
+  cleanup(now);
+  return reportRateLimit(res, opts, rec, now, rec.count <= opts.limit);
+}
 
-  if (rec.count > opts.limit) {
-    const retryAfter = Math.max(1, Math.ceil((rec.resetAt - now) / 1000));
+/**
+ * Reserve one request against a deployment-wide rolling window.
+ * Configure Firestore TTL on api_rate_limits.expiresAt to clean up old keys.
+ */
+export async function checkSharedRateLimit(
+  req: VercelRequest,
+  res: VercelResponse,
+  opts: RateLimitOptions,
+): Promise<boolean> {
+  const identity = opts.keyOverride ?? getClientIp(req);
+  try {
+    const result = await reserveRateWindow(identity, opts);
+    return reportRateLimit(res, opts, result, result.now, result.allowed);
+  } catch (error) {
+    console.error('[Security] Shared rate limiter unavailable:', error);
+    res.status(503).json({ error: 'Rate limiter unavailable. Try again later.' });
+    return false;
+  }
+}
+
+export async function reserveSharedRateLimit(opts: RateLimitOptions & { keyOverride: string }): Promise<boolean> {
+  return (await reserveRateWindow(opts.keyOverride, opts)).allowed;
+}
+
+async function reserveRateWindow(identity: string, opts: RateLimitOptions) {
+  const key = createHash('sha256').update(JSON.stringify([opts.name, identity])).digest('hex');
+  const db = getFirebaseAdminDb();
+  const ref = db.collection('api_rate_limits').doc(key);
+  return db.runTransaction(async (transaction) => {
+    const stored: unknown = (await transaction.get(ref)).data()?.requests;
+    const now = Date.now();
+    const requests = Array.isArray(stored)
+      ? stored.filter((time): time is number => typeof time === 'number' && time > now - opts.windowMs)
+      : [];
+    const allowed = requests.length < opts.limit;
+
+    if (allowed) {
+      requests.push(now);
+      transaction.set(ref, { requests, expiresAt: new Date(now + opts.windowMs) });
+    }
+
+    return { now, count: requests.length, resetAt: requests[0] + opts.windowMs, allowed };
+  });
+}
+
+function reportRateLimit(
+  res: VercelResponse,
+  opts: RateLimitOptions,
+  record: WindowRecord,
+  now: number,
+  allowed: boolean,
+): boolean {
+  res.setHeader('X-RateLimit-Limit', String(opts.limit));
+  res.setHeader('X-RateLimit-Remaining', String(Math.max(0, opts.limit - record.count)));
+  res.setHeader('X-RateLimit-Reset', String(Math.ceil(record.resetAt / 1000)));
+
+  if (!allowed) {
+    const retryAfter = Math.max(1, Math.ceil((record.resetAt - now) / 1000));
     res.setHeader('Retry-After', String(retryAfter));
     res.status(429).json({
       error: 'Too many requests',
@@ -236,6 +301,5 @@ export function checkRateLimit(
     return false;
   }
 
-  cleanup(now);
   return true;
 }

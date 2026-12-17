@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useLayoutEffect, useId, useRef } from 'react';
 import { generateInvoicePdf } from '../../services/generateInvoicePDF';
 import { Download, Eye, X, Edit2 } from 'lucide-react';
+import { ModalDialog } from '../ModalDialog';
 
 export interface InvoiceModalProps {
   invoiceDate: any;
@@ -29,6 +30,9 @@ export function InvoiceModal(props: InvoiceModalProps) {
   const { invoiceDate, invoiceNumber, onInvoiceNumberChange, onConfirm, onClose } = props;
   const [showPreview, setShowPreview] = useState(false);
   const [editMode, setEditMode] = useState(false);
+  const titleId = useId();
+  const previewTitleId = useId();
+  const numberInput = useRef<HTMLInputElement>(null);
   const [previewData, setPreviewData] = useState<InvoicePreviewData>({
     invoiceNumber,
     dataEmissao: new Date().toLocaleDateString('en-GB'),
@@ -43,6 +47,10 @@ export function InvoiceModal(props: InvoiceModalProps) {
     vat: 0,
     total: 0,
   });
+
+  useLayoutEffect(() => {
+    if (editMode) numberInput.current?.focus();
+  }, [editMode]);
 
   useEffect(() => {
     const client = invoiceDate;
@@ -96,14 +104,13 @@ export function InvoiceModal(props: InvoiceModalProps) {
     }
   };
 
-  if (showPreview) {
-    return (
-      <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1100, padding: 20 }}>
+  const preview = showPreview && (
+      <ModalDialog onClose={() => setShowPreview(false)} labelledBy={previewTitleId} closeOnBackdrop={false} style={{ backgroundColor: "rgba(0,0,0,0.8)", padding: 20 }}>
         <div style={{ backgroundColor: "#fff", borderRadius: 16, maxWidth: 800, width: "100%", maxHeight: '90vh', overflow: 'auto' }}>
           {/* Preview Header */}
           <div style={{ padding: 24, borderBottom: '1px solid #e5e7eb', display: 'flex', justifyContent: 'space-between', alignItems: 'center', position: 'sticky', top: 0, backgroundColor: '#fff', zIndex: 10 }}>
-            <h3 style={{ fontSize: 20, fontWeight: 900, color: "#1b1c1b", fontFamily: 'Montserrat, sans-serif' }}>Invoice preview</h3>
-            <button onClick={() => setShowPreview(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 8 }}>
+            <h3 id={previewTitleId} style={{ fontSize: 20, fontWeight: 900, color: "#1b1c1b", fontFamily: 'Montserrat, sans-serif' }}>Invoice preview</h3>
+            <button data-dialog-focus aria-label="Close invoice preview" onClick={() => setShowPreview(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 8 }}>
               <X size={24} color="#666" />
             </button>
           </div>
@@ -184,7 +191,7 @@ export function InvoiceModal(props: InvoiceModalProps) {
           {/* Preview Footer */}
           <div style={{ padding: 24, borderTop: '1px solid #e5e7eb', display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
             <button 
-              onClick={() => setShowPreview(false)} 
+              onClick={() => { setEditMode(true); setShowPreview(false); }}
               style={{ padding: "12px 24px", borderRadius: 12, backgroundColor: "#f3f4f6", color: "#4b5563", border: "none", fontWeight: 700, cursor: "pointer" }}
             >
               Edit details
@@ -197,20 +204,22 @@ export function InvoiceModal(props: InvoiceModalProps) {
             </button>
           </div>
         </div>
-      </div>
-    );
-  }
+      </ModalDialog>
+  );
 
   return (
-    <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000 }}>
+    <>
+    <ModalDialog onClose={onClose} labelledBy={titleId} closeOnBackdrop={false} style={{ padding: 0 }}>
       <div style={{ backgroundColor: "#fff", borderRadius: 16, padding: 24, maxWidth: 450, width: "90%", boxShadow: "0 20px 60px rgba(0,0,0,0.3)" }}>
-        <h3 style={{ fontSize: 20, fontWeight: 900, color: "#1b1c1b", marginBottom: 20, fontFamily: 'Montserrat, sans-serif' }}>Generate invoice</h3>
+        <h3 id={titleId} style={{ fontSize: 20, fontWeight: 900, color: "#1b1c1b", marginBottom: 20, fontFamily: 'Montserrat, sans-serif' }}>Generate invoice</h3>
         
         {editMode ? (
           <>
             <div style={{ marginBottom: 16 }}>
-              <label style={{ fontSize: 11, fontWeight: 800, color: "#8e7165", display: "block", marginBottom: 6 }}>NUMBER</label>
+              <label htmlFor={`${titleId}-number`} style={{ fontSize: 11, fontWeight: 800, color: "#8e7165", display: "block", marginBottom: 6 }}>Invoice number</label>
               <input 
+                id={`${titleId}-number`}
+                ref={numberInput}
                 type="text" 
                 value={previewData.invoiceNumber} 
                 onChange={(e) => {
@@ -221,8 +230,9 @@ export function InvoiceModal(props: InvoiceModalProps) {
               />
             </div>
             <div style={{ marginBottom: 16 }}>
-              <label style={{ fontSize: 11, fontWeight: 800, color: "#8e7165", display: "block", marginBottom: 6 }}>CLIENT</label>
+              <label htmlFor={`${titleId}-client`} style={{ fontSize: 11, fontWeight: 800, color: "#8e7165", display: "block", marginBottom: 6 }}>Client</label>
               <input 
+                id={`${titleId}-client`}
                 type="text" 
                 value={previewData.client} 
                 onChange={(e) => handleFieldChange('client', e.target.value)}
@@ -231,8 +241,9 @@ export function InvoiceModal(props: InvoiceModalProps) {
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
               <div>
-                <label style={{ fontSize: 11, fontWeight: 800, color: "#8e7165", display: "block", marginBottom: 6 }}>TAXID</label>
+                <label htmlFor={`${titleId}-tax-id`} style={{ fontSize: 11, fontWeight: 800, color: "#8e7165", display: "block", marginBottom: 6 }}>Tax ID</label>
                 <input 
+                  id={`${titleId}-tax-id`}
                   type="text" 
                   value={previewData.taxId} 
                   onChange={(e) => handleFieldChange('taxId', e.target.value)}
@@ -240,8 +251,9 @@ export function InvoiceModal(props: InvoiceModalProps) {
                 />
               </div>
               <div>
-                <label style={{ fontSize: 11, fontWeight: 800, color: "#8e7165", display: "block", marginBottom: 6 }}>AMOUNT (€)</label>
+                <label htmlFor={`${titleId}-amount`} style={{ fontSize: 11, fontWeight: 800, color: "#8e7165", display: "block", marginBottom: 6 }}>Amount (€)</label>
                 <input 
+                  id={`${titleId}-amount`}
                   type="number" 
                   value={previewData.subtotal} 
                   onChange={(e) => handleFieldChange('subtotal', parseFloat(e.target.value) || 0)}
@@ -263,12 +275,15 @@ export function InvoiceModal(props: InvoiceModalProps) {
         <div style={{ display: "flex", gap: 12, flexDirection: 'column' }}>
           <div style={{ display: "flex", gap: 12 }}>
             <button 
+              data-dialog-focus
               onClick={() => setShowPreview(true)} 
               style={{ flex: 1, padding: "14px", borderRadius: 12, backgroundColor: "#3498DB", color: "#fff", border: "none", fontWeight: 700, cursor: "pointer", display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
             >
               <Eye size={18} /> Preview
             </button>
             <button 
+              aria-label="Edit invoice details"
+              aria-expanded={editMode}
               onClick={() => setEditMode(!editMode)} 
               style={{ padding: "14px", borderRadius: 12, backgroundColor: "#f3f4f6", color: "#4b5563", border: "none", fontWeight: 700, cursor: "pointer" }}
             >
@@ -291,6 +306,8 @@ export function InvoiceModal(props: InvoiceModalProps) {
           </div>
         </div>
       </div>
-    </div>
+    </ModalDialog>
+    {preview}
+    </>
   );
 }

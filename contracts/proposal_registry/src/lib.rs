@@ -1,210 +1,176 @@
 #![no_std]
-use soroban_sdk::{contract, contractimpl, contracttype, Address, Bytes, Env, String};
+use soroban_sdk::{
+    contract, contractevent, contractimpl, contracttype, Address, Bytes, Env, String,
+};
 
-/// ========================================
-/// CONSTANTS FOR TTL MANAGEMENT
-/// ========================================
-/// In Soroban Protocol 22, instance storage has a Time-To-Live (TTL).
-/// If data expires, it's pruned from the ledger and becomes inaccessible.
-///
-/// CONVERSION: 1 ledger ≈ 5 seconds
-/// - 1 day ≈ 17,280 ledgers
-/// - 200 days ≈ 3,456,000 ledgers
-/// - Maximum single extend_ttl: ~100,000 ledgers
-///
-/// PROPOSAL TTL STRATEGY:
-/// - Use instance().extend_ttl(threshold, extend_to) to extend ALL data
-/// - New proposals: set creates entry with default TTL
-/// - After write: instance().extend_ttl(50_000, 100_000) extends ~200 days
-///
-/// This ensures proposals remain accessible for typical B2B sales cycles.
-
-/// TTL threshold: extend if current TTL < this
 const TTL_THRESHOLD: u32 = 50_000;
-
-/// TTL extension amount: ~200 days
 const TTL_EXTEND: u32 = 100_000;
-
-/// Extended TTL for paid proposals (audit trail): ~400 days total
 const PAID_TTL_EXTEND: u32 = 200_000;
 
 #[contracttype]
+enum DataKey {
+    Admin,
+    Proposal(String),
+}
+
+#[contracttype]
 pub struct Proposal {
-    pub client_email: String,
+    pub client_ref: String,
     pub pdf_hash: Bytes,
     pub amount: i128,
     pub status: String,
     pub created_at: u64,
 }
 
+#[contractevent(topics = ["proposal", "stored"], data_format = "vec")]
+pub struct ProposalStored {
+    pub id: String,
+    pub pdf_hash: Bytes,
+}
+
+#[contractevent(topics = ["proposal", "status"], data_format = "vec")]
+pub struct ProposalStatus {
+    pub id: String,
+    pub status: String,
+}
+
 #[contract]
 pub struct ProposalRegistry;
 
+fn require_admin(env: &Env, admin: &Address) {
+    let owner: Address = env
+        .storage()
+        .instance()
+        .get(&DataKey::Admin)
+        .expect("Admin not set");
+    assert!(
+        &owner == admin,
+        "Only the registry admin can modify proposals"
+    );
+    owner.require_auth();
+}
+
+fn extend_ttl(env: &Env, key: &DataKey, target: u32) {
+    let target = target.min(env.storage().max_ttl());
+    let threshold = if target > TTL_EXTEND {
+        target
+    } else {
+        TTL_THRESHOLD.min(target)
+    };
+    env.storage()
+        .persistent()
+        .extend_ttl(key, threshold, target);
+    env.storage().instance().extend_ttl(threshold, target);
+}
+
 #[contractimpl]
 impl ProposalRegistry {
-    /// Store a new proposal on-chain with PDF hash for verification.
-    ///
-    /// # Arguments
-    /// * `admin` - The authorized address that can update this proposal
-    /// * `id` - Unique proposal identifier
-    /// * `client_email` - Client's email for contact
-    /// * `pdf_hash` - SHA-256 hash of the proposal PDF
-    /// * `amount` - Total amount in micro-USDC (amount * 1,000,000)
-    ///
-    /// # TTL
-    /// Proposal is stored with extended TTL (~200 days)
+    pub fn __constructor(env: Env, admin: Address) {
+        env.storage().instance().set(&DataKey::Admin, &admin);
+    }
+
+    /// Store a unique proposal with its PDF hash and an opaque client reference.
+    /// The amount is in Stellar base units (USDC amount times 10^7).
     pub fn store_proposal(
         env: Env,
         admin: Address,
         id: String,
-        client_email: String,
+        client_ref: String,
         pdf_hash: Bytes,
         amount: i128,
     ) {
-        admin.require_auth();
+        require_admin(&env, &admin);
+        let key = DataKey::Proposal(id.clone());
+        let storage = env.storage().persistent();
+        assert!(!storage.has(&key), "Proposal id already exists");
 
         let proposal = Proposal {
-            client_email,
-            pdf_hash,
+            client_ref,
+            pdf_hash: pdf_hash.clone(),
             amount,
             status: String::from_str(&env, "pending"),
             created_at: env.ledger().timestamp(),
         };
-
-        // Store proposal
-        env.storage().instance().set(&id, &proposal);
-
-        // Extend TTL for all instance storage (~200 days)
-        // This prevents data pruning before client pays
-        env.storage()
-            .instance()
-            .extend_ttl(TTL_THRESHOLD, TTL_EXTEND);
+        storage.set(&key, &proposal);
+        extend_ttl(&env, &key, TTL_EXTEND);
+        ProposalStored { id, pdf_hash }.publish(&env);
     }
 
-    /// Get proposal details by ID.
-    ///
-    /// # Note
-    /// If proposal has expired (TTL elapsed), this returns None.
     pub fn get_proposal(env: Env, id: String) -> Option<Proposal> {
-        env.storage().instance().get(&id)
+        env.storage().persistent().get(&DataKey::Proposal(id))
     }
 
-    /// Update proposal status and extend TTL.
-    ///
-    /// # Status Flow
-    /// - pending → accepted → paid → completed
-    /// - pending → rejected
-    ///
-    /// # Security
-    /// Validates status transitions to prevent invalid state changes.
-    ///
-    /// # TTL
-    /// Extends TTL to ensure proposal survives while active.
-    /// For "paid" status, extends even more for audit trail.
     pub fn update_status(env: Env, admin: Address, id: String, new_status: String) {
-        admin.require_auth();
+        require_admin(&env, &admin);
 
-        if let Some(mut proposal) = env.storage().instance().get::<String, Proposal>(&id) {
-            // Validate status transitions
-            let current = proposal.status.clone();
-            let new_stat = new_status.clone();
+        let key = DataKey::Proposal(id.clone());
+        let storage = env.storage().persistent();
+        let Some(mut proposal) = storage.get::<_, Proposal>(&key) else {
+            return;
+        };
+        let pending = String::from_str(&env, "pending");
+        let accepted = String::from_str(&env, "accepted");
+        let rejected = String::from_str(&env, "rejected");
+        let paid = String::from_str(&env, "paid");
+        let completed = String::from_str(&env, "completed");
 
-            let valid_transition = (current == String::from_str(&env, "pending")
-                && (new_stat == String::from_str(&env, "accepted")
-                    || new_stat == String::from_str(&env, "rejected")))
-                || (current == String::from_str(&env, "accepted")
-                    && (new_stat == String::from_str(&env, "paid")
-                        || new_stat == String::from_str(&env, "rejected")))
-                || (current == String::from_str(&env, "paid")
-                    && new_stat == String::from_str(&env, "completed"));
+        let valid_transition = (proposal.status == pending
+            && (new_status == accepted || new_status == rejected))
+            || (proposal.status == accepted && (new_status == paid || new_status == rejected))
+            || (proposal.status == paid && new_status == completed);
+        assert!(valid_transition, "Invalid status transition");
 
-            if !valid_transition {
-                panic!("Invalid status transition");
-            }
-
-            // Update status
-            proposal.status = new_stat.clone();
-            env.storage().instance().set(&id, &proposal);
-
-            // Extend TTL based on status
-            // Paid proposals need longer TTL for audit trail
-            let ttl_extension = if new_stat == String::from_str(&env, "paid") {
-                PAID_TTL_EXTEND
-            } else {
-                TTL_EXTEND
-            };
-
-            // Extend all instance storage TTL
-            env.storage()
-                .instance()
-                .extend_ttl(TTL_THRESHOLD, ttl_extension);
-        }
-    }
-
-    /// Verify proposal PDF hash matches expected hash.
-    ///
-    /// # Security
-    /// Returns false if proposal doesn't exist or has expired.
-    pub fn verify_hash(env: Env, id: String, expected_hash: Bytes) -> bool {
-        if let Some(proposal) = env.storage().instance().get::<String, Proposal>(&id) {
-            // Constant-time comparison to prevent timing attacks
-            proposal.pdf_hash == expected_hash
+        proposal.status = new_status.clone();
+        storage.set(&key, &proposal);
+        let target = if new_status == paid || new_status == completed {
+            PAID_TTL_EXTEND
         } else {
-            false
+            TTL_EXTEND
+        };
+        extend_ttl(&env, &key, target);
+        ProposalStatus {
+            id,
+            status: new_status,
         }
+        .publish(&env);
     }
 
-    /// Manually extend proposal TTL.
-    ///
-    /// Use this if a proposal is about to expire but needs more time.
-    /// Extends ALL instance storage TTL by ~200 days.
-    ///
-    /// # Security
-    /// Requires admin authorization to prevent unauthorized TTL extensions.
-    pub fn extend_proposal_ttl(env: Env, admin: Address) {
-        admin.require_auth();
-
-        // Extend all instance storage TTL
-        // Note: This extends TTL for ALL proposals in this contract
-        env.storage()
-            .instance()
-            .extend_ttl(TTL_THRESHOLD, TTL_EXTEND);
+    pub fn verify_hash(env: Env, id: String, expected_hash: Bytes) -> bool {
+        Self::get_proposal(env, id).is_some_and(|proposal| proposal.pdf_hash == expected_hash)
     }
 
-    /// Get proposal status only (lighter than full proposal).
+    /// Refresh one proposal and the registry instance.
+    pub fn extend_proposal_ttl(env: Env, admin: Address, id: String) {
+        require_admin(&env, &admin);
+        extend_ttl(&env, &DataKey::Proposal(id), TTL_EXTEND);
+    }
+
     pub fn get_status(env: Env, id: String) -> Option<String> {
-        env.storage()
-            .instance()
-            .get::<String, Proposal>(&id)
-            .map(|p| p.status)
+        Self::get_proposal(env, id).map(|proposal| proposal.status)
     }
 
-    /// Get proposal timestamp (when it was created).
     pub fn get_created_at(env: Env, id: String) -> Option<u64> {
-        env.storage()
-            .instance()
-            .get::<String, Proposal>(&id)
-            .map(|p| p.created_at)
+        Self::get_proposal(env, id).map(|proposal| proposal.created_at)
     }
 
-    /// Check if proposal exists and hasn't expired.
     pub fn proposal_exists(env: Env, id: String) -> bool {
-        env.storage().instance().has(&id)
+        env.storage().persistent().has(&DataKey::Proposal(id))
     }
 }
 
 #[cfg(test)]
 mod test {
     use super::*;
-    use soroban_sdk::testutils::Address as _;
+    use soroban_sdk::testutils::{
+        storage::Persistent as _, Address as _, Events as _, Ledger as _,
+    };
 
     #[test]
     fn test_store_proposal() {
         let env = Env::default();
-        let contract_id = env.register(ProposalRegistry, ());
-        let client = ProposalRegistryClient::new(&env, &contract_id);
-
         let admin = Address::generate(&env);
+        let contract_id = env.register(ProposalRegistry, (&admin,));
+        let client = ProposalRegistryClient::new(&env, &contract_id);
         let pdf_hash = Bytes::from_slice(&env, b"abc123def456");
 
         // Mock auth for admin
@@ -213,25 +179,32 @@ mod test {
         client.store_proposal(
             &admin,
             &String::from_str(&env, "prop-001"),
-            &String::from_str(&env, "client@example.com"),
+            &String::from_str(&env, "proposal-client-ref"),
             &pdf_hash,
             &1000000000,
+        );
+        assert_eq!(
+            env.events()
+                .all()
+                .filter_by_contract(&contract_id)
+                .events()
+                .len(),
+            1
         );
 
         let proposal = client.get_proposal(&String::from_str(&env, "prop-001"));
         assert!(proposal.is_some());
         let p = proposal.unwrap();
-        assert_eq!(p.client_email, String::from_str(&env, "client@example.com"));
+        assert_eq!(p.client_ref, String::from_str(&env, "proposal-client-ref"));
         assert_eq!(p.status, String::from_str(&env, "pending"));
     }
 
     #[test]
     fn test_update_status() {
         let env = Env::default();
-        let contract_id = env.register(ProposalRegistry, ());
-        let client = ProposalRegistryClient::new(&env, &contract_id);
-
         let admin = Address::generate(&env);
+        let contract_id = env.register(ProposalRegistry, (&admin,));
+        let client = ProposalRegistryClient::new(&env, &contract_id);
         let pdf_hash = Bytes::from_slice(&env, b"abc123def456");
 
         env.mock_all_auths();
@@ -239,7 +212,7 @@ mod test {
         client.store_proposal(
             &admin,
             &String::from_str(&env, "prop-002"),
-            &String::from_str(&env, "client@example.com"),
+            &String::from_str(&env, "proposal-client-ref"),
             &pdf_hash,
             &1000000000,
         );
@@ -265,10 +238,9 @@ mod test {
     #[test]
     fn test_verify_hash() {
         let env = Env::default();
-        let contract_id = env.register(ProposalRegistry, ());
-        let client = ProposalRegistryClient::new(&env, &contract_id);
-
         let admin = Address::generate(&env);
+        let contract_id = env.register(ProposalRegistry, (&admin,));
+        let client = ProposalRegistryClient::new(&env, &contract_id);
         let pdf_hash = Bytes::from_slice(&env, b"abc123def456");
 
         env.mock_all_auths();
@@ -276,7 +248,7 @@ mod test {
         client.store_proposal(
             &admin,
             &String::from_str(&env, "prop-003"),
-            &String::from_str(&env, "client@example.com"),
+            &String::from_str(&env, "proposal-client-ref"),
             &pdf_hash,
             &1000000000,
         );
@@ -297,27 +269,56 @@ mod test {
     #[test]
     fn test_extend_ttl() {
         let env = Env::default();
-        let contract_id = env.register(ProposalRegistry, ());
-        let client = ProposalRegistryClient::new(&env, &contract_id);
-
         let admin = Address::generate(&env);
+        let contract_id = env.register(ProposalRegistry, (&admin,));
+        let client = ProposalRegistryClient::new(&env, &contract_id);
         let pdf_hash = Bytes::from_slice(&env, b"abc123def456");
 
         env.mock_all_auths();
 
-        client.store_proposal(
-            &admin,
-            &String::from_str(&env, "prop-004"),
-            &String::from_str(&env, "client@example.com"),
-            &pdf_hash,
-            &1000000000,
-        );
+        let first = String::from_str(&env, "prop-004");
+        let second = String::from_str(&env, "prop-005");
+        let reference = String::from_str(&env, "proposal-client-ref");
+        client.store_proposal(&admin, &first, &reference, &pdf_hash, &1);
+        client.store_proposal(&admin, &second, &reference, &pdf_hash, &1);
 
-        // Extend TTL should not fail
-        client.extend_proposal_ttl(&admin);
+        env.ledger()
+            .set_sequence_number(TTL_EXTEND - TTL_THRESHOLD + 1);
+        client.extend_proposal_ttl(&admin, &first);
+        env.as_contract(&contract_id, || {
+            let storage = env.storage().persistent();
+            assert_eq!(storage.get_ttl(&DataKey::Proposal(first)), TTL_EXTEND);
+            assert_eq!(
+                storage.get_ttl(&DataKey::Proposal(second)),
+                TTL_THRESHOLD - 1
+            );
+        });
+    }
 
-        // Proposal should still exist
-        let proposal = client.get_proposal(&String::from_str(&env, "prop-004"));
-        assert!(proposal.is_some());
+    #[test]
+    fn only_admin_can_mutate_a_unique_proposal() {
+        let env = Env::default();
+        let admin = Address::generate(&env);
+        let other = Address::generate(&env);
+        let contract_id = env.register(ProposalRegistry, (&admin,));
+        let client = ProposalRegistryClient::new(&env, &contract_id);
+        let id = String::from_str(&env, "prop");
+        let reference = String::from_str(&env, "proposal-client-ref");
+        let hash = Bytes::from_slice(&env, &[1; 32]);
+        env.mock_all_auths();
+
+        assert!(client
+            .try_store_proposal(&other, &id, &reference, &hash, &1)
+            .is_err());
+        client.store_proposal(&admin, &id, &reference, &hash, &1);
+        assert!(client
+            .try_store_proposal(&admin, &id, &reference, &hash, &2)
+            .is_err());
+        assert!(client
+            .try_update_status(&other, &id, &String::from_str(&env, "accepted"))
+            .is_err());
+        let saved = client.get_proposal(&id).unwrap();
+        assert_eq!(saved.amount, 1);
+        assert_eq!(saved.status, String::from_str(&env, "pending"));
     }
 }

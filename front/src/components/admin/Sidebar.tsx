@@ -1,4 +1,5 @@
 import { LayoutDashboard, FileText, Users, CheckSquare, LogOut, X, Plus } from 'lucide-react';
+import { ModalDialog } from '../ModalDialog';
 
 interface SidebarProps {
   activeTab: string;
@@ -31,14 +32,9 @@ export function Sidebar({
   ];
 
   const sidebarWidth = isMobile ? 240 : (collapsed ? 72 : 240);
-  const isHidden = isMobile && collapsed;
+  if (isMobile && collapsed) return null;
 
-  return (
-    <>
-      {isMobile && !collapsed && (
-        <div onClick={onCloseMobile} style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)', zIndex: 999 }} />
-      )}
-
+  const sidebar = (
       <aside style={{
         width: sidebarWidth,
         backgroundColor: '#fff',
@@ -51,7 +47,6 @@ export function Sidebar({
         zIndex: 1000,
         left: 0,
         top: 0,
-        transform: isHidden ? 'translateX(-100%)' : 'translateX(0)',
         fontFamily: 'Montserrat, sans-serif',
       }}>
         {/* Logo */}
@@ -64,17 +59,17 @@ export function Sidebar({
                 <div style={{ fontSize: 9, fontWeight: 600, color: '#999', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Admin</div>
               </div>
             )}
-            {isMobile && <button onClick={onCloseMobile} style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer' }}><X size={18} color="#666" /></button>}
+            {isMobile && <button aria-label="Close navigation" onClick={onCloseMobile} style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer' }}><X size={18} color="#666" /></button>}
           </div>
         </div>
 
         {/* Navigation */}
-        <nav style={{ flex: 1, padding: '12px', display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <nav aria-label="Staff navigation" style={{ flex: 1, padding: '12px', display: 'flex', flexDirection: 'column', gap: 4 }}>
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
             return (
-              <button key={item.id} onClick={() => onTabChange(item.id)} style={{
+              <button key={item.id} aria-label={item.label} aria-current={isActive ? 'page' : undefined} onClick={() => onTabChange(item.id)} style={{
                 width: '100%',
                 padding: collapsed ? '10px' : '10px 12px',
                 background: isActive ? 'rgba(242, 92, 5, 0.1)' : 'transparent',
@@ -125,7 +120,7 @@ export function Sidebar({
 
         {/* Footer */}
         <div style={{ padding: '12px', borderTop: '1px solid #f0f0f0' }}>
-          <button onClick={onLogout} style={{
+          <button aria-label="Sign out" onClick={onLogout} style={{
             width: '100%',
             padding: '8px 12px',
             background: 'transparent',
@@ -145,6 +140,12 @@ export function Sidebar({
           </button>
         </div>
       </aside>
-    </>
+  );
+
+  if (!isMobile || !onCloseMobile) return sidebar;
+  return (
+    <ModalDialog label="Staff navigation" onClose={onCloseMobile} style={{ backdropFilter: 'blur(4px)', padding: 0 }}>
+      {sidebar}
+    </ModalDialog>
   );
 }

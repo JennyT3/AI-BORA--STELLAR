@@ -26,47 +26,35 @@ export function useFreighter(): FreighterState & {
   });
 
   useEffect(() => {
+    let active = true;
     const detectFreighter = async () => {
-      // Extension injects window.freighter — if absent, it's not installed.
-      const extensionPresent = typeof window !== 'undefined' && 'freighter' in window;
-      if (!extensionPresent) {
-        setState((prev) => ({ ...prev, installed: false, connected: false, loading: false }));
-        return;
-      }
-
       try {
-        const connResult = await FreighterApi.isConnected();
-        const isConnected = typeof connResult === 'object' ? (connResult as any).isConnected : connResult;
-        setState((prev) => ({ ...prev, installed: true, connected: !!isConnected, loading: false }));
-
-        if (isConnected) {
-          const addrResult = await (FreighterApi as any).getAddress?.() ?? await (FreighterApi as any).getPublicKey?.();
-          const publicKey = typeof addrResult === 'object' ? addrResult.address ?? addrResult : addrResult;
-          setState((prev) => ({ ...prev, publicKey: publicKey ?? null }));
+        const detection = await FreighterApi.isConnected();
+        const installed = detection.isConnected && !detection.error;
+        let publicKey: string | null = null;
+        if (installed) {
+          const access = await FreighterApi.getAddress();
+          if (!access.error && access.address) publicKey = access.address;
         }
+        if (active) setState({ installed, publicKey, connected: Boolean(publicKey), loading: false, error: null });
       } catch {
-        setState((prev) => ({
-          ...prev,
-          installed: false,
-          connected: false,
-          loading: false,
-          error: 'Freighter not detected. Please install the extension.',
-        }));
+        if (active) setState({ installed: false, connected: false, publicKey: null, loading: false, error: null });
       }
     };
 
-    detectFreighter();
+    void detectFreighter();
+    return () => { active = false; };
   }, []);
 
   const requestAccess = async (): Promise<string | null> => {
     try {
       setState((prev) => ({ ...prev, loading: true, error: null }));
       const result = await FreighterApi.requestAccess();
-      const publicKey = typeof result === 'object' ? (result as any).address ?? result : result;
-      setState((prev) => ({ ...prev, connected: true, publicKey: publicKey ?? null, loading: false }));
-      return publicKey ?? null;
-    } catch (err: any) {
-      const message = err?.message || 'Failed to connect to Freighter';
+      if (result.error || !result.address) throw new Error(result.error?.message || 'Freighter access was declined');
+      setState((prev) => ({ ...prev, connected: true, publicKey: result.address, loading: false }));
+      return result.address;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to connect to Freighter';
       setState((prev) => ({ ...prev, error: message, loading: false }));
       return null;
     }
@@ -78,12 +66,12 @@ export function useFreighter(): FreighterState & {
   ): Promise<string | null> => {
     try {
       setState((prev) => ({ ...prev, loading: true, error: null }));
-      const result = await FreighterApi.signTransaction(xdr, { networkPassphrase });
-      const signedXdr = typeof result === 'object' ? (result as any).signedTxXdr ?? result : result;
+      const result = await FreighterApi.signTransaction(xdr, { networkPassphrase, address: state.publicKey ?? undefined });
+      if (result.error || !result.signedTxXdr) throw new Error(result.error?.message || 'Freighter did not return a signature');
       setState((prev) => ({ ...prev, loading: false }));
-      return signedXdr ?? null;
-    } catch (err: any) {
-      const message = err?.message || 'Failed to sign transaction';
+      return result.signedTxXdr;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to sign transaction';
       setState((prev) => ({ ...prev, error: message, loading: false }));
       return null;
     }

@@ -17,15 +17,32 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isAuthenticated() && request.auth.token.role == 'admin';
+      return isAuthenticated() && request.auth.token.get('role', '') == 'admin';
+    }
+
+    function isStaff() {
+      return isAuthenticated() && request.auth.token.get('role', '') in ['admin', 'salesRep'];
     }
 
     function isOwner(userId) {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
+    function isClientOwner(clientId) {
+      return clientId is string && isAuthenticated() &&
+        request.auth.token.get('role', '') == 'client' &&
+        request.auth.token.get('clientId', '') == clientId &&
+        request.auth.uid == 'client:' + clientId;
+    }
+
+    function isClientEmail(email) {
+      return email is string && email.size() > 0 && isAuthenticated() &&
+        request.auth.token.get('role', '') == 'client' &&
+        request.auth.token.get('clientEmail', '') == email;
+    }
+
     function isValidEmail(email) {
-      return email.matches('.*@.*\\..*');
+      return email is string && email.size() <= 254 && email.matches('[^\\s@]+@[^\\s@]+\\.[^\\s@]+');
     }
 
     function isValidStatus(status) {
@@ -42,15 +59,22 @@ service cloud.firestore {
 
     // Proposals - Owner + Admin access
     match /proposals/{proposalId} {
-      allow read: if isOwner(resource.data.createdBy) || isAdmin();
-      allow create: if isAuthenticated() &&
+      allow read: if isAdmin() || (isStaff() && isOwner(resource.data.get('createdBy', '')));
+      allow create: if isStaff() &&
+        request.resource.data.createdBy == request.auth.uid &&
         isValidAmount(request.resource.data.amount) &&
-        isValidEmail(request.resource.data.clientEmail) &&
+        (request.resource.data.get('email', request.resource.data.get('clientEmail', '')) == '' ||
+          isValidEmail(request.resource.data.get('email', request.resource.data.get('clientEmail', '')))) &&
         request.resource.data.status == 'pending';
-      allow update: if isAuthenticated() &&
-        (isOwner(resource.data.createdBy) || isAdmin()) &&
+      allow update: if (isAdmin() || (isStaff() && isOwner(resource.data.get('createdBy', '')))) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['createdBy']) &&
         isValidStatus(request.resource.data.status);
       allow delete: if isAdmin();
+    }
+
+    match /clients/{clientId} {
+      allow read: if isStaff() || isClientOwner(clientId);
+      allow write: if isStaff();
     }
 
     // Users - Users can only access their own data
@@ -59,22 +83,10 @@ service cloud.firestore {
       allow write: if isOwner(userId);
     }
 
-    // Collaborators - Read for authenticated, write for admins
+    // Collaborators manage their Pollar registration through the backend API.
     match /collaborators/{collaboratorId} {
-      allow read: if isAuthenticated();
-
-      // H5 fix: Allow users to write their own pollarExternalId (once, at registration)
-      // but prevent overwriting an existing ID and prevent writing other users' profiles
-      allow write: if isAdmin() ||
-        (isOwner(collaboratorId) &&
-         // Can only set pollarExternalId if it doesn't already exist (create, not update)
-         (!resource.data.exists || !resource.data.pollarExternalId) &&
-         // Can only write pollarExternalId field (security: prevent other field injection)
-         request.resource.data.keys().hasOnly(['pollarExternalId', 'pollarRegisteredAt']) &&
-         // externalId must be non-empty string
-         request.resource.data.pollarExternalId is string &&
-         request.resource.data.pollarExternalId.size() > 0 &&
-         request.resource.data.pollarExternalId.size() <= 255);
+      allow read: if isStaff() || isOwner(collaboratorId);
+      allow write: if isAdmin();
     }
 
     // Payments - Only involved parties can access
@@ -106,7 +118,7 @@ service cloud.firestore {
     // Session logs - sensitive, admin only
     match /sessionLogs/{logId} {
       allow read: if isAdmin();
-      allow write: if isAuthenticated();
+      allow write: if false;
     }
 
     // ============================================
@@ -119,8 +131,17 @@ service cloud.firestore {
 
     // Sales reps - admin-managed
     match /salesReps/{id} {
-      allow read: if isAuthenticated();
-      allow write: if isAdmin() || isOwner(resource.data.userId) || isOwner(resource.data.uid);
+      allow read: if isStaff() || isOwner(id) ||
+        isOwner(resource.data.get('userId', '')) || isOwner(resource.data.get('uid', ''));
+      allow write: if isAdmin() || (isStaff() &&
+        (isOwner(resource.data.get('userId', '')) || isOwner(resource.data.get('uid', ''))));
+    }
+
+    function serverInvoiceFields() {
+      return ['collaboratorAddress', 'collaboratorExternalId', 'collaboratorEmail',
+        'pollarWalletAddress', 'pollarSplitTxHash', 'pollarSplitExecutedAt',
+        'paymentAttempt', 'paymentTxHash', 'paidAt', 'splitTxHash', 'splitStatus', 'splitAttemptTxHash',
+        'splitContractId'];
     }
 
     // Invoices - admin + owner, status updates controlled
@@ -132,30 +153,31 @@ service cloud.firestore {
     //   - pollarSplitTxHash: Soroban transaction hash of Pollar split execution
     //   - pollarSplitExecutedAt: ISO timestamp of split confirmation
     match /invoices/{id} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated() &&
+      allow read: if isStaff() || isOwner(resource.data.get('clientId', '')) ||
+        isClientOwner(resource.data.get('clientId', ''));
+      allow create: if isStaff() &&
         isValidAmount(request.resource.data.totalAmount) &&
         isValidStatus(request.resource.data.status) &&
-        !request.resource.data.keys().hasAny(['collaboratorAddress', 'collaboratorExternalId', 'collaboratorEmail', 'pollarWalletAddress', 'pollarSplitTxHash', 'pollarSplitExecutedAt']);
-      allow update: if isAuthenticated() &&
-        (isAdmin() || isOwner(resource.data.createdBy) || isOwner(resource.data.clientId)) &&
+        (isAdmin() || request.resource.data.status != 'paid') &&
+        !request.resource.data.keys().hasAny(serverInvoiceFields());
+      allow update: if isStaff() &&
         isValidStatus(request.resource.data.status) &&
-        !request.resource.data.keys().hasAny(['collaboratorAddress', 'collaboratorExternalId', 'collaboratorEmail']) &&
-        // Allow pollar fields only from backend/admin (secure update path)
-        (!request.resource.data.keys().hasAny(['pollarWalletAddress', 'pollarSplitTxHash', 'pollarSplitExecutedAt']) ||
-         isAdmin());
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(serverInvoiceFields()) &&
+        (isAdmin() || (resource.data.status != 'paid' && request.resource.data.status != 'paid')) &&
+        (resource.data.get('paymentAttempt', null) == null ||
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['status', 'totalAmount', 'services', 'clientId']));
       allow delete: if isAdmin();
     }
 
     // Recurring invoices - admin only
     match /recurring_invoices/{id} {
-      allow read: if isAuthenticated();
+      allow read: if isStaff() || isClientOwner(resource.data.get('clientId', ''));
       allow write: if isAdmin();
     }
 
     // Commissions - admin-managed
     match /commissions/{id} {
-      allow read: if isAuthenticated();
+      allow read: if isStaff() || isOwner(resource.data.get('salesRepId', ''));
       allow write: if isAdmin() || isOwner(resource.data.salesRepId);
     }
 
@@ -166,26 +188,67 @@ service cloud.firestore {
 
     // Tasks - admin + assigned user
     match /tasks/{id} {
-      allow read: if isAuthenticated();
-      allow write: if isAdmin() || isOwner(resource.data.assignedA) || isOwner(resource.data.collaboratorId);
+      allow read: if isStaff() || isClientOwner(resource.data.get('clientId', '')) ||
+        isTaskAssignee(resource.data);
+      allow create: if isAdmin() && !isReviewedTaskStatus(request.resource.data.status) &&
+        !request.resource.data.keys().hasAny(taskReviewFields());
+      allow update: if !request.resource.data.diff(resource.data).affectedKeys().hasAny(taskReviewFields()) &&
+        (request.resource.data.status == resource.data.status || !isReviewedTaskStatus(request.resource.data.status)) &&
+        (isAdmin() || (isTaskAssignee(resource.data) &&
+          isTaskProgress(resource.data.status) && isTaskProgress(request.resource.data.status) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt', 'startDate',
+            'deliveryFiles', 'deliveryLinks', 'deliveryNote', 'deliveryData', 'deliveryDate'])));
+      allow delete: if isAdmin();
+    }
+
+    function isTaskAssignee(task) {
+      return isOwner(task.get('assignedA', '')) || isOwner(task.get('asignadaA', '')) ||
+        isOwner(task.get('collaboratorId', ''));
+    }
+
+    function isReviewedTaskStatus(status) {
+      return status in ['approved', 'approved_admin', 'rejected'];
+    }
+
+    function isTaskProgress(status) {
+      return status in ['assigned', 'in_analysis', 'in_progress', 'in_review', 'in_revision', 'submitted'];
+    }
+
+    function taskReviewFields() {
+      return ['lastReviewAction', 'reviewedBy', 'reviewedAt', 'completedAt', 'approvedAt', 'dataApproval', 'reviewHistory'];
     }
 
     // Delegation requests
     match /delegation_requests/{id} {
-      allow read: if isAuthenticated();
+      allow read: if isStaff() || isOwner(resource.data.get('createdBy', '')) || isOwner(resource.data.get('requesterId', ''));
       allow write: if isAdmin() || isOwner(resource.data.createdBy) || isOwner(resource.data.requesterId);
     }
 
     // Requests - owner or admin
     match /requests/{id} {
-      allow read: if isAuthenticated();
-      allow write: if isAdmin() || isOwner(resource.data.createdBy) || isOwner(resource.data.userId);
+      allow read: if isStaff() || isClientOwner(resource.data.get('clientId', '')) ||
+        isClientEmail(resource.data.get('email', '')) ||
+        isOwner(resource.data.get('createdBy', '')) || isOwner(resource.data.get('userId', ''));
+      allow create: if isStaff() || isSimpleServiceRequest();
+      allow update, delete: if isStaff() ||
+        isOwner(resource.data.get('createdBy', '')) || isOwner(resource.data.get('userId', ''));
+    }
+
+    function isSimpleServiceRequest() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['name', 'email', 'phone', 'company', 'services', 'source', 'status', 'createdAt', 'category']) &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 120 &&
+        isValidEmail(data.email) && data.phone == '' && data.company == '' &&
+        data.services is list && data.services.size() > 0 && data.services.size() <= 20 &&
+        data.source == 'Website - Simple Request' && data.status == 'pending' &&
+        data.createdAt is string && data.createdAt.size() == 24 && data.category == 'potential';
     }
 
     // Contacts - admin-managed
     match /contacts/{id} {
-      allow read: if isAuthenticated();
-      allow write: if isAdmin() || isOwner(resource.data.ownerId);
+      allow read: if isStaff() || isOwner(resource.data.get('ownerId', ''));
+      allow create: if isStaff() || isOwner(request.resource.data.get('ownerId', ''));
+      allow update, delete: if isStaff() || isOwner(resource.data.get('ownerId', ''));
     }
 
     // Client logins - admin only (magic links validated server-side)
@@ -204,22 +267,36 @@ service cloud.firestore {
 
     // Nurturing (email sequences) - admin-managed
     match /nurturing/{id} {
-      allow read: if isAuthenticated();
+      allow read: if isStaff();
       allow write: if isAdmin();
     }
 
-    // Payment links - anyone with the link can read, admin write
+    // Payment links - client owner or admin reads, staff creates.
     match /payment_links/{id} {
-      allow read: if true;
-      allow create: if isAuthenticated();
-      allow update: if isAdmin() || isOwner(resource.data.createdBy);
+      allow read: if isAdmin() || isClientOwner(resource.data.get('clientId', '')) ||
+        isOwner(resource.data.get('clientId', ''));
+      allow create: if isStaff();
+      allow update: if isAdmin() || (isStaff() && isOwner(resource.data.get('createdBy', '')));
       allow delete: if isAdmin();
+    }
+
+    // Signed settlement envelopes and execution leases belong to the backend.
+    match /invoice_split_jobs/{invoiceId} {
+      allow read, write: if false;
+    }
+
+    match /staff_passkeys/{credentialId} {
+      allow read, write: if false;
+    }
+
+    match /staff_passkey_challenges/{challengeId} {
+      allow read, write: if false;
     }
 
     // Email registry - admin only
     match /email_records/{id} {
       allow read: if isAdmin();
-      allow write: if isAuthenticated();
+      allow write: if false;
     }
 
     // Stellar wallets - each user only their own
@@ -233,7 +310,7 @@ service cloud.firestore {
     // ============================================
     match /audit_logs/{logId} {
       allow read: if isAdmin();
-      allow write: if isAuthenticated();
+      allow write: if false;
     }
 
     // ============================================

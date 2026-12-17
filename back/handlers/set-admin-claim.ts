@@ -29,7 +29,7 @@
  */
 
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { requireInternalApiKey, checkRateLimit } from './_lib/security.js';
+import { requireInternalApiKey, checkRateLimit, checkSharedRateLimit, requireJsonBody } from '../api/_lib/security.js';
 
 const RATE_LIMIT = { name: 'set-admin-claim', limit: 5, windowMs: 60_000 } as const;
 
@@ -43,14 +43,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   // Server-to-server only: internal API key gate (safe-by-default).
   if (!requireInternalApiKey(req, res)) return;
-  if (!checkRateLimit(req, res, RATE_LIMIT)) return;
+  if (!requireJsonBody(req, res) || !checkRateLimit(req, res, RATE_LIMIT)) return;
+  if (!await checkSharedRateLimit(req, res, RATE_LIMIT)) return;
 
   try {
     const { uid, email, role, force } = req.body || {};
 
     const targetRole = role === 'admin' || role === 'salesRep' || role === 'client' ? role : 'admin';
 
-    const { getFirebaseAdminAuth } = await import('./_lib/security.js');
+    const { getFirebaseAdminAuth } = await import('../api/_lib/security.js');
     const auth = await getFirebaseAdminAuth();
 
     let targetUid: string;

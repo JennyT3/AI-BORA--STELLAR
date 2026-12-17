@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react';
 import { useLocation } from 'wouter';
 import { motion } from 'framer-motion';
 import { ShoppingCart, CreditCard, ArrowLeft } from 'lucide-react';
-import { db } from '../services/firebase';
+import { auth, db } from '../services/firebase';
+import { onIdTokenChanged, signOut } from 'firebase/auth';
 import { collection, query, where, getDocs } from 'firebase/firestore';
 
 interface Request {
@@ -25,46 +26,60 @@ interface PaymentLink {
 export default function ClientPage() {
   const [, setLocation] = useLocation();
   const [loading, setLoading] = useState(true);
+  const [signedIn, setSignedIn] = useState(false);
+  const [error, setError] = useState('');
   const [requests, setRequests] = useState<Request[]>([]);
   const [payments, setPayments] = useState<PaymentLink[]>([]);
 
   useEffect(() => {
-    const loadData = async () => {
-      const email = localStorage.getItem('aibora_client_email');
-      if (!email) {
-        setLoading(false);
-        return;
-      }
-
+    let request = 0;
+    const unsubscribe = onIdTokenChanged(auth, async user => {
+      const currentRequest = ++request;
+      setLoading(true);
+      setSignedIn(false);
+      setError('');
+      setRequests([]);
+      setPayments([]);
       try {
-        const solQuery = query(collection(db, 'requests'), where('email', '==', email));
-        const solSnap = await getDocs(solQuery);
-        const sols: Request[] = [];
-        solSnap.forEach(doc => {
-          sols.push({ id: doc.id, ...doc.data() } as Request);
-        });
-        setRequests(sols);
+        const token = await user?.getIdTokenResult();
+        const { role, clientId, clientEmail } = token?.claims ?? {};
+        if (currentRequest !== request || role !== 'client' || typeof clientId !== 'string' || typeof clientEmail !== 'string') return;
 
-        const payQuery = query(collection(db, 'payment_links'), where('clienteEmail', '==', email));
-        const paySnap = await getDocs(payQuery);
-        const pays: PaymentLink[] = [];
-        paySnap.forEach(doc => {
-          pays.push({ id: doc.id, ...doc.data() } as PaymentLink);
-        });
-        setPayments(pays);
+        setSignedIn(true);
+        const [requestResult, paymentResult] = await Promise.allSettled([
+          getDocs(query(collection(db, 'requests'), where('email', '==', clientEmail))),
+          getDocs(query(collection(db, 'payment_links'), where('clientId', '==', clientId))),
+        ]);
+        if (currentRequest !== request) return;
+        if (requestResult.status === 'fulfilled') {
+          setRequests(requestResult.value.docs.map(doc => ({ ...doc.data(), id: doc.id }) as Request));
+        }
+        if (paymentResult.status === 'fulfilled') {
+          setPayments(paymentResult.value.docs.map(doc => ({ ...doc.data(), id: doc.id }) as PaymentLink));
+        }
+        if (requestResult.status === 'rejected' || paymentResult.status === 'rejected') {
+          setError('Some dashboard data could not be loaded. Please try again.');
+        }
       } catch (e) {
         console.error('Error loading data:', e);
+        if (currentRequest === request) setError('Could not verify your session. Please sign in again.');
       } finally {
-        setLoading(false);
+        if (currentRequest === request) setLoading(false);
       }
+    });
+    return () => {
+      request++;
+      unsubscribe();
     };
-
-    loadData();
   }, []);
 
-  const handleLogout = () => {
-    localStorage.removeItem('aibora_client_email');
-    setLocation('/');
+  const handleLogout = async () => {
+    try {
+      await signOut(auth);
+      setLocation('/');
+    } catch {
+      setError('Could not sign out. Please try again.');
+    }
   };
 
   if (loading) {
@@ -72,6 +87,16 @@ export default function ClientPage() {
       <div className="min-h-screen bg-black flex items-center justify-center">
         <div className="w-8 h-8 border-2 border-orange-500 border-t-transparent rounded-full animate-spin" />
       </div>
+    );
+  }
+
+  if (!signedIn) {
+    return (
+      <main className="min-h-screen bg-slate-900 p-8 text-white">
+        <h1 className="text-2xl font-bold">Client dashboard</h1>
+        <p className="mt-2">{error || 'Sign in to view your requests and payment links.'}</p>
+        <a className="mt-4 inline-block text-orange-400 underline" href="/client/login">Sign in</a>
+      </main>
     );
   }
 
@@ -103,6 +128,7 @@ export default function ClientPage() {
           </button>
         </div>
 
+        {error && <p role="alert" className="mb-4 text-orange-300">{error}</p>}
         <div className="space-y-6">
           <div className="bg-slate-800/50 rounded-2xl p-6 border border-slate-700">
             <div className="flex items-center gap-3 mb-4">

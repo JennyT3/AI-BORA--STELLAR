@@ -11,5 +11,5 @@
     "resolveJsonModule": true,
     "noEmit": true
   },
-  "include": ["api"]
+  "include": ["api", "handlers", "dev-server.mts"]
 }

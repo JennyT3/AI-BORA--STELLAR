@@ -1,6 +1,7 @@
-import { useState, type Dispatch, type SetStateAction } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useId, useState } from 'react';
+import { motion } from 'framer-motion';
 import { QuoteModal } from './QuoteModal';
+import { ModalDialog } from './ModalDialog';
 
 const ICONS: Record<string, string> = {
   "Social media management": `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="20" rx="5"/><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/></svg>`,
@@ -66,31 +67,19 @@ const CATEGORIES = [
 ];
 
 // Detail modal component
-function DetailModal({ service, isOpen, onClose, selected, setSelected, setDetailModalService }: { service: typeof SERVICES[0] | null; isOpen: boolean; onClose: () => void; selected: string[]; setSelected: Dispatch<SetStateAction<string[]>>; setDetailModalService: (s: typeof SERVICES[0] | null) => void }) {
-  if (!service) return null;
-  
-  const isSelected = selected.includes(service.id);
-  
+function DetailModal({ service, isSelected, onAdd, onClose }: {
+  service: typeof SERVICES[0];
+  isSelected: boolean;
+  onAdd: () => void;
+  onClose: () => void;
+}) {
+  const titleId = useId();
+
   return (
-    <AnimatePresence>
-      {isOpen && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          onClick={onClose}
-          style={{
-            position: "fixed", inset: 0, zIndex: 9999,
-            backgroundColor: "rgba(0,0,0,0.7)",
-            display: "flex", alignItems: "center", justifyContent: "center",
-            padding: 16, backdropFilter: "blur(4px)"
-          }}
-        >
+    <ModalDialog onClose={onClose} labelledBy={titleId} style={{ backgroundColor: "rgba(0,0,0,0.7)", backdropFilter: "blur(4px)" }}>
           <motion.div
             initial={{ opacity: 0, scale: 0.9, y: 20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.9, y: 20 }}
-            onClick={(e) => e.stopPropagation()}
             style={{
               backgroundColor: "#ffffff", borderRadius: 20,
               width: "100%", maxWidth: 420, maxHeight: "85vh", overflowY: "auto",
@@ -99,7 +88,7 @@ function DetailModal({ service, isOpen, onClose, selected, setSelected, setDetai
           >
             {/* Header */}
             <div style={{ padding: 24, borderBottom: "1px solid #f0f0f0", position: "relative" }}>
-              <button onClick={onClose} style={{ position: "absolute", top: 16, right: 16, background: "none", border: "none", cursor: "pointer", padding: 4, color: "#888" }}>
+              <button data-dialog-focus aria-label="Close service details" onClick={onClose} style={{ position: "absolute", top: 16, right: 16, background: "none", border: "none", cursor: "pointer", padding: 4, color: "#888" }}>
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
               </button>
               
@@ -109,7 +98,7 @@ function DetailModal({ service, isOpen, onClose, selected, setSelected, setDetai
                 </div>
                 <div>
                   <span style={{ fontSize: 10, fontWeight: 700, color: service.color, textTransform: "uppercase", letterSpacing: 0.5 }}>{CATEGORY_LABEL[service.category] ?? service.category}</span>
-                  <div style={{ fontSize: 20, fontWeight: 800, color: "#1A1A1A", marginTop: 2 }}>{service.name}</div>
+                  <h2 id={titleId} style={{ fontSize: 20, fontWeight: 800, color: "#1A1A1A", marginTop: 2 }}>{service.name}</h2>
                 </div>
               </div>
             </div>
@@ -134,12 +123,7 @@ function DetailModal({ service, isOpen, onClose, selected, setSelected, setDetai
             {/* Footer */}
             <div style={{ padding: "16px 24px 24px", display: "flex", gap: 10 }}>
               <button 
-                onClick={() => {
-                  if (service && !selected.includes(service.id)) {
-                    setSelected(prev => [...prev, service.id]);
-                  }
-                  setDetailModalService(null);
-                }}
+                onClick={isSelected ? onClose : onAdd}
                 style={{ 
                   flex: 1, padding: "14px", borderRadius: 12, border: "none", 
                   backgroundColor: isSelected ? service.color : "#F22283", 
@@ -161,9 +145,7 @@ function DetailModal({ service, isOpen, onClose, selected, setSelected, setDetai
               </button>
             </div>
           </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+    </ModalDialog>
   );
 }
 
@@ -197,7 +179,7 @@ export function ServiceSimulator() {
 
           <div style={{ display: "flex", flexWrap: "nowrap", gap: 8, marginBottom: 28, justifyContent: "flex-start", overflowX: "auto", paddingBottom: 8, WebkitOverflowScrolling: "touch" }}>
             {CATEGORIES.map(cat => (
-              <button key={cat.name} onClick={() => setCategoryAtiva(cat.name)} style={{
+              <button key={cat.name} aria-pressed={categoryAtiva === cat.name} onClick={() => setCategoryAtiva(cat.name)} style={{
                 padding: "10px 16px", borderRadius: 20, border: "none", fontSize: 12, fontWeight: 600,
                 cursor: "pointer", display: "flex", alignItems: "center", gap: 6, flexShrink: 0,
                 backgroundColor: categoryAtiva === cat.name ? cat.color : "#ffffff",
@@ -220,17 +202,15 @@ export function ServiceSimulator() {
                   const isSelected = selected.includes(service.id);
                   
                   return (
-                    <motion.div key={service.id} layout initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }}>
-                      <motion.button
-                        layout
-                        onClick={() => toggleService(service.id)}
-                        whileTap={{ scale: 0.98 }}
+                    <motion.div
+                        key={service.id}
+                        layout initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }}
                         style={{
-                          width: "100%", padding: "16px", borderRadius: 14,
+                          width: "100%", padding: "16px", borderRadius: 14, position: "relative",
                           border: isSelected ? `2px solid ${service.color}` : "2px solid transparent",
                           backgroundColor: "#ffffff",
                           boxShadow: isSelected ? `0 6px 20px ${service.color}20` : "0 3px 12px rgba(0,0,0,0.04)",
-                          cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "stretch",
+                          display: "flex", flexDirection: "column", alignItems: "stretch",
                           gap: 10, textAlign: "left", transition: "all 0.2s ease"
                         }}
                       >
@@ -240,20 +220,30 @@ export function ServiceSimulator() {
                           </div>
                         )}
 
-                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                          <div style={{ width: 40, height: 40, borderRadius: 10, backgroundColor: service.color + "15", display: "flex", alignItems: "center", justifyContent: "center", color: service.color, flexShrink: 0 }}>
+                        <motion.button
+                          type="button"
+                          aria-label={service.name}
+                          aria-pressed={isSelected}
+                          onClick={() => toggleService(service.id)}
+                          whileTap={{ scale: 0.98 }}
+                          style={{ display: "flex", flexDirection: "column", gap: 10, cursor: "pointer", textAlign: "left", background: "none", border: "none", padding: 0 }}
+                        >
+                        <span style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                          <span style={{ width: 40, height: 40, borderRadius: 10, backgroundColor: service.color + "15", display: "flex", alignItems: "center", justifyContent: "center", color: service.color, flexShrink: 0 }}>
                             <span dangerouslySetInnerHTML={{ __html: ICONS[service.name] }} style={{ width: 20, height: 20 }} />
-                          </div>
-                          <div style={{ minWidth: 0 }}>
+                          </span>
+                          <span style={{ minWidth: 0 }}>
                             <span style={{ fontSize: 9, fontWeight: 700, color: service.color, textTransform: "uppercase", letterSpacing: 0.5 }}>{CATEGORY_LABEL[service.category] ?? service.category}</span>
-                            <div style={{ fontSize: 14, fontWeight: 700, color: "#1A1A1A", marginTop: 1 }}>{service.name}</div>
-                          </div>
-                        </div>
+                            <span style={{ display: "block", fontSize: 14, fontWeight: 700, color: "#1A1A1A", marginTop: 1 }}>{service.name}</span>
+                          </span>
+                        </span>
 
-                        <p style={{ fontSize: 11, color: "#666", lineHeight: 1.4, margin: 0 }}>{service.description}</p>
+                        <span style={{ fontSize: 11, color: "#666", lineHeight: 1.4 }}>{service.description}</span>
+                        </motion.button>
 
-                        <div 
-                          onClick={(e) => { e.stopPropagation(); setDetailModalService(service); }}
+                        <button type="button"
+                          aria-label={`See more about ${service.name}`}
+                          onClick={() => setDetailModalService(service)}
                           style={{
                             display: "flex", alignItems: "center", justifyContent: "center", gap: 4, marginTop: "auto",
                             padding: "6px 10px", borderRadius: 12, 
@@ -264,8 +254,7 @@ export function ServiceSimulator() {
                         >
                           See more
                           <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="9 18 15 12 9 6" /></svg>
-                        </div>
-                      </motion.button>
+                        </button>
                     </motion.div>
                   );
                 })}
@@ -296,7 +285,7 @@ export function ServiceSimulator() {
                             <span dangerouslySetInnerHTML={{ __html: ICONS[service.name] }} style={{ width: 14, height: 14 }} />
                           </div>
                           <span style={{ flex: 1, fontSize: 11, fontWeight: 600, color: "#1A1A1A" }}>{service.name}</span>
-                          <button onClick={() => toggleService(service.id)} style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 14, padding: 2 }}>×</button>
+                          <button aria-label={`Remove ${service.name}`} onClick={() => toggleService(service.id)} style={{ background: "none", border: "none", color: "#dc2626", cursor: "pointer", fontSize: 14, padding: 2 }}>×</button>
                         </div>
                       ))}
                     </div>
@@ -336,7 +325,17 @@ export function ServiceSimulator() {
         </div>
       </section>
 
-      <DetailModal service={detailModalService} isOpen={!!detailModalService} onClose={() => setDetailModalService(null)} selected={selected} setSelected={setSelected} setDetailModalService={setDetailModalService} />
+      {detailModalService && (
+        <DetailModal
+          service={detailModalService}
+          isSelected={selected.includes(detailModalService.id)}
+          onClose={() => setDetailModalService(null)}
+          onAdd={() => {
+            toggleService(detailModalService.id);
+            setDetailModalService(null);
+          }}
+        />
+      )}
       <QuoteModal isOpen={modalOpen} onClose={() => setModalOpen(false)} selectedServices={selectedServices} />
     </>
   );

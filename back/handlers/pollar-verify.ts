@@ -7,9 +7,9 @@
  * authorize a collaborator's off-ramp and record their Pollar Stellar address.
  */
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { getFirestore } from 'firebase-admin/firestore';
+import { getFirebaseAdminDb } from '../api/_lib/firebaseAdmin.js';
 import { verifyPollarToken, isPollarConfigured } from '../services/pollar.js';
-import { applyCors, verifyFirebaseIdToken, checkRateLimit } from './_lib/security.js';
+import { applyCors, checkRateLimit, checkSharedRateLimit, requireJsonBody, verifyFirebaseIdToken } from '../api/_lib/security.js';
 
 // H5 fix: same hardening as pollar-register — Firebase session + rate limit.
 const RATE_LIMIT = { name: 'pollar-verify', limit: 10, windowMs: 60_000 } as const;
@@ -25,7 +25,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   applyCors(req, res);
-  if (!checkRateLimit(req, res, RATE_LIMIT)) return;
+  if (!requireJsonBody(req, res) || !checkRateLimit(req, res, RATE_LIMIT)) return;
 
   const session = await verifyFirebaseIdToken(req);
   if (!session) {
@@ -45,10 +45,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(400).json({ error: 'token is required' });
   }
 
+  if (!await checkSharedRateLimit(req, res, RATE_LIMIT)) return;
+
   try {
     // H5 fix: Verify that the user has a registered Pollar account (pollarExternalId in Firestore)
     // before accepting a token. This ensures the token belongs to a known collaborator.
-    const db = getFirestore();
+    const db = getFirebaseAdminDb();
     const collaboratorDoc = await db.collection('collaborators').doc(session.uid).get();
 
     if (!collaboratorDoc.exists || !collaboratorDoc.data()?.pollarExternalId) {

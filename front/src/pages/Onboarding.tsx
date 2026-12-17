@@ -108,11 +108,10 @@ export default function Onboarding() {
       case 'has_account':
         if (value === 'has_account') {
           addUserMessage('Yes, I have an account');
-          await addAgentMessage("Great! Let's verify your identity with your passkey.");
-          // Redirect to register (passkey verification)
+          await addAgentMessage("Sign in with your staff account to continue.");
           setTimeout(() => {
             localStorage.setItem('aibora_onboarding_complete', 'true');
-            setLocation('/register');
+            setLocation('/admin');
           }, 1000);
         } else {
           addUserMessage("No, I'm new here");
@@ -191,9 +190,8 @@ export default function Onboarding() {
     if (userData.companyName) localStorage.setItem('aibora_company_name', userData.companyName);
     if (userData.skills) localStorage.setItem('aibora_skills', userData.skills);
     
-    // Redirect to register to create passkey
     setTimeout(() => {
-      setLocation('/register');
+      setLocation('/admin');
     }, 2000);
   };
 
@@ -462,7 +460,7 @@ export default function Onboarding() {
               You're all set!
             </h2>
             <p style={{ fontSize: 16, color: '#666', marginBottom: 24, fontFamily: 'Montserrat, sans-serif' }}>
-              Now let's create your secure passkey
+              Sign in with a staff account to continue
             </p>
             <div style={{
               background: 'linear-gradient(135deg, rgba(242, 92, 5, 0.1) 0%, rgba(242, 34, 131, 0.1) 100%)',
@@ -471,7 +469,7 @@ export default function Onboarding() {
               marginBottom: 24
             }}>
               <p style={{ fontSize: 14, color: '#333', margin: 0, fontFamily: 'Montserrat, sans-serif' }}>
-                <strong>Redirecting to passkey setup...</strong>
+                <strong>Opening staff sign-in…</strong>
               </p>
             </div>
             <motion.div

@@ -1,0 +1,44 @@
+import { createHash } from 'node:crypto';
+import * as StellarSdk from '@stellar/stellar-sdk';
+
+export const LEGACY_PROPOSAL_REGISTRY = 'CBUTZRV7YSJAYQTVSP3NSEDW3URRVCH3WDJQOXYASYQRNZFSLSIGROU5';
+export const PROPOSAL_REGISTRY = process.env.PROPOSAL_REGISTRY_CONTRACT?.trim();
+
+export function writableProposalRegistry() {
+  return PROPOSAL_REGISTRY && PROPOSAL_REGISTRY !== LEGACY_PROPOSAL_REGISTRY
+    ? PROPOSAL_REGISTRY
+    : undefined;
+}
+
+export function storeProposalOperation(
+  contractId: string,
+  admin: string,
+  proposalId: string,
+  pdfHash: string,
+  amount: number,
+) {
+  // Each proposal has its own reference. Deriving it from the proposal ID
+  // keeps personal information out of both transaction arguments and storage.
+  const clientRef = createHash('sha256').update(`aibora/proposal-client-ref/v1:${proposalId}`).digest('hex');
+  return new StellarSdk.Contract(contractId).call(
+    'store_proposal',
+    new StellarSdk.Address(admin).toScVal(),
+    StellarSdk.nativeToScVal(proposalId, { type: 'string' }),
+    StellarSdk.nativeToScVal(clientRef, { type: 'string' }),
+    StellarSdk.nativeToScVal(Buffer.from(pdfHash, 'hex'), { type: 'bytes' }),
+    StellarSdk.nativeToScVal(BigInt(Math.round(amount * 10_000_000)), { type: 'i128' }),
+  );
+}
+
+export function readProposalHash(result: StellarSdk.rpc.Api.SimulateTransactionResponse) {
+  if (!StellarSdk.rpc.Api.isSimulationSuccess(result) || !result.result) return null;
+  const proposal = StellarSdk.scValToNative(result.result.retval) as {
+    pdf_hash?: unknown;
+    status?: unknown;
+  } | null;
+  if (!(proposal?.pdf_hash instanceof Uint8Array) || proposal.pdf_hash.length !== 32) return null;
+  return {
+    hash: Buffer.from(proposal.pdf_hash).toString('hex'),
+    status: typeof proposal.status === 'string' ? proposal.status : null,
+  };
+}

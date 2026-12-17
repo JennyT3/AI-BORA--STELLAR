@@ -2,8 +2,7 @@ import { useState, useEffect } from "react";
 import { VAT_RATE, SOCIAL, SERVICES_BY_CATEGORY } from '../lib/constants';
 import { Sidebar } from "../components/admin/Sidebar";
 import { FileText, ExternalLink, Copy, CheckCircle, Loader2, Plus, Trash2 } from "lucide-react";
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
+import type { jsPDF } from "jspdf";
 import { createProposal, getProposal, updateProposal } from "../services/proposals";
 import { isFirebaseConfigured } from "../config/firebase";
 
@@ -129,6 +128,7 @@ export function Quote() {
   };
 
   const createPdf = async (): Promise<jsPDF> => {
+    const [{ jsPDF }, { autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
     const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
     const pW = 210, pH = 297;
     const logoBase64 = await loadImageAsBase64("/logo.png");

@@ -1,169 +1,78 @@
-// AI BORA Autonomous Agent v3.0
-// Direct Stellar payment (bypassing x402 library for native XLM)
-// Run: npx tsx agent.ts
+import { randomUUID } from 'node:crypto';
+import 'dotenv/config';
+import { Asset, BASE_FEE, Horizon, Keypair, Memo, Networks, Operation, StrKey, TransactionBuilder, hash } from '@stellar/stellar-sdk';
 
-import dotenv from 'dotenv';
-dotenv.config();
+const horizon = new Horizon.Server('https://horizon-testnet.stellar.org');
+const services = [
+  { id: 'marketing-plan', price: '0.05' },
+  { id: 'sales-script', price: '0.03' },
+  { id: 'contract-draft', price: '0.10' },
+];
 
-import { Keypair, Horizon, TransactionBuilder, Operation, Networks, Asset, BASE_FEE, Memo, hash } from '@stellar/stellar-sdk';
+function readConfiguration() {
+  const clientSecret = process.env.CLIENT_SECRET?.trim();
+  if (!clientSecret || !StrKey.isValidEd25519SecretSeed(clientSecret)) {
+    throw new Error('Set CLIENT_SECRET to a valid Stellar testnet account secret.');
+  }
 
-const HORIZON_URL = 'https://horizon-testnet.stellar.org';
-const NETWORK_PASSPHRASE = Networks.TESTNET;
-const horizon = new Horizon.Server(HORIZON_URL);
+  const vendorPublic = process.env.VENDOR_PUBLIC?.trim();
+  if (!vendorPublic || !StrKey.isValidEd25519PublicKey(vendorPublic)) {
+    throw new Error('Set VENDOR_PUBLIC to the vendor’s Stellar testnet account address.');
+  }
 
-const VENDOR_PUBLIC = process.env.VENDOR_PUBLIC || 'GDQX74MG4TVG7BBZCLDCOEOQX2PADCTRUIDAWG5KLIQ64LYURC5XC7CN';
-const CLIENT_SECRET = process.env.CLIENT_SECRET || process.env.STELLAR_CLIENT_SECRET || process.env.VENDOR_SECRET;
+  const payer = Keypair.fromSecret(clientSecret);
+  if (payer.publicKey() === vendorPublic) {
+    throw new Error('CLIENT_SECRET and VENDOR_PUBLIC must identify different accounts.');
+  }
 
-const MAX_PRICES: Record<string, number> = {
-  'marketing-plan': 0.05,
-  'sales-script': 0.03,
-  'contract-draft': 0.10,
-};
+  const apiUrl = process.env.API_URL?.trim();
+  if (!apiUrl) throw new Error('Set API_URL to the AI BORA backend origin.');
+  const verifyUrl = new URL('/api/verify-payment', apiUrl);
+  if (verifyUrl.protocol !== 'https:' && verifyUrl.protocol !== 'http:') {
+    throw new Error('API_URL must use HTTP or HTTPS.');
+  }
 
-const SERVICES = ['marketing-plan', 'sales-script', 'contract-draft'];
-
-interface ServiceResult {
-  success: boolean;
-  txHash?: string;
-  service?: string;
-  price?: number;
-  paidTo?: string;
-  error?: string;
+  return { payer, vendorPublic, verifyUrl };
 }
 
-async function payAndCallService(serviceId: string): Promise<ServiceResult> {
-  console.log(`\n📡 Calling service: ${serviceId}`);
-  console.log('========================================');
+async function payForService(
+  { id, price }: (typeof services)[number],
+  { payer, vendorPublic, verifyUrl }: ReturnType<typeof readConfiguration>,
+) {
+  const orderId = randomUUID();
+  const account = await horizon.loadAccount(payer.publicKey());
+  const transaction = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: Networks.TESTNET })
+    .addOperation(Operation.payment({ destination: vendorPublic, asset: Asset.native(), amount: price }))
+    .addMemo(Memo.hash(hash(Buffer.from(`AI-BORA:${id}:${orderId}`))))
+    .setTimeout(30)
+    .build();
 
-  if (!CLIENT_SECRET || !CLIENT_SECRET.startsWith('S')) {
-    console.log('❌ No CLIENT_SECRET configured');
-    console.log('Add to .env: CLIENT_SECRET=S...');
-    return { success: false };
+  transaction.sign(payer);
+  const result = await horizon.submitTransaction(transaction);
+  console.log(`${id}: submitted ${price} XLM to Stellar testnet. Transaction ${result.hash}, order ${orderId}.`);
+
+  const verification = await fetch(verifyUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ serviceId: id, orderId, txHash: result.hash }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  const body: { success?: boolean } | null = await verification.json().catch(() => null);
+  if (!verification.ok || body?.success !== true) {
+    throw new Error(`Verification failed (HTTP ${verification.status}) for transaction ${result.hash}.`);
   }
 
-  const price = MAX_PRICES[serviceId] || 0.05;
-  const amountStroops = Math.floor(price * 10_000_000);
-
-  console.log(`   Price: ${price} XLM`);
-  console.log(`   Paying to: ${VENDOR_PUBLIC}`);
-
-  try {
-    const keypair = Keypair.fromSecret(CLIENT_SECRET);
-    const account = await horizon.loadAccount(keypair.publicKey());
-
-    console.log(`   ✅ Account loaded: ${keypair.publicKey().slice(0, 10)}...`);
-
-    // Build transaction
-    const tx = new TransactionBuilder(account, {
-      fee: BASE_FEE,
-      networkPassphrase: NETWORK_PASSPHRASE,
-    })
-      .addOperation(Operation.payment({
-        destination: VENDOR_PUBLIC,
-        asset: Asset.native(),
-        amount: price.toString(),
-      }))
-      // Use hash memo (32 bytes fixed) instead of text to stay under Stellar's 28-byte text limit
-      .addMemo(Memo.hash(hash(Buffer.from(`AI-BORA:${serviceId}`))))
-      .setTimeout(30)
-      .build();
-
-    tx.sign(keypair);
-
-    console.log(`   📡 Submitting payment to Stellar...`);
-
-    const result = await horizon.submitTransaction(tx);
-
-    console.log('\n   ✅ PAYMENT SUCCESSFUL!');
-    console.log(`   TX Hash: ${result.hash}`);
-    console.log(`   Explorer: https://stellar.expert/explorer/testnet/tx/${result.hash}`);
-
-    return {
-      success: true,
-      txHash: result.hash,
-      service: serviceId,
-      price,
-      paidTo: VENDOR_PUBLIC
-    };
-
-  } catch (error: any) {
-    console.log(`   ❌ Payment failed:`, error.message);
-
-    if (error.response?.data?.extras?.result_codes) {
-      console.log('   Result:', error.response.data.extras.result_codes);
-    }
-
-    return { success: false, error: error.message };
-  }
+  console.log(`${id}: payment verified.`);
 }
 
 async function main() {
-  console.log('\n════════════════════════════════════════════════════');
-  console.log('  AI BORA Autonomous Agent v3.0');
-  console.log('  Direct Stellar Payment (NativeXLM)');
-  console.log('════════════════════════════════════════════════════\n');
-
-  console.log('  This agent:');
-  console.log('  1. Pays directly with XLM to vendor');
-  console.log('  2. No x402 library overhead');
-  console.log('  3. Simple Horizon API call');
-  console.log('');
-
-  console.log(`  Client: ${CLIENT_SECRET ? 'configured ✓' : 'NOT CONFIGURED ✗'}`);
-  console.log(`  Vendor: ${VENDOR_PUBLIC}`);
-  console.log('');
-
-  if (!CLIENT_SECRET) {
-    console.log('  ❌ Set CLIENT_SECRET in .env');
-    console.log('  Get testnet keys from: https://laboratory.stellar.org');
-    console.log('  Fund with: curl "https://friendbot.stellar.org/?addr=YOUR_PUBLIC"');
-    process.exit(1);
+  const config = readConfiguration();
+  for (const service of services) {
+    await payForService(service, config);
   }
-
-  console.log('  Services:');
-  SERVICES.forEach(s => {
-    console.log(`    ${s}: ${MAX_PRICES[s]} XLM`);
-  });
-  console.log('');
-
-  const results = [];
-
-  for (const service of SERVICES) {
-    const result = await payAndCallService(service);
-    results.push({ service, result });
-
-    // Wait a bit between services
-    if (result.success) {
-      console.log('   ⏳ Waiting 2s before next service...');
-      await new Promise(r => setTimeout(r, 2000));
-    }
-  }
-
-  console.log('\n════════════════════════════════════════════════════');
-  console.log('  Summary:');
-  console.log('════════════════════════════════════════════════════');
-
-  let totalPaid = 0;
-  let successCount = 0;
-
-  results.forEach(({ service, result }) => {
-    if (result.success) {
-      totalPaid += result.price || 0;
-      successCount++;
-      console.log(`  ✅ ${service}: ${result.price ?? 0} XLM`);
-      console.log(`     TX: ${result.txHash?.slice(0, 20)}...`);
-    } else {
-      console.log(`  ❌ ${service}: FAILED`);
-    }
-  });
-
-  console.log('');
-  console.log(`  Total: ${successCount}/${SERVICES.length} services`);
-  console.log(`  Total paid: ${totalPaid} XLM`);
-  console.log('');
-  console.log('  View on Stellar Expert:');
-  console.log('  https://stellar.expert/explorer/testnet');
-  console.log('');
 }
 
-main().catch(console.error);
+main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : 'Agent payment failed.');
+  process.exitCode = 1;
+});

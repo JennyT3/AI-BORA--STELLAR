@@ -1,6 +1,7 @@
-import { useState, useEffect, type CSSProperties } from "react";
+import { useState, useEffect, useId, type CSSProperties } from "react";
 import { Save, X, User, Building, MapPin, Tag, MessageSquare, FileText } from "lucide-react";
 import { listActiveSalesReps } from "../../services/salesReps";
+import { ModalDialog } from "../ModalDialog";
 
 export interface ClientFormModalProps {
   clientFormData: any;
@@ -34,6 +35,7 @@ export function ClientFormModal(props: ClientFormModalProps) {
   } = props;
 
   const [salesRepsList, setSalesRepsList] = useState<any[]>([]);
+  const titleId = useId();
   const isEditing = !!clientFormData?.id || !!clientFormData.createdAt;
 
   useEffect(() => {
@@ -43,17 +45,17 @@ export function ClientFormModal(props: ClientFormModalProps) {
   const hasDocumentos = clientFormData?.requestId || clientFormData?.quoteIds?.length > 0 || clientFormData?.proposalIds?.length > 0 || clientFormData?.invoiceIds?.length > 0;
 
   return (
-    <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(15, 23, 42, 0.6)", backdropFilter: "blur(8px)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: 20 }}>
+    <ModalDialog onClose={onClose} labelledBy={titleId} style={{ backgroundColor: "rgba(15, 23, 42, 0.6)", backdropFilter: "blur(8px)", padding: 20 }}>
       <div style={{ backgroundColor: "#fff", borderRadius: 24, padding: 32, maxWidth: 640, width: "100%", maxHeight: "90vh", overflowY: "auto", boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)" }}>
         
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
-          <h3 style={{ fontSize: 22, fontWeight: 900, color: "#1b1c1b", display: "flex", alignItems: "center", gap: 12 }}>
+          <h3 id={titleId} style={{ fontSize: 22, fontWeight: 900, color: "#1b1c1b", display: "flex", alignItems: "center", gap: 12 }}>
             <div style={{ width: 40, height: 40, borderRadius: 12, background: "linear-gradient(135deg, #F25C05 0%, #F22283 100%)", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff" }}>
               <User size={20} strokeWidth={2.5} />
             </div>
             {isEditing ? "Edit client" : "New client"}
           </h3>
-          <button onClick={onClose} style={{ border: "none", background: "#f6f3f1", width: 36, height: 36, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", color: "#8e7165" }}>
+          <button type="button" aria-label="Close client form" onClick={onClose} style={{ border: "none", background: "#f6f3f1", width: 36, height: 36, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", color: "#8e7165" }}>
             <X size={18} />
           </button>
         </div>
@@ -70,7 +72,7 @@ export function ClientFormModal(props: ClientFormModalProps) {
                 {showClientSuggestions && clientSearch.length > 0 && (
                   <div style={{ position: "absolute", top: "100%", left: 0, right: 0, backgroundColor: "#fff", border: "1px solid #f0edeb", borderRadius: 10, boxShadow: "0 10px 25px rgba(0,0,0,0.1)", zIndex: 100, maxHeight: 150, overflow: "auto", marginTop: 4 }}>
                     {clients.filter(c => c.name?.toLowerCase().includes(clientSearch.toLowerCase())).slice(0, 5).map(c => (
-                      <div key={c.id} onClick={() => onSuggestionSelect(c)} style={{ padding: "10px 14px", cursor: "pointer", borderBottom: "1px solid #fcf9f7", fontSize: 12 }}>{c.name} <span style={{ color: "#8e7165" }}>| {c.email}</span></div>
+                      <button type="button" key={c.id} onClick={() => onSuggestionSelect(c)} style={{ display: "block", width: "100%", textAlign: "left", padding: "10px 14px", cursor: "pointer", borderBottom: "1px solid #fcf9f7", fontSize: 12 }}>{c.name} <span style={{ color: "#8e7165" }}>| {c.email}</span></button>
                     ))}
                   </div>
                 )}
@@ -239,6 +241,6 @@ export function ClientFormModal(props: ClientFormModalProps) {
           </button>
         </div>
       </div>
-    </div>
+    </ModalDialog>
   );
 }

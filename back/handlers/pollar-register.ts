@@ -10,9 +10,9 @@
  * Requires POLLAR_SECRET_KEY (server-side only). Never expose it via VITE_*.
  */
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { getFirestore } from 'firebase-admin/firestore';
+import { getFirebaseAdminDb } from '../api/_lib/firebaseAdmin.js';
 import { registerPollarUser, isPollarConfigured } from '../services/pollar.js';
-import { applyCors, verifyFirebaseIdToken, checkRateLimit } from './_lib/security.js';
+import { applyCors, checkRateLimit, checkSharedRateLimit, requireJsonBody, verifyFirebaseIdToken } from '../api/_lib/security.js';
 
 // H5 fix: these endpoints proxy the Pollar SERVER API (secret-key side) and
 // can provision custodial wallets at arbitrary names — they burned Pollar
@@ -31,7 +31,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   applyCors(req, res);
-  if (!checkRateLimit(req, res, RATE_LIMIT)) return;
+  if (!requireJsonBody(req, res) || !checkRateLimit(req, res, RATE_LIMIT)) return;
 
   const session = await verifyFirebaseIdToken(req);
   if (!session) {
@@ -54,11 +54,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(400).json({ error: 'Invalid email' });
   }
 
+  if (!await checkSharedRateLimit(req, res, RATE_LIMIT)) return;
+
   try {
     // H5 fix: Read the collaborator's Pollar registration from Firestore.
-    // This is the source of truth — only admins can write here, and users can only
-    // write their own pollarExternalId once (protected by Firestore rules).
-    const db = getFirestore();
+    // The Firestore rule reserves Pollar registration data for trusted writers.
+    const db = getFirebaseAdminDb();
     const collaboratorDoc = await db.collection('collaborators').doc(session.uid).get();
 
     let externalId: string;

@@ -58,7 +58,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: back/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            back/package-lock.json
 
       - name: Install dependencies
         working-directory: back
@@ -67,6 +69,39 @@ jobs:
       - name: Typecheck (tsc --noEmit)
         working-directory: back
         run: npm run lint
+
+      - name: Install workspace test tooling
+        run: npm ci
+
+      - name: Backend unit tests
+        working-directory: back
+        run: npm test
+
+  firestore-rules:
+    name: Tests (Firestore rules)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Install backend dependencies
+        working-directory: back
+        run: npm ci
+
+      - name: Firestore emulator tests
+        run: npx firebase emulators:exec --only firestore --project demo-ai-bora "npm --prefix back run test:rules"
 
   lint-ai:
     name: Lint (ai)

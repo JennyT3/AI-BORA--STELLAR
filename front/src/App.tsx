@@ -3,9 +3,10 @@ import { Link, Route, Switch, Redirect } from "wouter";
 import { Analytics } from "@vercel/analytics/react";
 import { Loader2 } from "lucide-react";
 import Landing from "./pages/Landing";
-import AgentDemo from "./pages/AgentDemo";
-import VerifyPage from "./pages/Verify";
 import { isFirebaseConfigured } from "./config/firebase";
+
+const AgentDemo = lazy(() => import("./pages/AgentDemo"));
+const VerifyPage = lazy(() => import("./pages/Verify"));
 
 // Operational pages (proposals, clients, collaborators, admin) are kept because
 // they are opened from links sent by email or from the admin area. They are
@@ -15,7 +16,6 @@ const ClientLoginPage = firebasePage(lazy(() => import("./pages/ClientLogin")));
 const PaymentPage = firebasePage(lazy(() => import("./pages/Payment")));
 const Admin = firebasePage(lazy(() => import("./pages/Admin").then(m => ({ default: m.Admin }))));
 const Quote = lazy(() => import("./pages/Quote"));
-const RegisterPage = lazy(() => import("./pages/Register"));
 const Onboarding = lazy(() => import("./pages/Onboarding"));
 const Services = firebasePage(lazy(() => import("./pages/Services").then(m => ({ default: m.Services }))));
 const ClientPage = firebasePage(lazy(() => import("./pages/Client")));
@@ -87,8 +87,7 @@ export default function App() {
           <Route path="/admin" component={Admin} />
           <Route path="/admin/quote" component={Quote} />
           <Route path="/quote" component={Quote} />
-          <Route path="/register" component={RegisterPage} />
-          {/* Kept: /register sends new admins to /onboarding first */}
+          <Route path="/register"><Redirect to="/admin" /></Route>
           <Route path="/onboarding" component={Onboarding} />
           {/* Kept: the client area links here to request a service */}
           <Route path="/services" component={Services} />
