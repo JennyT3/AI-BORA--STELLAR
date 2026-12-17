@@ -94,8 +94,10 @@ docs/        Contract notes and screenshots
 
 4. **Start the front**
    ```bash
-   npm --prefix front run dev        # http://localhost:3000
+   npm --prefix front run dev
    ```
+   Open the local URL printed by Vite. It defaults to `http://localhost:5173` and tries the next available port if needed. To choose a port, run `npm --prefix front run dev -- --port 5180`.
+
    If the dev server shows a blank page, use the production build instead:
    ```bash
    npm --prefix front run build && npm --prefix front run preview
@@ -118,7 +120,7 @@ Use testnet accounts only. Never commit secret keys.
 
 ## Run the demo
 
-**In the browser:** open http://localhost:3000/agent-x402-demo (live demo). Pick a service and run the agent payment: the page creates a temporary agent wallet, funds it with Friendbot, pays the provider in XLM and shows the confirmed transaction with a link to Stellar Expert.
+**In the browser**, open `/agent-x402-demo` on the local URL Vite prints. Pick a service and run the agent payment. The page creates a temporary agent wallet, funds it with Friendbot, pays the provider in XLM and shows the confirmed transaction with a link to Stellar Expert.
 
 **From the command line** (`ai/agent.ts` pays the three services in XLM on testnet):
 ```bash
