@@ -1,9 +1,10 @@
 {
   "extends": "../tsconfig.json",
   "compilerOptions": {
+    "target": "ES2022",
     "module": "CommonJS",
     "moduleResolution": "node10",
     "noEmit": false
   },
-  "include": [".", "../services", "../data", "../api"]
+  "include": [".", "../handlers", "../services", "../data"]
 }

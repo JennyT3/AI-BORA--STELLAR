@@ -1,10 +1,13 @@
 {
+  "git": {
+    "deploymentEnabled": { "fix/repository-issues-no-deploy": false }
+  },
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "framework": "vite",
   "rewrites": [
-    { "source": "/api/(.*)", "destination": "https://aibora-api.vercel.app/api/$1" },
-    { "source": "/(.*)", "destination": "/index.html" }
+    { "source": "/api/:path*", "destination": "https://aibora-api.vercel.app/api/:path*" },
+    { "source": "/:path*", "destination": "/index.html" }
   ],
   "env": {
     "VITE_STELLAR_NETWORK": "testnet"

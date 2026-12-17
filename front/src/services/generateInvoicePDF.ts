@@ -1,5 +1,4 @@
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
+import type { jsPDF } from "jspdf";
 
 const loadImageAsBase64 = async (url: string): Promise<string | null> => {
   try {
@@ -36,6 +35,7 @@ export interface InvoiceData {
 }
 
 export async function generateInvoicePdf(data: InvoiceData): Promise<jsPDF> {
+  const [{ jsPDF }, { autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const pW = 210, pH = 297;
   const logoBase64 = await loadImageAsBase64("/logo.png");

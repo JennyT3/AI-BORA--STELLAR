@@ -1,7 +1,8 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useId } from 'react';
 import { Loader2, X, Send, CheckCircle, ExternalLink, Wallet, ShieldCheck } from 'lucide-react';
 import { pollarClient, pollarConfigured, usePollarAuth } from '../services/pollar';
 import type { RampQuote } from '@pollar/core';
+import { ModalDialog } from './ModalDialog';
 
 type QuoteField = RampQuote['requiredFields'][number];
 
@@ -190,35 +191,37 @@ export default function PollarPayoutModal({
     }
   };
 
+  const titleId = useId();
+
   if (!pollarConfigured || !pollarClient) {
     return (
-      <div style={styles.overlay} onClick={onClose}>
-        <div style={styles.card} onClick={e => e.stopPropagation()}>
+      <ModalDialog onClose={onClose} labelledBy={titleId} style={{ padding: 20 }}>
+        <div style={styles.card}>
           <button onClick={onClose} style={styles.closeBtn} aria-label="Close">
             <X size={20} />
           </button>
-          <h2 style={styles.title}>Pollar cash out</h2>
+          <h2 id={titleId} style={styles.title}>Pollar cash out</h2>
           <p style={styles.error}>
             Pollar is not configured on the frontend. Add <code>VITE_POLLAR_PUBLIC_KEY</code> to{' '}
             <code>front/.env</code> to enable payments to local fiat.
           </p>
         </div>
-      </div>
+      </ModalDialog>
     );
   }
 
   const authenticated = (auth.step as string) === 'authenticated';
 
   return (
-    <div style={styles.overlay} onClick={onClose}>
-      <div style={styles.card} onClick={e => e.stopPropagation()}>
+    <ModalDialog onClose={onClose} labelledBy={titleId} style={{ padding: 20 }}>
+      <div style={styles.card}>
         <button onClick={onClose} style={styles.closeBtn} aria-label="Close">
           <X size={20} />
         </button>
 
         <div style={styles.headerRow}>
           <ShieldCheck size={22} color="#F25C05" />
-          <h2 style={styles.title}>Cash out with Pollar</h2>
+          <h2 id={titleId} style={styles.title}>Cash out with Pollar</h2>
         </div>
         <p style={styles.subtitle}>
           Turn your 30% Stellar payout (USDC) into local money — Mobile Money, PIX, SPEI, PSE, ACH
@@ -408,21 +411,11 @@ export default function PollarPayoutModal({
 
         <style>{`@keyframes spin { 100% { transform: rotate(360deg); } } .spin { animation: spin 1s linear infinite; }`}</style>
       </div>
-    </div>
+    </ModalDialog>
   );
 }
 
 const styles = {
-  overlay: {
-    position: 'fixed' as const,
-    inset: 0,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 1000,
-    padding: 20,
-  },
   card: {
     backgroundColor: '#fff',
     borderRadius: 20,

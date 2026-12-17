@@ -1,6 +1,7 @@
 import { collection, doc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, query, orderBy, limit } from 'firebase/firestore';
 import { db } from './firebase';
 import { sendQuoteConfirmation } from './emailService';
+import { generateId } from '../lib/ids';
 
 export interface Request {
   id?: string;
@@ -18,17 +19,11 @@ export interface Request {
   createdAt: string;
 }
 
-function generateId() {
-  const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
-  let id = '';
-  for (let i = 0; i < 8; i++) id += chars.charAt(Math.floor(Math.random() * chars.length));
-  return 'sol-' + id;
-}
-
 export async function createRequest(data: Partial<Request>): Promise<string> {
-  const id = generateId();
+  const id = 'sol-' + generateId();
   await setDoc(doc(db, 'requests', id), {
     ...data,
+    ...(data.email ? { email: data.email.trim().toLowerCase() } : {}),
     source: data.source || 'Website',
     status: 'pending',
     createdAt: new Date().toISOString(),

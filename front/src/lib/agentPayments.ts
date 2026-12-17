@@ -1,10 +1,8 @@
-import {
-  Keypair, Horizon, TransactionBuilder, Operation, Asset, Memo, Networks, BASE_FEE, hash,
-} from '@stellar/stellar-sdk';
+import type { Horizon } from '@stellar/stellar-sdk';
 
 /**
- * Browser version of the autonomous agent payment in ai/agent.ts:
- * native XLM payment to the provider, with memo = hash("AI-BORA:<service>").
+ * Browser demo payments use the historical hash("AI-BORA:<service>") memo
+ * so the demo history can display the associated service.
  * Testnet only. The temporary agent key never leaves the browser.
  */
 
@@ -23,23 +21,10 @@ export const AGENT_DEMO_SERVICES = [
 
 export type AgentDemoServiceId = typeof AGENT_DEMO_SERVICES[number]['id'];
 
-const horizon = new Horizon.Server(HORIZON_URL);
-
 function toBase64(bytes: Uint8Array): string {
   let s = '';
   bytes.forEach(b => { s += String.fromCharCode(b); });
   return btoa(s);
-}
-
-/** Same memo as ai/agent.ts: Memo.hash(hash("AI-BORA:<service>")), as base64. */
-export function serviceMemoBase64(serviceId: string): string {
-  return toBase64(hash(Buffer.from('AI-BORA:' + serviceId)));
-}
-
-export function matchService(memoBase64: string | null): string | null {
-  if (!memoBase64) return null;
-  const found = AGENT_DEMO_SERVICES.find(s => serviceMemoBase64(s.id) === memoBase64);
-  return found ? found.id : null;
 }
 
 export interface VendorPayment {
@@ -49,7 +34,7 @@ export interface VendorPayment {
   asset: string;
   createdAt: string;
   txHash: string;
-  memo: string | null;
+  serviceId: AgentDemoServiceId | null;
 }
 
 export async function fetchVendorPayments(limit = 8): Promise<VendorPayment[]> {
@@ -58,6 +43,11 @@ export async function fetchVendorPayments(limit = 8): Promise<VendorPayment[]> {
   if (!res.ok) throw new Error('Horizon returned ' + res.status);
   const data = await res.json();
   const records: any[] = data?._embedded?.records ?? [];
+  const encoder = new TextEncoder();
+  const servicesByMemo = new Map(await Promise.all(AGENT_DEMO_SERVICES.map(async service => {
+    const digest = await crypto.subtle.digest('SHA-256', encoder.encode('AI-BORA:' + service.id));
+    return [toBase64(new Uint8Array(digest)), service.id] as const;
+  })));
   return records
     .filter(r => r.type === 'payment' && r.to === VENDOR_PUBLIC)
     .slice(0, limit)
@@ -68,7 +58,7 @@ export async function fetchVendorPayments(limit = 8): Promise<VendorPayment[]> {
       asset: r.asset_type === 'native' ? 'XLM' : r.asset_code,
       createdAt: r.created_at,
       txHash: r.transaction_hash,
-      memo: r.transaction?.memo_type === 'hash' ? r.transaction.memo : null,
+      serviceId: r.transaction?.memo_type === 'hash' ? servicesByMemo.get(r.transaction.memo) ?? null : null,
     }));
 }
 
@@ -89,6 +79,9 @@ export async function runAgentPayment(serviceId: AgentDemoServiceId, onProgress:
   const service = AGENT_DEMO_SERVICES.find(s => s.id === serviceId)!;
 
   onProgress('wallet', 'Creating a temporary agent wallet in your browser…');
+  const { Asset, BASE_FEE, Horizon, Keypair, Memo, Networks, Operation, TransactionBuilder, hash } =
+    await import('@stellar/stellar-sdk');
+  const horizon = new Horizon.Server(HORIZON_URL);
   const agent = Keypair.random();
 
   onProgress('fund', 'Funding the agent wallet with Friendbot (testnet XLM)…');

@@ -1,175 +1,219 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useLocation, useRoute } from 'wouter';
 import { Loader2, CheckCircle2, AlertCircle, ExternalLink, Zap, Wallet } from 'lucide-react';
 import { Layout, shortAddr } from '../components/brand/Layout';
 import { EXPLORER_URLS } from '../config/contracts';
 import * as StellarSdk from '@stellar/stellar-sdk';
-import { getPaymentLink, markAsPaid } from '../services/payments';
-import { getInvoice } from '../services/invoices';
-import { processPaidCollaborators } from '../services/paymentToTasks';
+import { auth } from '../services/firebase';
 import { useFreighter } from '../hooks/useFreighter';
 
 const API_URL = import.meta.env.VITE_API_URL || '';
 const NETWORK_PASSPHRASE = StellarSdk.Networks.TESTNET;
 const HORIZON_URL = 'https://horizon-testnet.stellar.org';
+const STATUS_POLL_INTERVAL_MS = 10_000;
+const MAX_STATUS_CHECKS = 12;
 
-// Vendor address receives payment
-const VENDOR_PUBLIC = process.env.REACT_APP_VENDOR_PUBLIC || import.meta.env.VITE_VENDOR_PUBLIC || 'GDQX74MG4TVG7BBZCLDCOEOQX2PADCTRUIDAWG5KLIQ64LYURC5XC7CN';
+type PaymentStatus = {
+  status: 'unpaid' | 'confirming' | 'paid';
+  txHash: string | null;
+  splitTxHash: string | null;
+  splitStatus: 'pending' | 'failed' | 'succeeded' | 'not_required' | null;
+};
+
+type Checkout = PaymentStatus & {
+  clientId: string;
+  invoiceId: string;
+  number: string;
+  description: string;
+  dueDate: string | null;
+  totalAmount: number | null;
+  amount: string | null;
+  recipient: string;
+  usdcIssuer: string;
+};
+
+type PendingStage = 'payment' | 'split';
+
+function getPendingStage(payment: PaymentStatus | null): PendingStage | null {
+  if (payment?.status === 'confirming') return 'payment';
+  if (payment?.status === 'paid' && payment.splitStatus === 'pending') return 'split';
+  return null;
+}
+
+class PaymentRequestError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+async function paymentRequest<Result extends PaymentStatus>(paymentLinkId: string, body?: object, signal?: AbortSignal): Promise<Result> {
+  await auth.authStateReady();
+  signal?.throwIfAborted();
+  const token = await auth.currentUser?.getIdToken();
+  if (!token) throw new PaymentRequestError('Sign in to see this invoice.', 401);
+  const url = body ? '/api/stellar-pay' : `/api/stellar-pay?paymentLinkId=${encodeURIComponent(paymentLinkId)}`;
+  const response = await fetch(`${API_URL}${url}`, {
+    method: body ? 'POST' : 'GET',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: body ? JSON.stringify({ ...body, paymentLinkId }) : undefined,
+    signal,
+  });
+  const result = await response.json().catch(() => null);
+  if (response.status === 409 && result?.status === 'paid') return result;
+  if (!response.ok) throw new PaymentRequestError(result?.error || 'Payment service unavailable.', response.status);
+  if (!result) throw new Error('Payment service returned an invalid response.');
+  return result;
+}
 
 export default function PaymentPage() {
-  const [match, params] = useRoute('/payment/:id');
+  const [, params] = useRoute('/payment/:id');
+  return params ? <InvoiceCheckout key={params.id} paymentLinkId={params.id} /> : null;
+}
+
+function InvoiceCheckout({ paymentLinkId }: { paymentLinkId: string }) {
   const [, setLocation] = useLocation();
   const freighter = useFreighter();
+  const checkout = useRef<AbortController | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [invoice, setInvoice] = useState<any>(null);
-  const [paymentLink, setPaymentLink] = useState<any>(null);
+  const [invoice, setInvoice] = useState<Checkout | null>(null);
+  const [payment, setPayment] = useState<PaymentStatus | null>(null);
   const [processing, setProcessing] = useState(false);
-  const [paid, setPaid] = useState(false);
-  const [txHash, setTxHash] = useState<string | null>(null);
-  const [splitTxHash, setSplitTxHash] = useState<string | null>(null);
+  const [signInRequired, setSignInRequired] = useState(false);
   const [clientAddress, setClientAddress] = useState<string | null>(null);
+  const [checkingStatus, setCheckingStatus] = useState(false);
+  const [pollingPaused, setPollingPaused] = useState(false);
+  const [manualCheck, setManualCheck] = useState<{ stage: PendingStage } | null>(null);
+  const pendingStage = getPendingStage(payment);
 
   useEffect(() => {
-    if (!match || !params?.id) return;
-    loadPaymentData(params.id);
-  }, [params?.id]);
+    const controller = new AbortController();
+    checkout.current = controller;
 
-  const loadPaymentData = async (id: string) => {
-    setLoading(true);
-    try {
-      const link = await getPaymentLink(id);
+    paymentRequest<Checkout>(paymentLinkId, undefined, controller.signal)
+      .then(details => {
+        if (controller.signal.aborted) return;
+        setInvoice(details);
+        setPayment(details);
+      })
+      .catch((failure: Error) => {
+        if (controller.signal.aborted) return;
+        setSignInRequired(failure instanceof PaymentRequestError && failure.status === 401);
+        setError(failure.message);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [paymentLinkId]);
 
-      if (!link) {
-        setError('Payment link not found');
-        setLoading(false);
-        return;
+  useEffect(() => {
+    setCheckingStatus(false);
+    setPollingPaused(false);
+    if (!pendingStage) return;
+
+    const controller = new AbortController();
+    let checks = 0;
+    let timer: ReturnType<typeof setTimeout>;
+
+    const check = async () => {
+      checks++;
+      setCheckingStatus(true);
+      try {
+        const result = await paymentRequest<PaymentStatus>(paymentLinkId, { action: 'check' }, controller.signal);
+        if (controller.signal.aborted) return;
+        setPayment(result);
+        setError(result.status === 'unpaid' ? 'No payment was confirmed. You can try again.' : null);
+        if (getPendingStage(result) !== pendingStage) return;
+      } catch (failure) {
+        if (controller.signal.aborted) return;
+        setError(failure instanceof Error ? failure.message : 'Could not check the payment.');
+        if (failure instanceof PaymentRequestError && failure.status >= 400 && failure.status < 500) {
+          setPollingPaused(true);
+          return;
+        }
+      } finally {
+        if (!controller.signal.aborted) setCheckingStatus(false);
       }
 
-      setPaymentLink(link);
-      const invoiceDate = await getInvoice(link.invoiceId);
-      setInvoice(invoiceDate);
-    } catch {
-      setError('Error loading payment details');
-    } finally {
-      setLoading(false);
-    }
-  };
+      if (checks < MAX_STATUS_CHECKS) timer = setTimeout(check, STATUS_POLL_INTERVAL_MS);
+      else setPollingPaused(true);
+    };
+
+    timer = setTimeout(check, manualCheck?.stage === pendingStage ? 0 : STATUS_POLL_INTERVAL_MS);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [paymentLinkId, pendingStage, manualCheck]);
 
   const handleConnectFreighter = async () => {
-    if (!freighter.installed) {
-      setError('Freighter not installed. Install the extension first.');
-      return;
-    }
-
-    const pubKey = await freighter.requestAccess();
-    if (!pubKey) {
-      setError(freighter.error || 'Failed to connect Freighter');
-      return;
-    }
-
-    setClientAddress(pubKey);
+    const publicKey = await freighter.requestAccess();
+    if (publicKey) setClientAddress(publicKey);
+    else setError(freighter.error || 'Failed to connect Freighter');
   };
 
   const handleStellarPay = async () => {
-    if (!invoice || !paymentLink || !clientAddress) {
-      setError('Connect Freighter first');
-      return;
-    }
+    const signal = checkout.current?.signal;
+    if (!invoice?.amount || !clientAddress || processing || !signal || signal.aborted) return;
 
     setProcessing(true);
     setError(null);
-
+    setManualCheck(null);
+    let submitting = false;
     try {
-      // Step 1: Get client's account from Horizon
       const server = new StellarSdk.Horizon.Server(HORIZON_URL);
       const account = await server.loadAccount(clientAddress);
-
-      // Step 2: Build transaction — CLIENT pays VENDOR
-      const asset = new StellarSdk.Asset('USDC', import.meta.env.VITE_USDC_ISSUER || 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5');
-
+      signal.throwIfAborted();
+      const asset = new StellarSdk.Asset('USDC', invoice.usdcIssuer);
+      const memo = StellarSdk.hash(Buffer.from(`AI-BORA:invoice:${invoice.invoiceId}`));
       const tx = new StellarSdk.TransactionBuilder(account, {
         fee: StellarSdk.BASE_FEE,
         networkPassphrase: NETWORK_PASSPHRASE,
       })
-        .addOperation(
-          StellarSdk.Operation.payment({
-            destination: VENDOR_PUBLIC,
-            asset: asset,
-            amount: (invoice.totalAmount || 1).toString(),
-          })
-        )
-        .addMemo(StellarSdk.Memo.text(`AIBORA invoice ${invoice.number}`.slice(0, 28)))
+        .addOperation(StellarSdk.Operation.payment({
+          destination: invoice.recipient,
+          asset,
+          amount: invoice.amount,
+        }))
+        .addMemo(StellarSdk.Memo.hash(memo))
         .setTimeout(60)
         .build();
 
-      const xdr = tx.toXDR();
-      console.log('📄 Transaction XDR built (client account, vendor destination):', xdr.slice(0, 50) + '...');
-
-      // Step 3: Request Freighter to sign
-      const signedXdr = await freighter.signTransaction(xdr, NETWORK_PASSPHRASE);
+      const signedXdr = await freighter.signTransaction(tx.toXDR(), NETWORK_PASSPHRASE);
+      signal.throwIfAborted();
       if (!signedXdr) {
         setError(freighter.error || 'User rejected signature');
         return;
       }
-
-      console.log('✅ Freighter signed transaction');
-      console.log('   Signed XDR (first 50 chars):', signedXdr.slice(0, 50) + '...');
-
-      // Step 4: Send signed XDR to backend for verification and submission
-      // NOTE: Backend endpoint is not ready yet (sub-step 2), but we send the XDR
-      const res = await fetch(`${API_URL}/api/stellar-pay`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          invoiceId: paymentLink.invoiceId,
-          txSignedXdr: signedXdr,
-          clientAddress: clientAddress,
-        }),
-      });
-
-      const data = await res.json();
-
-      if (!data.success) {
-        setError(data.error || 'Payment verification failed.');
-        setProcessing(false);
-        return;
+      submitting = true;
+      const result = await paymentRequest<PaymentStatus>(paymentLinkId, { txSignedXdr: signedXdr, clientAddress }, signal);
+      if (!signal.aborted) setPayment(result);
+    } catch (failure) {
+      if (signal.aborted) return;
+      const uncertain = !(failure instanceof PaymentRequestError) ||
+        failure.status === 408 || failure.status === 409 || failure.status >= 500;
+      if (submitting && uncertain) {
+        setPayment({ status: 'confirming', txHash: null, splitTxHash: null, splitStatus: null });
       }
-
-      setTxHash(data.txHash);
-
-      if (data.split?.txHash) {
-        setSplitTxHash(data.split.txHash);
-      } else if (data.splitError) {
-        console.warn('[Split] Not executed:', data.splitError);
-      }
-
-      // Mark as paid in Firestore
-      await markAsPaid(paymentLink.id);
-
-      if (paymentLink.clientId) {
-        try {
-          await processPaidCollaborators(
-            paymentLink.clientId,
-            invoice.totalAmount || 0,
-            paymentLink.id
-          );
-          console.log('✅ Tasks updated');
-        } catch (taskErr) {
-          console.warn('⚠️ Task update skipped:', taskErr);
-        }
-      }
-
-      setPaid(true);
-
-    } catch (err: any) {
-      setError(err?.message || 'Network error');
-      console.error('Payment error:', err);
+      setError(failure instanceof Error ? failure.message : 'Payment could not be submitted.');
     } finally {
-      setProcessing(false);
+      if (!signal.aborted) setProcessing(false);
     }
   };
+
+  const checkPayment = () => {
+    if (pendingStage && !checkingStatus) setManualCheck({ stage: pendingStage });
+  };
+
+  const pollingMessage = pollingPaused ? 'Automatic checks paused. You can check again.' : 'Checking automatically for updates.';
+
+  const { txHash, splitTxHash, splitStatus } = payment ?? {};
+  const paid = payment?.status === 'paid';
 
   if (loading) return (
     <Layout>
@@ -190,7 +234,9 @@ export default function PaymentPage() {
           <h1 style={{ fontSize: 26, color: '#68e0ee' }}>Payment confirmed</h1>
           <p className="ab-muted" style={{ margin: '8px 0 14px', fontSize: 14 }}>Your invoice was paid in USDC on Stellar testnet.</p>
           <span className={'ab-badge ' + (splitTxHash ? 'ab-badge-ok' : 'ab-badge-warn')}>
-            {splitTxHash ? '70/30 split executed by PaymentSplitter' : 'Payment recorded · on-chain split pending'}
+            {splitStatus === 'succeeded' ? '70/30 split executed by PaymentSplitter'
+              : splitStatus === 'failed' ? 'Collaborator split requires review'
+              : splitStatus === 'pending' ? 'Collaborator split pending' : 'Payment recorded'}
           </span>
 
           {txHash && (
@@ -203,8 +249,33 @@ export default function PaymentPage() {
               View 70/30 split transaction <ExternalLink size={15} />
             </a>
           )}
-          <button className="ab-btn ab-btn-primary ab-btn-block" style={{ marginTop: 10 }} onClick={() => setLocation('/c/' + paymentLink?.clientId)}>
+          {splitStatus === 'pending' && (
+            <>
+              <p className="ab-muted" role="status" style={{ marginTop: 10 }}>{pollingMessage}</p>
+              <button className="ab-btn ab-btn-ghost ab-btn-block" style={{ marginTop: 10 }} onClick={checkPayment} disabled={checkingStatus}>
+                {checkingStatus ? 'Checking…' : 'Check split status'}
+              </button>
+            </>
+          )}
+          {error && <p className="ab-muted" role="status">{error}</p>}
+          <button className="ab-btn ab-btn-primary ab-btn-block" style={{ marginTop: 10 }} onClick={() => setLocation('/c/' + invoice?.clientId)}>
             Back to my area
+          </button>
+        </div>
+      </div>
+    </Layout>
+  );
+
+  if (payment?.status === 'confirming') return (
+    <Layout>
+      <div className="ab-center-page">
+        <div className="ab-card ab-center-card ab-center">
+          <h1 style={{ fontSize: 22 }}>Checking your payment</h1>
+          <p className="ab-muted" role="status" style={{ margin: '8px 0 18px' }}>
+            {error ? `${error} ${pollingMessage}` : pollingMessage}
+          </p>
+          <button className="ab-btn ab-btn-primary" onClick={checkPayment} disabled={checkingStatus}>
+            {checkingStatus ? 'Checking…' : 'Check payment status'}
           </button>
         </div>
       </div>
@@ -218,13 +289,25 @@ export default function PaymentPage() {
           <AlertCircle size={44} color="#ff5c6c" style={{ margin: '0 auto 14px' }} />
           <h1 style={{ fontSize: 22 }}>Payment unavailable</h1>
           <p className="ab-muted" style={{ margin: '8px 0 18px' }}>{error}</p>
-          <button className="ab-btn ab-btn-ghost" onClick={() => setLocation('/')}>Back to home</button>
+          {signInRequired && paymentLinkId ? (
+            <>
+              <p className="ab-muted" style={{ marginBottom: 18 }}>
+                <a href="https://www.freighter.app/" target="_blank" rel="noopener noreferrer">Install Freighter</a>{' '}
+                to pay on Stellar testnet.
+              </p>
+              <button className="ab-btn ab-btn-primary" onClick={() => setLocation(
+                '/client/login?returnTo=' + encodeURIComponent('/payment/' + paymentLinkId)
+              )}>Sign in to pay</button>
+            </>
+          ) : (
+            <button className="ab-btn ab-btn-ghost" onClick={() => setLocation('/')}>Back to home</button>
+          )}
         </div>
       </div>
     </Layout>
   );
 
-  const step = paid ? 3 : clientAddress ? 2 : 1;
+  const step = clientAddress ? 2 : 1;
 
   return (
     <Layout>
@@ -233,7 +316,7 @@ export default function PaymentPage() {
           <div className="ab-center" style={{ marginBottom: 20 }}>
             <span className="ab-eyebrow"><Zap size={14} /> Invoice payment · USDC on Stellar testnet</span>
             <h1 style={{ fontSize: 26, marginTop: 10 }}>Pay your invoice</h1>
-            <p className="ab-muted" style={{ fontSize: 14, marginTop: 6 }}>Approve the payment with your Freighter wallet. It is split 70/30 on-chain.</p>
+            <p className="ab-muted" style={{ fontSize: 14, marginTop: 6 }}>Approve the payment with Freighter. If a collaborator is assigned, PaymentSplitter sends them 30% on-chain.</p>
           </div>
 
           <ol style={{ listStyle: 'none', padding: 0, margin: '0 0 20px', display: 'flex', gap: 8, justifyContent: 'center', fontSize: 12 }}>
@@ -251,7 +334,7 @@ export default function PaymentPage() {
               <div className="ab-kv"><span className="k">Due date</span><span className="v">{invoice.dueDate || '15 days'}</span></div>
               <div className="ab-kv" style={{ alignItems: 'center' }}>
                 <span className="k" style={{ fontWeight: 700, color: '#fff' }}>Total</span>
-                <span className="v ab-grad-text" style={{ fontSize: 24, fontWeight: 800 }}>{invoice.totalAmount?.toFixed(2) || '0.00'} USDC</span>
+                <span className="v ab-grad-text" style={{ fontSize: 24, fontWeight: 800 }}>{invoice.totalAmount?.toFixed(2) ?? '0.00'} USDC</span>
               </div>
             </div>
           )}
@@ -291,7 +374,7 @@ export default function PaymentPage() {
           <p className="ab-center ab-faint" style={{ fontSize: 12, marginTop: 14 }}>Stellar testnet · USDC · Soroban PaymentSplitter 70/30</p>
 
           <div className="ab-center" style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
-            <a href={'/c/' + paymentLink?.clientId} className="ab-muted" style={{ fontSize: 13 }}>Back to my area</a>
+            <a href={'/c/' + invoice?.clientId} className="ab-muted" style={{ fontSize: 13 }}>Back to my area</a>
           </div>
         </div>
       </div>

@@ -1,7 +1,8 @@
-import React, { useState } from "react";
+import React, { useId, useState } from "react";
 import { Task, Client, SalesRep } from "../../types";
 import { updateTask, assignTask, approveTask, markTaskPaid, requestTask, TaskStatus } from "../../services/tasks";
 import { sendDeliveryApprovalEmail } from "../../services/emailService";
+import { ModalDialog } from "../../components/ModalDialog";
 
 const COLUMNAS = [
   { id: "available", label: "Available", color: "#22c55e", bg: "#dcfce7" },
@@ -36,6 +37,8 @@ export function TasksKanban({ tasks, salesReps, isAdmin, salesRepId, onRefresh, 
   const [commissionAmount, setCommissionAmount] = useState<number | undefined>(undefined);
   const [commissionType, setCommissionType] = useState<'fixed' | 'percentage'>('fixed');
   const [loading, setLoading] = useState(false);
+  const detailTitleId = useId();
+  const assignTitleId = useId();
 
   const tasksFiltered = clientIdFilter
     ? tasks.filter(t => t.clientId === clientIdFilter)
@@ -51,7 +54,11 @@ export function TasksKanban({ tasks, salesReps, isAdmin, salesRepId, onRefresh, 
     if (!isAdmin || !draggedId) return;
     setDraggedId(null); setOverCol(null);
     try { 
-      await updateTask(draggedId, { status: colId as TaskStatus }); 
+      if (colId === 'approved') {
+        await approveTask(draggedId);
+      } else {
+        await updateTask(draggedId, { status: colId as TaskStatus });
+      }
       onRefresh(); 
     } catch (err) { 
       console.error('Error moving task:', err); 
@@ -170,16 +177,17 @@ export function TasksKanban({ tasks, salesReps, isAdmin, salesRepId, onRefresh, 
                     key={t.id}
                     draggable={isAdmin}
                     onDragStart={() => handleDragStart(t.id)}
-                    onClick={() => setModalTask(t)}
                     style={{
                       backgroundColor: "#fff", borderRadius: 10, padding: "10px 12px",
                       marginBottom: 8, border: "1px solid #E8E6E0",
-                      cursor: isAdmin ? "grab" : "pointer",
+                      cursor: isAdmin ? "grab" : undefined,
                       opacity: draggedId === t.id ? 0.4 : 1,
                       borderLeft: `3px solid ${col.color}`
                     }}
                   >
-                    <div style={{ fontSize: 12, fontWeight: 700, color: "#1A1A1A", marginBottom: 3 }}>{t.title}</div>
+                    <button type="button" onClick={() => setModalTask(t)} style={{ display: "block", width: "100%", textAlign: "left", fontSize: 12, fontWeight: 700, color: "#1A1A1A", marginBottom: 3 }}>
+                      {t.title}
+                    </button>
                     <div style={{ fontSize: 11, color: "#666", marginBottom: 6 }}>{t.clientName}</div>
                     {t.assignedName && (
                       <div style={{ fontSize: 10, color: "#888", marginBottom: 4 }}>
@@ -200,7 +208,7 @@ export function TasksKanban({ tasks, salesReps, isAdmin, salesRepId, onRefresh, 
                       </span>
                       {!isAdmin && col.id === "available" && (
                         <button
-                          onClick={e => { e.stopPropagation(); handleRequest(t); }}
+                          onClick={() => handleRequest(t)}
                           style={{ ...btnStyle("#F25C05"), padding: "4px 10px", fontSize: 10 }}
                         >
                           {alreadyRequested ? "Requested" : "Request"}
@@ -217,11 +225,11 @@ export function TasksKanban({ tasks, salesReps, isAdmin, salesRepId, onRefresh, 
 
       {/* Task detail modal */}
       {modalTask && (
-        <div onClick={() => setModalTask(null)} style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 9999, padding: 16 }}>
-          <div onClick={e => e.stopPropagation()} style={{ backgroundColor: "#fff", borderRadius: 16, padding: 24, width: "100%", maxWidth: 500, maxHeight: "85vh", overflowY: "auto" }}>
+        <ModalDialog onClose={() => setModalTask(null)} labelledBy={detailTitleId}>
+          <div style={{ backgroundColor: "#fff", borderRadius: 16, padding: 24, width: "100%", maxWidth: 500, maxHeight: "85vh", overflowY: "auto" }}>
             <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 16 }}>
-              <h3 style={{ fontSize: 16, fontWeight: 700, color: "#1A1A1A" }}>{modalTask.title}</h3>
-              <button onClick={() => setModalTask(null)} style={{ background: "none", border: "none", fontSize: 20, cursor: "pointer", color: "#888" }}>×</button>
+              <h3 id={detailTitleId} style={{ fontSize: 16, fontWeight: 700, color: "#1A1A1A" }}>{modalTask.title}</h3>
+              <button aria-label="Close task details" onClick={() => setModalTask(null)} style={{ background: "none", border: "none", fontSize: 20, cursor: "pointer", color: "#888" }}>×</button>
             </div>
 
             <div style={{ fontSize: 13, color: "#444", marginBottom: 8, display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -267,22 +275,22 @@ export function TasksKanban({ tasks, salesReps, isAdmin, salesRepId, onRefresh, 
               </div>
             )}
           </div>
-        </div>
+        </ModalDialog>
       )}
 
       {/* Assign collaborator modal */}
       {asignModal && (
-        <div onClick={() => setAsignModal(null)} style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 9999, padding: 16 }}>
-          <div onClick={e => e.stopPropagation()} style={{ backgroundColor: "#fff", borderRadius: 16, padding: 24, width: "100%", maxWidth: 380 }}>
-            <h3 style={{ fontSize: 15, fontWeight: 700, marginBottom: 16 }}>Assign — {asignModal.title}</h3>
-            <select value={selectedSalesRep} onChange={e => setSelectedSalesRep(e.target.value)} style={inputStyle}>
+        <ModalDialog onClose={() => setAsignModal(null)} labelledBy={assignTitleId}>
+          <div style={{ backgroundColor: "#fff", borderRadius: 16, padding: 24, width: "100%", maxWidth: 380 }}>
+            <h3 id={assignTitleId} style={{ fontSize: 15, fontWeight: 700, marginBottom: 16 }}>Assign — {asignModal.title}</h3>
+            <select aria-label="Collaborator" value={selectedSalesRep} onChange={e => setSelectedSalesRep(e.target.value)} style={inputStyle}>
               <option value="">Select collaborator…</option>
               {salesReps.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
             </select>
-            <input type="date" value={prazo} onChange={e => setPrazo(e.target.value)} style={inputStyle} />
+            <input aria-label="Due date" type="date" value={prazo} onChange={e => setPrazo(e.target.value)} style={inputStyle} />
             <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
-              <input type="number" placeholder="Commission" value={commissionAmount || ''} onChange={e => setCommissionAmount(Number(e.target.value) || undefined)} style={{ ...inputStyle, marginBottom: 0, flex: 1 }} />
-              <select value={commissionType} onChange={e => setCommissionType(e.target.value as any)} style={{ ...inputStyle, marginBottom: 0, width: 110 }}>
+              <input aria-label="Commission" type="number" placeholder="Commission" value={commissionAmount || ''} onChange={e => setCommissionAmount(Number(e.target.value) || undefined)} style={{ ...inputStyle, marginBottom: 0, flex: 1 }} />
+              <select aria-label="Commission type" value={commissionType} onChange={e => setCommissionType(e.target.value as any)} style={{ ...inputStyle, marginBottom: 0, width: 110 }}>
                 <option value="fixed">Fixed €</option>
                 <option value="percentage">% of value</option>
               </select>
@@ -292,7 +300,7 @@ export function TasksKanban({ tasks, salesReps, isAdmin, salesRepId, onRefresh, 
               <button onClick={() => setAsignModal(null)} style={{ ...btnStyle("#888"), backgroundColor: "#eee", color: "#444" }}>Cancel</button>
             </div>
           </div>
-        </div>
+        </ModalDialog>
       )}
     </div>
   );

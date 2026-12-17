@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useLocation, useParams } from "wouter";
-import { getProposal, isProposalValid, updateProposal, getProposalByToken } from "../services/proposals";
+import { getProposal, getProposalByToken, isProposalExpired, ProposalExpiredError, submitProposalResponse, type Proposal } from "../services/proposals";
 import { WHATSAPP_LINK, EMAIL } from "../lib/constants";
 import { isFirebaseConfigured } from "../config/firebase";
 
@@ -8,9 +8,9 @@ export function ProposalPage() {
   const [, setLocation] = useLocation();
   const params = useParams<{ id: string }>();
   const [loading, setLoading] = useState(true);
-  const [proposal, setProposal] = useState<any>(null);
-  const [proposalId, setProposalId] = useState<string | null>(null);
+  const [proposal, setProposal] = useState<Proposal | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [responseError, setResponseError] = useState('');
   const [respondendo, setRespondendo] = useState(false);
   const [responseSent, setResponseSent] = useState<"yes" | "not" | "reschedule" | null>(null);
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
@@ -22,186 +22,59 @@ export function ProposalPage() {
   }, []);
 
   useEffect(() => {
+    const id = params.id;
+    let active = true;
+    setLoading(true);
+    setError(null);
+    setProposal(null);
+    setResponseSent(null);
+    setResponseError('');
+
     async function loadProposal() {
       try {
-        const id = params.id;
-        
-        if (!id) {
-          setError("Proposal not found");
-          setLoading(false);
-          return;
-        }
+        const linkedProposal = id ? await getProposalByToken(id) : null;
+        const legacyProposal = !linkedProposal && !isFirebaseConfigured && id ? await getProposal(id) : null;
+        const data = linkedProposal ?? (!legacyProposal?.accessToken ? legacyProposal : null);
+        if (!active) return;
 
-        let data = null;
-        
-        // Try secure token lookup first
-        const tokenData = await getProposalByToken(id);
-        if (tokenData) {
-          setProposalId(tokenData.id);
-          data = tokenData;
-        } else {
-          // Fallback: lookup by ID (legacy compatibility)
-          data = await getProposal(id);
-          if (data) setProposalId(data.id);
-        }
-        
         if (!data) {
-          setError("Proposal not found");
-        } else if (!data.accessToken && !data.clientId) {
-          // Legacy proposal without token — check validity
-          const aindaValida = await isProposalValid(id);
-          if (!aindaValida) {
-            setError("This proposal has expired (valid for 10 days)");
-          } else {
-            setProposal(data);
-          }
+          setError('Proposal not found');
+        } else if (!isFirebaseConfigured && isProposalExpired(data)) {
+          setError(new ProposalExpiredError().message);
         } else {
           setProposal(data);
+          setResponseSent(data.response ?? null);
         }
-        if (!isFirebaseConfigured) setResponseSent(data?.response ?? null);
-      } catch (err: any) {
-        setError("Error loading proposal: " + err.message);
+      } catch (error) {
+        if (active) setError(error instanceof ProposalExpiredError ? error.message : 'Could not load this proposal.');
+      } finally {
+        if (active) setLoading(false);
       }
-      setLoading(false);
     }
 
-    loadProposal();
+    void loadProposal();
+    return () => { active = false; };
   }, [params.id]);
 
-  const handleResponse = async (type: "yes" | "not" | "reschedule") => {
-    if (!proposal || respondendo) return;
-    
-    if (type === 'yes' && !confirm("Do you accept this proposal?")) return;
-    
+  const handleResponse = async (type: NonNullable<Proposal['response']>) => {
+    if (!proposal || !params.id || respondendo) return;
+    if (!isFirebaseConfigured && isProposalExpired(proposal)) {
+      setError(new ProposalExpiredError().message);
+      return;
+    }
+    if (type === 'yes' && !confirm('Do you accept this proposal?')) return;
+
     setRespondendo(true);
-    
+    setResponseError('');
     try {
-      await updateProposal(proposalId || params.id, {
-        response: type === 'reschedule' ? 'reschedule' : type,
-        responseDate: new Date().toISOString(),
-        status: type === 'yes' ? 'accepted' : (type === 'not' ? 'declined' : 'pending')
-      });
-
-      if (!isFirebaseConfigured) {
-        setResponseSent(type);
-        return;
-      }
-
-      const { updateClient, createTask } = await import('../services/firebase');
-      const { sendEmail } = await import('../services/emailService');
-
-      if (proposal.email) {
-        const emailResponse = type === 'reschedule' ? 'Requisitou ajustes' : (type === 'yes' ? 'Aceitou' : 'Recusou');
-        sendEmail(proposal.email, 'proposal-response-confirmation', {
-          clientName: proposal.client,
-          response: emailResponse,
-          recordUrl: type === 'yes' ? `${window.location.origin}/c/${proposal.clientId}` : '',
-        }).catch(() => {});
-        
-        if (type === 'yes') {
-          sendEmail(proposal.email, 'client-welcome', {
-            clientName: proposal.client,
-            recordLink: `${window.location.origin}/c/${proposal.clientId}`,
-          }).catch(() => {});
-        }
-      }
-
-      if (type === "yes" && proposal.clientId) {
-        await updateClient(proposal.clientId, {
-          category: "client",
-          stage: "start",
-          responseDate: new Date().toISOString(),
-          response: "yes",
-          recordUrl: `${window.location.origin}/c/${proposal.clientId}`
-        });
-
-        if (proposal.services && proposal.services.length > 0) {
-          for (const service of proposal.services) {
-            const serviceName = typeof service === 'string' ? service : (service.name || service);
-            const SERVICE_DETAILS: Record<string, string[]> = {
-              "Social media management": ["Monthly content planning", "Publication scheduling", "Metric reports", "Growth strategy", "Daily support and engagement"],
-              "Content creation": ["Post copy", "Creative captions", "Persuasive copywriting", "Blog content", "Newsletters"],
-              "Post design": ["Custom graphic posts", "Informative carousels", "Stories and Reels", "Banners and covers", "Brand templates"],
-              "Community Management": ["Comment replies", "Direct messages", "Moderation", "Review management", "Engagement reports"],
-              "Logo design": ["3 initial concepts", "Unlimited revisions", "Multiple formats", "Basic brand manual", "Commercial use"],
-              "Corporate identity": ["Logo + variations", "Colour palette", "Typography", "Business card", "Corporate folder"],
-              "Video production": ["Script and storyboard", "Professional filming", "Editing and post-production", "Motion graphics", "4K delivery"],
-              "Reels creation": ["Creative concept", "Short script", "Dynamic editing", "Trending audio", "Reach optimisation"],
-              "Website / landing page": ["Responsive design", "SEO optimisation", "Contact forms", "Analytics integration", "SSL included"],
-              "Online store": ["Product management", "Secure payments", "Integrated shipping", "Admin panel", "Professional template"],
-              "SEO Local": ["Optimised business profile", "Local keywords", "Local backlinks", "Review management", "Monthly reports"],
-              "Facebook/Instagram Ads": ["Advanced targeting", "Creative production", "A/B testing", "Pixel setup", "Performance reports"],
-              "Email Marketing": ["Template design", "Email automation", "List segmentation", "A/B testing", "Open-rate reports"],
-              "WhatsApp chatbot": ["Automatic replies", "Interactive menu", "Meeting booking", "CRM integration", "AI chatbot"],
-              "AI & Automation": ["Task automation", "App integration", "Custom workflows", "Automatic reports", "Virtual assistant"],
-              "Professional photography": ["2h session", "20 edited photos", "Commercial use", "Multiple setups", "High resolution"],
-              "Strategic Consulting": ["Business analysis", "Digital strategy", "Action plan", "Monthly meetings", "Priority support"],
-            };
-            const details = SERVICE_DETAILS[serviceName] || [];
-            await createTask({
-              title: serviceName,
-              serviceName,
-              description: details.length > 0 ? "What's included:\n• " + details.join("\n• ") : '',
-              clientId: proposal.clientId,
-              clientName: proposal.client,
-              clientEmail: proposal.email || '',
-              status: "available",
-              periodicidade: "one_time",
-            });
-          }
-        }
-      }
-
-      if (type === "reschedule" && proposal.clientId) {
-        await updateClient(proposal.clientId, {
-          response: "reschedule",
-          responseDate: new Date().toISOString(),
-        });
-        
-        if (proposal.email) {
-          sendEmail(proposal.email, 'proposal-rejected', {
-            clientName: proposal.client,
-          }).catch(() => {});
-        }
-        
-        if (proposal.salesRepId) {
-          const { getSalesRep } = await import('../services/salesReps');
-          if (getSalesRep) {
-            const salesRep = await getSalesRep(proposal.salesRepId);
-            if (salesRep?.email) {
-              sendEmail(salesRep.email, 'change-request', {
-                clientName: proposal.client,
-                company: proposal.company,
-                proposalId: params.id,
-                proposalLink: `${window.location.origin}/admin/quote?edit=${params.id}`,
-              }).catch(() => {});
-            }
-          }
-        }
-      }
-
-      if (type === "not" && proposal.clientId) {
-        const reason = prompt('Could you tell us why? (optional)');
-        
-        await updateClient(proposal.clientId, {
-          category: "not_interested",
-          response: "not",
-          responseDate: new Date().toISOString(),
-          notInterested: true,
-          notInterestedReason: reason || '',
-          tags: ['not_interested']
-        });
-      }
-
+      await submitProposalResponse(params.id, proposal.id, type);
       setResponseSent(type);
-      if (type === 'yes') {
-        setTimeout(() => {
-          setLocation(`/tasks/${params.id}`);
-        }, 2000);
+    } catch (error) {
+      if (error instanceof ProposalExpiredError) {
+        setError(error.message);
+      } else {
+        setResponseError(error instanceof Error ? error.message : 'Could not save your response. Please try again.');
       }
-    } catch (err: any) {
-      console.error("Error saving response:", err);
-      alert("Could not save your response. Please try again.");
     } finally {
       setRespondendo(false);
     }
@@ -226,13 +99,13 @@ export function ProposalPage() {
     );
   }
 
-  if (error) {
+  if (error || !proposal) {
     return (
       <div style={{ minHeight: '100vh', background: '#1A1A1A', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
         <div style={{ textAlign: 'center', maxWidth: 400 }}>
           <div style={{ fontSize: 64, marginBottom: 16 }}>😕</div>
           <h1 style={{ fontFamily: 'Montserrat, sans-serif', fontWeight: 900, fontSize: 24, color: '#ffffff', marginBottom: 12 }}>
-            {error}
+            {error ?? 'Proposal not found'}
           </h1>
           <p style={{ fontFamily: 'Montserrat, sans-serif', color: '#cccccc', marginBottom: 24 }}>
             {isFirebaseConfigured
@@ -254,19 +127,19 @@ export function ProposalPage() {
     const mensagens = {
       yes: {
         title: "Great! Proposal confirmed.",
-        subtitle: "Welcome to the AI BORA family! We will be in touch within the next few hours.",
+        subtitle: "Your acceptance was recorded.",
         color: "#10B981",
         emoji: "🎉"
       },
       reschedule: {
         title: "No problem!",
-        subtitle: "We will review the proposal and adjust it to your needs. We will be in touch shortly.",
+        subtitle: "Your request for changes was recorded.",
         color: "#F25C05",
         emoji: "↩️"
       },
       not: {
         title: "Thanks for your time.",
-        subtitle: "If you change your mind, we will be here. Good luck with your business!",
+        subtitle: "Your response was recorded.",
         color: "#6B7280",
         emoji: "👋"
       }
@@ -414,6 +287,7 @@ export function ProposalPage() {
         <section style={{ textAlign: 'center', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: isMobile ? 24 : 40, padding: isMobile ? '40px 20px' : '80px 40px' }}>
           <h2 style={{ fontSize: isMobile ? 24 : 32, fontWeight: 900, marginBottom: 16, color: '#ffffff' }}>Ready to get started?</h2>
           <p style={{ color: '#cccccc', marginBottom: 48 }}>Choose one of the options below to continue.</p>
+          {responseError && <p role="alert" style={{ color: '#fca5a5', marginBottom: 20 }}>{responseError}</p>}
           
           <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', justifyContent: 'center', gap: 16 }}>
             <button 

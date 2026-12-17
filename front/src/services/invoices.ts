@@ -1,6 +1,7 @@
 import { db } from './firebase';
 import { collection, doc, setDoc, getDoc, updateDoc, query, where, getDocs, orderBy, limit } from 'firebase/firestore';
 import { generateCommission } from './commissions';
+import { generateId } from '../lib/ids';
 
 const IVA_RATE = 0.23;
 const PAYMENT_DAYS = 15;
@@ -75,15 +76,25 @@ export async function createInvoice(data: {
   proposalId?: string;
   taskId?: string;
 }): Promise<string> {
+  if (!Array.isArray(data.services) || !data.services.length || data.services.some(service =>
+    !service || typeof service.name !== 'string' || !service.name.trim() ||
+    typeof service.price !== 'number' || !Number.isFinite(service.price) || service.price <= 0
+  )) {
+    throw new Error('Add at least one service with a name and a positive price.');
+  }
+
+  const subtotalAmount = data.services.reduce((sum, s) => sum + s.price, 0);
+  const vatAmount = subtotalAmount * IVA_RATE;
+  const totalAmount = subtotalAmount + vatAmount;
+  if (!Number.isSafeInteger(Math.round(totalAmount * 10_000_000)) || Math.round(totalAmount * 10_000_000) <= 0) {
+    throw new Error('The invoice amount is outside the supported range.');
+  }
+
   const number = await generateInvoiceNumber();
   const dataEmissao = new Date();
   const dueDate = new Date(Date.now() + PAYMENT_DAYS * 24 * 60 * 60 * 1000);
   
-  const subtotalAmount = data.services.reduce((sum, s) => sum + s.price, 0);
-  const vatAmount = subtotalAmount * IVA_RATE;
-  const totalAmount = subtotalAmount + vatAmount;
-  
-  const id = 'fat-' + Math.random().toString(36).substring(2, 10);
+  const id = 'fat-' + generateId();
   
   const invoice: Omit<Invoice, 'id'> = {
     number,
@@ -93,7 +104,11 @@ export async function createInvoice(data: {
     clientTaxId: data.clientTaxId,
     clientAddress: data.clientAddress,
     clientCompany: data.clientCompany,
-    services: data.services,
+    services: data.services.map(({ name, price, description }) => ({
+      name: name.trim(),
+      price,
+      ...(description !== undefined ? { description } : {}),
+    })),
     subtotalAmount,
     vatAmount,
     totalAmount,
@@ -106,7 +121,9 @@ export async function createInvoice(data: {
     createdAt: new Date()
   };
   
-  await setDoc(doc(db, 'invoices', id), invoice);
+  await setDoc(doc(db, 'invoices', id), Object.fromEntries(
+    Object.entries(invoice).filter(([, value]) => value !== undefined),
+  ));
   return id;
 }
 

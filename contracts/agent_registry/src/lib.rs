@@ -1,5 +1,14 @@
 #![no_std]
-use soroban_sdk::{contract, contractimpl, contracttype, Address, Env, Map, String};
+use soroban_sdk::{contract, contractevent, contractimpl, contracttype, Address, Env, Map, String};
+
+const TTL_THRESHOLD: u32 = 50_000;
+const TTL_EXTEND: u32 = 100_000;
+
+#[contracttype]
+enum DataKey {
+    Admin,
+    Agent(Address),
+}
 
 #[contracttype]
 pub enum AgentService {
@@ -13,17 +22,50 @@ pub enum AgentService {
 pub struct Agent {
     pub address: Address,
     pub name: String,
-    pub services: Map<AgentService, i128>, // Service -> Price in USDC (stroops)
+    pub services: Map<AgentService, i128>, // Service price in Stellar base units
     pub total_earned: i128,
     pub active: bool,
+}
+
+#[contractevent(topics = ["agent", "registered"], data_format = "single-value")]
+pub struct AgentRegistered {
+    pub agent: Address,
+}
+
+#[contractevent(topics = ["agent", "rates"], data_format = "single-value")]
+pub struct AgentRatesUpdated {
+    pub agent: Address,
+}
+
+#[contractevent(topics = ["agent", "paid"], data_format = "vec")]
+pub struct AgentPaid {
+    pub agent: Address,
+    pub amount: i128,
+}
+
+#[contractevent(topics = ["agent", "disabled"], data_format = "single-value")]
+pub struct AgentDeactivated {
+    pub agent: Address,
 }
 
 #[contract]
 pub struct AgentRegistry;
 
+fn store_agent(env: &Env, key: &DataKey, agent: &Agent) {
+    let storage = env.storage().persistent();
+    storage.set(key, agent);
+    let target = TTL_EXTEND.min(env.storage().max_ttl());
+    let threshold = TTL_THRESHOLD.min(target);
+    storage.extend_ttl(key, threshold, target);
+    env.storage().instance().extend_ttl(threshold, target);
+}
+
 #[contractimpl]
 impl AgentRegistry {
-    /// Register a new agent with their services and rates
+    pub fn __constructor(env: Env, admin: Address) {
+        env.storage().instance().set(&DataKey::Admin, &admin);
+    }
+
     pub fn register_agent(
         env: Env,
         agent: Address,
@@ -32,80 +74,97 @@ impl AgentRegistry {
     ) {
         agent.require_auth();
 
-        let agent_data = Agent {
+        let key = DataKey::Agent(agent.clone());
+        assert!(
+            !env.storage().persistent().has(&key),
+            "Agent already registered"
+        );
+        let record = Agent {
             address: agent.clone(),
             name,
             services,
             total_earned: 0,
             active: true,
         };
-
-        env.storage().instance().set(&agent, &agent_data);
+        store_agent(&env, &key, &record);
+        AgentRegistered { agent }.publish(&env);
     }
 
-    /// Get agent information
     pub fn get_agent(env: Env, agent: Address) -> Option<Agent> {
-        env.storage().instance().get(&agent)
+        env.storage().persistent().get(&DataKey::Agent(agent))
     }
 
-    /// Update agent's service rates
     pub fn update_rates(env: Env, agent: Address, services: Map<AgentService, i128>) {
         agent.require_auth();
 
-        if let Some(mut agent_data) = env.storage().instance().get::<Address, Agent>(&agent) {
-            agent_data.services = services;
-            env.storage().instance().set(&agent, &agent_data);
+        let key = DataKey::Agent(agent.clone());
+        if let Some(mut record) = env.storage().persistent().get::<_, Agent>(&key) {
+            record.services = services;
+            store_agent(&env, &key, &record);
+            AgentRatesUpdated { agent }.publish(&env);
         }
     }
 
-    /// Record a payment to an agent (called by PaymentSplitter or directly)
-    pub fn record_payment(env: Env, payer: Address, agent: Address, amount: i128) {
-        payer.require_auth();
+    /// Record a settled payment reconciled by the registry admin.
+    pub fn record_payment(env: Env, admin: Address, agent: Address, amount: i128) {
+        let owner: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .expect("Admin not set");
+        assert!(
+            owner == admin,
+            "Only the registry admin can record payments"
+        );
+        owner.require_auth();
+        assert!(amount > 0, "Amount must be positive");
 
-        if let Some(mut agent_data) = env.storage().instance().get::<Address, Agent>(&agent) {
-            agent_data.total_earned += amount;
-            env.storage().instance().set(&agent, &agent_data);
-        }
+        let key = DataKey::Agent(agent.clone());
+        let mut record: Agent = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .expect("Agent not found");
+        record.total_earned = record
+            .total_earned
+            .checked_add(amount)
+            .expect("Earnings overflow");
+        store_agent(&env, &key, &record);
+        AgentPaid { agent, amount }.publish(&env);
     }
 
-    /// Deactivate an agent
     pub fn deactivate_agent(env: Env, agent: Address) {
         agent.require_auth();
 
-        if let Some(mut agent_data) = env.storage().instance().get::<Address, Agent>(&agent) {
-            agent_data.active = false;
-            env.storage().instance().set(&agent, &agent_data);
+        let key = DataKey::Agent(agent.clone());
+        if let Some(mut record) = env.storage().persistent().get::<_, Agent>(&key) {
+            record.active = false;
+            store_agent(&env, &key, &record);
+            AgentDeactivated { agent }.publish(&env);
         }
     }
 
-    /// Get price for a specific service from an agent
     pub fn get_service_price(env: Env, agent: Address, service: AgentService) -> i128 {
-        if let Some(agent_data) = env.storage().instance().get::<Address, Agent>(&agent) {
-            agent_data.services.get(service).unwrap_or(0)
-        } else {
-            0
-        }
+        Self::get_agent(env, agent)
+            .and_then(|record| record.services.get(service))
+            .unwrap_or(0)
     }
 
-    /// Calculate total earned by agent
     pub fn get_total_earned(env: Env, agent: Address) -> i128 {
-        if let Some(agent_data) = env.storage().instance().get::<Address, Agent>(&agent) {
-            agent_data.total_earned
-        } else {
-            0
-        }
+        Self::get_agent(env, agent).map_or(0, |record| record.total_earned)
     }
 }
 
 #[cfg(test)]
 mod test {
     use super::*;
-    use soroban_sdk::testutils::Address as _;
+    use soroban_sdk::testutils::{Address as _, Events as _};
 
     #[test]
     fn test_register_agent() {
         let env = Env::default();
-        let contract_id = env.register(AgentRegistry, ());
+        let admin = Address::generate(&env);
+        let contract_id = env.register(AgentRegistry, (&admin,));
         let client = AgentRegistryClient::new(&env, &contract_id);
 
         let agent_addr = Address::generate(&env);
@@ -130,14 +189,13 @@ mod test {
     #[test]
     fn test_record_payment() {
         let env = Env::default();
-        let contract_id = env.register(AgentRegistry, ());
+        let admin = Address::generate(&env);
+        let contract_id = env.register(AgentRegistry, (&admin,));
         let client = AgentRegistryClient::new(&env, &contract_id);
 
         let agent_addr = Address::generate(&env);
-        let payer = Address::generate(&env);
         let services = Map::new(&env);
 
-        env.mock_all_auths();
         env.mock_all_auths();
 
         client.register_agent(
@@ -146,7 +204,15 @@ mod test {
             &services,
         );
 
-        client.record_payment(&payer, &agent_addr, &5000000);
+        client.record_payment(&admin, &agent_addr, &5000000);
+        assert_eq!(
+            env.events()
+                .all()
+                .filter_by_contract(&contract_id)
+                .events()
+                .len(),
+            1
+        );
 
         let total = client.get_total_earned(&agent_addr);
         assert_eq!(total, 5000000);
@@ -156,9 +222,28 @@ mod test {
     }
 
     #[test]
+    fn payment_recording_checks_admin_positive_amount_and_overflow() {
+        let env = Env::default();
+        let admin = Address::generate(&env);
+        let contract_id = env.register(AgentRegistry, (&admin,));
+        let client = AgentRegistryClient::new(&env, &contract_id);
+        let agent = Address::generate(&env);
+        env.mock_all_auths();
+        client.register_agent(&agent, &String::from_str(&env, "Agent"), &Map::new(&env));
+
+        assert!(client.try_record_payment(&agent, &agent, &1).is_err());
+        assert!(client.try_record_payment(&admin, &agent, &0).is_err());
+        assert!(client.try_record_payment(&admin, &agent, &-1).is_err());
+        client.record_payment(&admin, &agent, &i128::MAX);
+        assert!(client.try_record_payment(&admin, &agent, &1).is_err());
+        assert_eq!(client.get_total_earned(&agent), i128::MAX);
+    }
+
+    #[test]
     fn test_service_prices() {
         let env = Env::default();
-        let contract_id = env.register(AgentRegistry, ());
+        let admin = Address::generate(&env);
+        let contract_id = env.register(AgentRegistry, (&admin,));
         let client = AgentRegistryClient::new(&env, &contract_id);
 
         let agent_addr = Address::generate(&env);

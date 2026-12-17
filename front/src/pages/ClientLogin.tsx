@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useLocation, useRoute } from 'wouter';
 import { Mail, ArrowRight, CheckCircle, AlertCircle, Loader } from 'lucide-react';
 import { signInWithCustomToken } from 'firebase/auth';
@@ -7,18 +7,22 @@ import { auth } from '../services/firebase';
 export default function ClientLoginPage() {
   const [match, params] = useRoute('/client/login/:token');
   const [, setLocation] = useLocation();
+  const requestedPath = new URLSearchParams(window.location.search).get('returnTo');
+  const returnTo = requestedPath && /^\/payment\/[A-Za-z0-9_-]{1,128}$/.test(requestedPath) ? requestedPath : null;
   
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(params?.token));
   const [error, setError] = useState<string | null>(null);
   const [emailInput, setEmailInput] = useState('');
   const [magicLinkSent, setMagicLinkSent] = useState(false);
   const [sending, setSending] = useState(false);
+  const attemptedToken = useRef<string | null>(null);
 
   useEffect(() => {
-    if (match && params?.token) {
-      handleTokenLogin(params.token);
-    }
-  }, [match, params]);
+    const token = params?.token;
+    if (!token || attemptedToken.current === token) return;
+    attemptedToken.current = token;
+    handleTokenLogin(token);
+  }, [params?.token]);
 
   const handleTokenLogin = async (token: string) => {
     setLoading(true);
@@ -47,7 +51,7 @@ export default function ClientLoginPage() {
         return;
       }
       await signInWithCustomToken(auth, result.customToken);
-      setLocation(`/c/${result.clientId}?logged=true`);
+      setLocation(returnTo || `/c/${result.clientId}?logged=true`, { replace: true });
     } catch (err) {
       console.error('Login error:', err);
       setError('Could not sign in. Please try again.');
@@ -60,17 +64,18 @@ export default function ClientLoginPage() {
     if (!emailInput.trim()) return;
     
     setSending(true);
+    setError(null);
     try {
       const response = await fetch(`${import.meta.env.VITE_API_URL || ''}/api/client-magic-link`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: emailInput })
+        body: JSON.stringify({ email: emailInput, ...(returnTo ? { returnTo } : {}) })
       });
       
       if (response.ok) {
         setMagicLinkSent(true);
       } else {
-        setError('Email not found. Contact us to get access.');
+        setError('Could not request a sign-in link. Please try again.');
       }
     } catch (err) {
       setError('Could not send link. Please try again.');
@@ -99,7 +104,7 @@ export default function ClientLoginPage() {
     );
   }
 
-  if (error && !match) {
+  if (error && match) {
     return (
       <div style={{ 
         minHeight: '100vh', 
@@ -124,7 +129,7 @@ export default function ClientLoginPage() {
           </h2>
           <p style={{ color: '#666', marginBottom: '24px' }}>{error}</p>
           <a 
-            href="/"
+            href={returnTo ? `/client/login?returnTo=${encodeURIComponent(returnTo)}` : '/client/login'}
             style={{
               display: 'inline-block',
               padding: '12px 24px',
@@ -135,7 +140,7 @@ export default function ClientLoginPage() {
               fontWeight: 600
             }}
           >
-            Back to home
+            Request a new link
           </a>
         </div>
       </div>
@@ -163,10 +168,10 @@ export default function ClientLoginPage() {
         }}>
           <CheckCircle size={48} color="#10b981" style={{ marginBottom: '16px' }} />
           <h2 style={{ fontSize: '18px', fontWeight: 700, color: '#1b1c1b', marginBottom: '12px' }}>
-            Link sent
+            Check your email
           </h2>
           <p style={{ color: '#666', marginBottom: '24px' }}>
-            We sent a sign-in link to your email. Click the link to open your client area.
+            If this address belongs to an active client account, you’ll receive a sign-in link.
           </p>
           <p style={{ color: '#888', fontSize: '14px' }}>
             The link is valid for 24 hours.
@@ -203,8 +208,9 @@ export default function ClientLoginPage() {
         </div>
 
         <form onSubmit={handleEmailSubmit}>
+          {error && <p role="alert" style={{ color: '#dc2626' }}>{error}</p>}
           <div style={{ marginBottom: '20px' }}>
-            <label style={{ 
+            <label htmlFor="client-login-email" style={{
               display: 'block', 
               fontSize: '13px', 
               fontWeight: 700, 
@@ -225,6 +231,7 @@ export default function ClientLoginPage() {
                 }} 
               />
               <input
+                id="client-login-email"
                 type="email"
                 value={emailInput}
                 onChange={(e) => setEmailInput(e.target.value)}

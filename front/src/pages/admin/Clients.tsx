@@ -1,11 +1,11 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useLayoutEffect, useRef } from "react";
 import { Play, Clock, Eye, CheckCircle, Phone, Mail, MapPin, Building, Calendar, FileText, Check, Image, Video, Layout, Send, BarChart3, PenTool, Sparkles, User, ExternalLink, Trash2, Edit, AlignJustify, Grid, Search, Filter, Target, Download } from "lucide-react";
 import { getCategoryLabel } from "../../utils/labels";
 import { listActiveSalesReps } from "../../services/salesReps";
-import * as XLSX from "xlsx";
 
 interface ClientsProps {
   clients: any[];
+  proposalLinks: ReadonlyMap<string, string>;
   salesReps: any[];
   search: string;
   onSearchChange: (v: string) => void;
@@ -23,7 +23,6 @@ interface ClientsProps {
   onSelectClient: (c: any) => void;
   onNewClient: () => void;
   onLinkProposal: (c: any) => void;
-  onViewProposal: (id: string) => void;
   onVerRecord: (id: string) => void;
   onEditProposal: (id: string) => void;
   onInvoice: (c: any) => void;
@@ -93,11 +92,29 @@ const SERVICE_TASKS: Record<string, { name: string; description: string; icon: a
   ],
 };
 
-export function Clients({ clients, salesReps, search, onSearchChange, filterCategory, onFilterCategoryChange, filterSource, filterResponse, sortBy, onSortByChange, sortOrder, onSortOrderChange, selectedClient, onSelectClient, onNewClient, onLinkProposal, onEdit, onInvoice, onDelete, onUpdateStage, onUpdateTasks }: ClientsProps) {
+export function Clients({ clients, proposalLinks, salesReps, search, onSearchChange, filterCategory, onFilterCategoryChange, filterSource, filterResponse, sortBy, onSortByChange, sortOrder, onSortOrderChange, selectedClient, onSelectClient, onNewClient, onLinkProposal, onEditProposal, onEdit, onInvoice, onDelete, onUpdateStage, onUpdateTasks }: ClientsProps) {
   const [isMobile, setIsMobile] = useState(false);
   const [viewMode, setViewMode] = useState<"cards" | "table">(() => {
     return (localStorage.getItem("clientesViewMode") as "cards" | "table") || "cards";
   });
+  const backButton = useRef<HTMLButtonElement>(null);
+  const clientButtons = useRef(new Map<string, HTMLButtonElement>());
+  const openedClient = useRef<string | null>(null);
+
+  useLayoutEffect(() => {
+    if (selectedClient) {
+      openedClient.current = selectedClient.id;
+      backButton.current?.focus();
+    } else if (openedClient.current) {
+      clientButtons.current.get(openedClient.current)?.focus();
+      openedClient.current = null;
+    }
+  }, [selectedClient?.id]);
+
+  const trackClientButton = (id: string, element: HTMLButtonElement | null) => {
+    if (element) clientButtons.current.set(id, element);
+    else clientButtons.current.delete(id);
+  };
 
   const toggleViewMode = () => {
     const newMode = viewMode === "cards" ? "table" : "cards";
@@ -148,38 +165,29 @@ export function Clients({ clients, salesReps, search, onSearchChange, filterCate
     });
   }, [clients, search, filterCategory, filterSource, filterResponse, filterSalesRep, filterDataDesde, filterDataHasta, sortBy, sortOrder]);
 
-  // Export helpers
-  const exportarExcelFiltered = () => {
-    const data = clientsFiltered.map(c => ({
-      name: c.name || '', email: c.email || '', mobile: c.mobile || '', taxId: c.taxId || '',
-      company: c.company || '', website: c.website || '', address: c.address || '',
-      postalCode: c.postalCode || '', city: c.city || '', category: c.category || '',
-      source: c.source || '', stage: c.stage || '', salesRepNotes: c.salesRepNotes || '',
-      lastContactDate: c.lastContactDate || '',
-      services: Array.isArray(c.services) ? c.services.join('; ') : (c.services || '')
-    }));
-    const ws = XLSX.utils.json_to_sheet(data);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Clients");
-    const fecha = new Date().toISOString().split('T')[0];
-    XLSX.writeFile(wb, `clients_filtered_${fecha}.xlsx`);
+  const exportClients = async (records: typeof clients, label: 'filtered' | 'backup') => {
+    try {
+      const { default: writeWorkbook } = await import('write-excel-file/browser');
+      const headers = [
+        'name', 'email', 'mobile', 'taxId', 'company', 'website', 'address', 'postalCode',
+        'city', 'category', 'source', 'stage', 'salesRepNotes', 'lastContactDate', 'services',
+      ];
+      const rows = records.map(client => [
+        client.name, client.email, client.mobile, client.taxId, client.company, client.website,
+        client.address, client.postalCode, client.city, client.category, client.source, client.stage,
+        client.salesRepNotes, client.lastContactDate,
+        Array.isArray(client.services) ? client.services.join('; ') : client.services,
+      ].map(value => String(value ?? '')));
+      const fileName = `clients_${label}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      await writeWorkbook([headers, ...rows], { sheet: 'Clients' }).toFile(fileName);
+    } catch (error) {
+      console.error('Could not export clients:', error);
+      alert('Could not export clients. Please try again.');
+    }
   };
 
-  const exportarBackupTotal = () => {
-    const data = clients.map(c => ({
-      name: c.name || '', email: c.email || '', mobile: c.mobile || '', taxId: c.taxId || '',
-      company: c.company || '', website: c.website || '', address: c.address || '',
-      postalCode: c.postalCode || '', city: c.city || '', category: c.category || '',
-      source: c.source || '', stage: c.stage || '', salesRepNotes: c.salesRepNotes || '',
-      lastContactDate: c.lastContactDate || '',
-      services: Array.isArray(c.services) ? c.services.join('; ') : (c.services || '')
-    }));
-    const ws = XLSX.utils.json_to_sheet(data);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Clients");
-    const fecha = new Date().toISOString().split('T')[0];
-    XLSX.writeFile(wb, `clients_backup_${fecha}.xlsx`);
-  };
+  const exportarExcelFiltered = () => exportClients(clientsFiltered, 'filtered');
+  const exportarBackupTotal = () => exportClients(clients, 'backup');
 
   // Alias for backwards compatibility
   const filtered = clientsFiltered;
@@ -195,6 +203,7 @@ export function Clients({ clients, salesReps, search, onSearchChange, filterCate
     const currentStage = getStageInfo(selectedClient.stage || "started");
     const StageIcon = currentStage.icon;
     const salesRepName = getSalesRepName(selectedClient.salesRepId);
+    const proposalLink = proposalLinks.get(selectedClient.proposalId);
 
     const getTasksFromServices = () => {
       const services = selectedClient.services || [];
@@ -231,7 +240,7 @@ export function Clients({ clients, salesReps, search, onSearchChange, filterCate
     return (
       <div style={{ fontFamily: 'Montserrat, sans-serif' }}>
         <div style={{ marginBottom: 24 }}>
-          <button onClick={() => onSelectClient(null)} style={{ padding: '12px 16px', borderRadius: 12, backgroundColor: '#fff', color: '#1b1c1b', border: '1px solid #e5e7eb', fontSize: 13, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
+          <button ref={backButton} aria-label="Back to client list" onClick={() => onSelectClient(null)} style={{ padding: '12px 16px', borderRadius: 12, backgroundColor: '#fff', color: '#1b1c1b', border: '1px solid #e5e7eb', fontSize: 13, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
             ← Back
           </button>
         </div>
@@ -250,6 +259,7 @@ export function Clients({ clients, salesReps, search, onSearchChange, filterCate
                     {getCategoryLabel(selectedClient.category)}
                   </span>
                   <button
+                    aria-label={`Advance client stage. Current stage: ${currentStage.label}`}
                     onClick={() => { 
                       const currentIndex = PROCESSOS.findIndex(p => p.id === (selectedClient.stage || "started")); 
                       const nextIndex = (currentIndex + 1) % PROCESSOS.length; 
@@ -336,17 +346,17 @@ export function Clients({ clients, salesReps, search, onSearchChange, filterCate
               <div style={{ display: 'grid', gap: 16 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ color: '#8e7165', fontSize: 13, fontWeight: 600 }}>Number</span>
-                  <a href={`/admin/quote?edit=${selectedClient.proposalId}`} target="_blank" style={{ color: '#F25C05', fontWeight: 800, fontSize: 14, textDecoration: 'none' }}>{selectedClient.proposalNumber}</a>
+                  <button onClick={() => onEditProposal(selectedClient.proposalId)} aria-label={`Edit proposal ${selectedClient.proposalNumber}`} style={{ color: '#F25C05', fontWeight: 800, fontSize: 14, textDecoration: 'none' }}>{selectedClient.proposalNumber}</button>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ color: '#8e7165', fontSize: 13, fontWeight: 600 }}>Amount</span>
                   <span style={{ color: '#1b1c1b', fontWeight: 900, fontSize: 20 }}>{selectedClient.proposalAmount?.toLocaleString()} €</span>
                 </div>
-                <div style={{ marginTop: 12 }}>
-                  <a href={`/p/${selectedClient.proposalId}`} target="_blank" style={{ width: '100%', padding: '14px', borderRadius: 12, backgroundColor: '#1b1c1b', color: '#fff', fontSize: 12, fontWeight: 800, textDecoration: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 48 }}>
+                {proposalLink && <div style={{ marginTop: 12 }}>
+                  <a href={proposalLink} target="_blank" rel="noopener noreferrer" style={{ width: '100%', padding: '14px', borderRadius: 12, backgroundColor: '#1b1c1b', color: '#fff', fontSize: 12, fontWeight: 800, textDecoration: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 48 }}>
                     <FileText size={16} /> View proposal online
                   </a>
-                </div>
+                </div>}
               </div>
             ) : (
               <div style={{ textAlign: 'center', padding: 24 }}>
@@ -439,6 +449,8 @@ export function Clients({ clients, salesReps, search, onSearchChange, filterCate
                   <div key={index} style={{ borderRadius: 20, padding: 20, border: `2px solid ${task.concluida ? '#10B981' : '#f3f4f6'}`, backgroundColor: task.concluida ? '#f0fdf4' : '#fff', transition: 'all 0.2s' }}>
                     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16, marginBottom: 20 }}>
                       <button
+                        aria-label={`Mark ${task.name} complete`}
+                        aria-pressed={Boolean(task.concluida)}
                         onClick={() => toggleTask(index)}
                         style={{ width: 28, height: 28, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', border: task.concluida ? 'none' : '2px solid #e5e7eb', backgroundColor: task.concluida ? '#10B981' : '#fff' }}
                       >
@@ -504,7 +516,7 @@ export function Clients({ clients, salesReps, search, onSearchChange, filterCate
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginBottom: 32, alignItems: 'center' }}>
         <div style={{ flex: '1 1 300px', backgroundColor: '#fff', borderRadius: 20, padding: '4px 16px', display: 'flex', alignItems: 'center', boxShadow: '0 4px 12px rgba(0,0,0,0.02)', border: '1px solid rgba(0,0,0,0.02)' }}>
           <Search size={18} color="#8e7165" />
-          <input 
+          <input aria-label="Search clients" className="focus-visible:ring-2 focus-visible:ring-orange-600"
             placeholder="Search by name, email, company, tax ID or phone…" 
             value={search} 
             onChange={(e) => onSearchChange(e.target.value)} 
@@ -515,7 +527,7 @@ export function Clients({ clients, salesReps, search, onSearchChange, filterCate
         {/* Filtro Vendedor */}
         <div style={{ backgroundColor: '#fff', borderRadius: 20, padding: '4px 16px', display: 'flex', alignItems: 'center', boxShadow: '0 4px 12px rgba(0,0,0,0.02)', border: '1px solid rgba(0,0,0,0.02)', minWidth: 200 }}>
           <User size={18} color="#8e7165" />
-          <select value={filterSalesRep} onChange={(e) => setFilterSalesRep(e.target.value)} style={{ width: '100%', border: 'none', padding: '14px', fontSize: 13, fontWeight: 700, outline: 'none', color: '#5a4137', background: 'transparent' }}>
+          <select aria-label="Filter by sales rep" className="focus-visible:ring-2 focus-visible:ring-orange-600" value={filterSalesRep} onChange={(e) => setFilterSalesRep(e.target.value)} style={{ width: '100%', border: 'none', padding: '14px', fontSize: 13, fontWeight: 700, outline: 'none', color: '#5a4137', background: 'transparent' }}>
             <option value="all">All sales reps</option>
             {salesRepsList.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
           </select>
@@ -524,7 +536,7 @@ export function Clients({ clients, salesReps, search, onSearchChange, filterCate
         {/* Filtro Categoria */}
         <div style={{ backgroundColor: '#fff', borderRadius: 20, padding: '4px 16px', display: 'flex', alignItems: 'center', boxShadow: '0 4px 12px rgba(0,0,0,0.02)', border: '1px solid rgba(0,0,0,0.02)' }}>
           <Filter size={18} color="#8e7165" />
-          <select value={filterCategory} onChange={(e) => onFilterCategoryChange(e.target.value)} style={{ width: '100%', border: 'none', padding: '14px', fontSize: 13, fontWeight: 700, outline: 'none', color: '#5a4137', background: 'transparent' }}>
+          <select aria-label="Filter by client category" className="focus-visible:ring-2 focus-visible:ring-orange-600" value={filterCategory} onChange={(e) => onFilterCategoryChange(e.target.value)} style={{ width: '100%', border: 'none', padding: '14px', fontSize: 13, fontWeight: 700, outline: 'none', color: '#5a4137', background: 'transparent' }}>
             <option value="all">Category: All</option>
             <option value="client">Client</option>
             <option value="potential">Lead</option>
@@ -535,13 +547,13 @@ export function Clients({ clients, salesReps, search, onSearchChange, filterCate
         {/* Filtro Ordenar */}
         <div style={{ backgroundColor: '#fff', borderRadius: 20, padding: '4px 16px', display: 'flex', alignItems: 'center', boxShadow: '0 4px 12px rgba(0,0,0,0.02)', border: '1px solid rgba(0,0,0,0.02)' }}>
           <BarChart3 size={18} color="#8e7165" />
-          <select value={sortBy} onChange={(e) => onSortByChange(e.target.value)} style={{ width: '100%', border: 'none', padding: '14px', fontSize: 13, fontWeight: 700, outline: 'none', color: '#5a4137', background: 'transparent' }}>
+          <select aria-label="Sort clients by" className="focus-visible:ring-2 focus-visible:ring-orange-600" value={sortBy} onChange={(e) => onSortByChange(e.target.value)} style={{ width: '100%', border: 'none', padding: '14px', fontSize: 13, fontWeight: 700, outline: 'none', color: '#5a4137', background: 'transparent' }}>
             <option value="createdAt">Sort: Date</option>
             <option value="name">Sort: Name</option>
           </select>
         </div>
         
-        <button 
+        <button aria-label={sortOrder === "asc" ? "Change ascending order to descending" : "Change descending order to ascending"}
           onClick={() => onSortOrderChange(sortOrder === "asc" ? "desc" : "asc")} 
           style={{ padding: '14px 20px', borderRadius: 20, border: '1px solid rgba(0,0,0,0.02)', backgroundColor: '#fff', cursor: 'pointer', fontWeight: 800, color: '#F25C05', fontSize: 16, boxShadow: '0 4px 12px rgba(0,0,0,0.02)' }}
         >
@@ -553,11 +565,11 @@ export function Clients({ clients, salesReps, search, onSearchChange, filterCate
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginBottom: 24 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <span style={{ fontSize: 12, fontWeight: 700, color: '#5a4137' }}>From:</span>
-          <input type="date" value={filterDataDesde} onChange={(e) => setFilterDataDesde(e.target.value)} style={{ padding: '10px 14px', borderRadius: 12, border: '1px solid #e5e7eb', fontSize: 13 }} />
+          <input aria-label="Filter from date" type="date" value={filterDataDesde} onChange={(e) => setFilterDataDesde(e.target.value)} style={{ padding: '10px 14px', borderRadius: 12, border: '1px solid #e5e7eb', fontSize: 13 }} />
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <span style={{ fontSize: 12, fontWeight: 700, color: '#5a4137' }}>To:</span>
-          <input type="date" value={filterDataHasta} onChange={(e) => setFilterDataHasta(e.target.value)} style={{ padding: '10px 14px', borderRadius: 12, border: '1px solid #e5e7eb', fontSize: 13 }} />
+          <input aria-label="Filter to date" type="date" value={filterDataHasta} onChange={(e) => setFilterDataHasta(e.target.value)} style={{ padding: '10px 14px', borderRadius: 12, border: '1px solid #e5e7eb', fontSize: 13 }} />
         </div>
         <button onClick={() => { setFilterDataDesde(''); setFilterDataHasta(''); }} style={{ padding: '10px 14px', borderRadius: 12, border: '1px solid #e5e7eb', background: '#fff', fontSize: 12, fontWeight: 600, color: '#666', cursor: 'pointer' }}>Clear dates</button>
         
@@ -602,10 +614,13 @@ export function Clients({ clients, salesReps, search, onSearchChange, filterCate
             <tbody>
               {filtered.map((c) => {
                 const salesRep = salesReps.find(v => v.id === c.salesRepId);
+                const proposalLink = proposalLinks.get(c.proposalId);
                 return (
                 <tr key={c.id} style={{ borderBottom: '1px solid #f3f4f6', transition: 'background 0.2s' }}>
                   <td style={{ padding: '12px 16px' }}>
                     <button 
+                      ref={element => trackClientButton(c.id, element)}
+                      aria-label={`Open client record for ${c.name}`}
                       onClick={() => onSelectClient(c)}
                       style={{ background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left', fontWeight: 700, color: '#1b1c1b', fontSize: 13 }}
                     >
@@ -664,8 +679,10 @@ export function Clients({ clients, salesReps, search, onSearchChange, filterCate
                     ) : <span style={{ color: '#ccc', fontSize: 11 }}>—</span>}
                   </td>
                   <td style={{ padding: '12px 16px' }}>
-                    {c.proposalId ? (
-                      <a href={`/p/${c.proposalId}`} target="_blank" style={{ fontSize: 10, color: '#3498DB', textDecoration: 'none', fontWeight: 600 }}>View →</a>
+                    {proposalLink ? (
+                      <a href={proposalLink} target="_blank" rel="noopener noreferrer" aria-label={`View proposal for ${c.name}`} style={{ fontSize: 10, color: '#3498DB', textDecoration: 'none', fontWeight: 600 }}>View →</a>
+                    ) : c.proposalId ? (
+                      <button aria-label={`Edit linked proposal for ${c.name}`} onClick={() => onEditProposal(c.proposalId)} style={{ fontSize: 10, color: '#F25C05', fontWeight: 600 }}>Edit</button>
                     ) : <span style={{ color: '#ccc', fontSize: 11 }}>—</span>}
                   </td>
                   <td style={{ padding: '12px 16px' }}>
@@ -685,6 +702,7 @@ export function Clients({ clients, salesReps, search, onSearchChange, filterCate
                   <td style={{ padding: '12px 16px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                     <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
                       <button 
+                        aria-label={`Edit client ${c.name}`}
                         onClick={(e) => { e.stopPropagation(); onEdit(c); }} 
                         title="Edit" 
                         style={{ padding: '6px 10px', borderRadius: 6, backgroundColor: '#3b82f6', color: '#fff', border: 'none', cursor: 'pointer', fontSize: 11, fontWeight: 600 }}
@@ -692,6 +710,7 @@ export function Clients({ clients, salesReps, search, onSearchChange, filterCate
                         Edit
                       </button>
                       <button 
+                        aria-label={`Delete client ${c.name}`}
                         onClick={(e) => { e.stopPropagation(); if (confirm('Delete this client?')) onDelete(c.id); }} 
                         title="Delete" 
                         style={{ padding: '6px 10px', borderRadius: 6, backgroundColor: '#ef4444', color: '#fff', border: 'none', cursor: 'pointer', fontSize: 11, fontWeight: 600 }}
@@ -760,6 +779,7 @@ export function Clients({ clients, salesReps, search, onSearchChange, filterCate
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, width: isMobile ? '100%' : 'auto' }}>
                 {!c.proposalId && (
                   <button 
+                    aria-label={`Create proposal for ${c.name}`}
                     onClick={(e) => { e.stopPropagation(); window.open(`/admin/quote?client=${c.id}`, '_blank'); }}
                     style={{ flex: 1, padding: '12px 16px', borderRadius: 12, backgroundColor: '#F25C05', color: '#fff', border: 'none', fontSize: 12, fontWeight: 800, cursor: 'pointer' }}
                   >
@@ -767,18 +787,22 @@ export function Clients({ clients, salesReps, search, onSearchChange, filterCate
                   </button>
                 )}
                 <button 
+                  ref={element => trackClientButton(c.id, element)}
+                  aria-label={`Manage client ${c.name}`}
                   onClick={(e) => { e.stopPropagation(); onSelectClient(c); }}
                   style={{ flex: 1, padding: '12px 20px', borderRadius: 12, backgroundColor: '#1b1c1b', color: '#fff', border: 'none', fontSize: 12, fontWeight: 800, cursor: 'pointer' }}
                 >
                   Manage
                 </button>
                 <button 
+                  aria-label={`Edit client ${c.name}`}
                   onClick={(e) => { e.stopPropagation(); onEdit(c); }}
                   style={{ width: 44, height: 44, borderRadius: 12, backgroundColor: '#fcf9f7', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                 >
                   <Edit size={18} color="#F25C05" />
                 </button>
                 <button 
+                  aria-label={`Delete client ${c.name}`}
                   onClick={(e) => { e.stopPropagation(); if(confirm("Delete this client?")) onDelete(c.id); }}
                   style={{ width: 44, height: 44, borderRadius: 12, backgroundColor: 'rgba(220, 38, 38, 0.05)', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                 >

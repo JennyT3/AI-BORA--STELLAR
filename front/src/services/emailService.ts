@@ -1,6 +1,6 @@
 import { auth } from './firebase';
 
-const API_URL = import.meta.env.VITE_API_URL || '/api/send-email';
+const API_URL = `${import.meta.env.VITE_API_URL || ''}/api/send-email`;
 
 export async function sendEmail(to: string, templateId: string, templateData: any) {
   try {

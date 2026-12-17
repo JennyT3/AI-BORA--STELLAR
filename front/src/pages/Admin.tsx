@@ -2,12 +2,14 @@ import { useState, useEffect } from "react";
 import { useLocation } from "wouter";
 import { Sidebar } from "../components/admin/Sidebar";
 import { AdminHeader } from "../components/admin/AdminHeader";
+import { StaffPasskeySettings } from "../components/admin/StaffPasskeySettings";
 import { Dashboard } from "./admin/Dashboard";
 import { Proposals } from "./admin/Proposals";
 import { Clients } from "./admin/Clients";
 import { TasksKanban } from "./admin/TasksKanban";
 import { useAuth } from "../hooks/useAuth";
 import { useAdminData } from "../hooks/useAdminData";
+import { staffPasskeyError, supportsStaffPasskeys } from "../services/staffPasskeys";
 import type { ClientStage } from "../types";
 import { ClientFormModal } from "../components/admin/ClientFormModal";
 import { InvoiceModal } from "../components/admin/InvoiceModal";
@@ -16,12 +18,104 @@ import { Bot, Home, GraduationCap, ExternalLink, MessageCircle, X, Send } from "
 type AdminTab = "dashboard" | "proposals" | "clients" | "tasks";
 
 export function Admin() {
+  const [error, setError] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [signingIn, setSigningIn] = useState<'password' | 'passkey' | null>(null);
+  const { currentUser, logout, login, loginWithPasskey, loading: authLoading } = useAuth();
+  const passkeysSupported = supportsStaffPasskeys();
+
+  const handleSignIn = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (signingIn) return;
+    setSigningIn('password');
+    setError('');
+    try {
+      if (!await login(email.trim(), password)) {
+        setError('This account does not have staff access.');
+      }
+    } catch {
+      setError('Could not sign in. Check your email and password.');
+    } finally {
+      setPassword('');
+      setSigningIn(null);
+    }
+  };
+
+  const handlePasskeySignIn = async () => {
+    if (signingIn) return;
+    setSigningIn('passkey');
+    setError('');
+    try {
+      if (!await loginWithPasskey()) setError('This account does not have staff access.');
+    } catch (cause) {
+      setError(staffPasskeyError(cause, 'sign-in'));
+    } finally {
+      setSigningIn(null);
+    }
+  };
+
+  if (authLoading) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#F8F7F4' }}>
+        <div style={{ width: 40, height: 40, border: '3px solid rgba(242, 92, 5, 0.1)', borderTop: '3px solid #F25C05', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
+        <style>{`@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }`}</style>
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return (
+      <div style={{ minHeight: "100vh", background: "linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #0f172a 100%)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+        <div style={{ backgroundColor: "rgba(30, 41, 59, 0.9)", backdropFilter: "blur(20px)", borderRadius: 24, padding: 48, maxWidth: 400, width: "100%", border: "1px solid rgba(242, 92, 5, 0.3)" }}>
+          <div style={{ textAlign: "center", marginBottom: 32 }}>
+            <img src="/logo.png" alt="AI BORA" style={{ height: 48, marginBottom: 16 }} />
+            <h1 style={{ fontFamily: "Montserrat, sans-serif", fontWeight: 900, fontSize: 24, color: "#fff", marginBottom: 8 }}>
+              AI <span style={{ color: "#F25C05" }}>BORA</span> Admin
+            </h1>
+            <p style={{ fontFamily: "Montserrat, sans-serif", fontSize: 14, color: "#94a3b8" }}>B2B Sales with Stellar Payments</p>
+          </div>
+
+          {passkeysSupported && (
+            <button
+              type="button"
+              disabled={Boolean(signingIn)}
+              onClick={handlePasskeySignIn}
+              className="mb-6 w-full rounded-lg border border-slate-400 px-4 py-3 font-bold text-white disabled:opacity-60"
+            >
+              Sign in with a passkey
+            </button>
+          )}
+          <form onSubmit={handleSignIn} className="grid gap-3 text-white">
+            <label htmlFor="staff-email">Staff email</label>
+            <input id="staff-email" type="email" autoComplete="username" required value={email} onChange={event => setEmail(event.target.value)} className="rounded-lg border border-slate-400 bg-slate-900 px-3 py-2" />
+            <label htmlFor="staff-password">Password</label>
+            <input id="staff-password" type="password" autoComplete="current-password" required value={password} onChange={event => setPassword(event.target.value)} className="rounded-lg border border-slate-400 bg-slate-900 px-3 py-2" />
+            <button type="submit" disabled={Boolean(signingIn)} className="mt-3 rounded-lg bg-orange-700 px-4 py-3 font-bold disabled:opacity-60">
+              Sign in with password
+            </button>
+          </form>
+          <p role="status" className={signingIn ? 'mt-4 text-sm text-slate-200' : 'sr-only'}>
+            {signingIn === 'passkey' ? 'Follow your device’s instructions to sign in.' : signingIn === 'password' ? 'Signing in…' : ''}
+          </p>
+          {error && <p role="alert" style={{ color: "#f87171", fontSize: 13, marginTop: 16, textAlign: "center" }}>{error}</p>}
+        </div>
+      </div>
+    );
+  }
+
+  return <AdminDashboard key={`${currentUser.id}:${currentUser.role}`} currentUser={currentUser} logout={logout} />;
+}
+
+interface AdminDashboardProps {
+  currentUser: NonNullable<ReturnType<typeof useAuth>['currentUser']>;
+  logout: () => Promise<void>;
+}
+
+function AdminDashboard({ currentUser, logout }: AdminDashboardProps) {
   const [activeTab, setActiveTab] = useState<AdminTab>("dashboard");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [error, setError] = useState("");
   const [isMobile, setIsMobile] = useState(false);
-  const [passkeyAuth, setPasskeyAuth] = useState<boolean | null>(null);
-  const [userName, setUserName] = useState("");
   const [showChatbot, setShowChatbot] = useState(false);
   const [chatMessage, setChatMessage] = useState("");
   const [chatMessages, setChatMessages] = useState<{role: 'user' | 'bot', text: string}[]>([
@@ -29,20 +123,6 @@ export function Admin() {
   ]);
 
   const [, navigate] = useLocation();
-
-  useEffect(() => {
-    const name = localStorage.getItem('aibora_user_name') || '';
-    const company = localStorage.getItem('aibora_company_name') || '';
-    setUserName(name || company || 'Admin');
-  }, []);
-
-  useEffect(() => {
-    const checkPasskey = () => {
-      const hasPasskey = localStorage.getItem('aibora_passkey_user');
-      setPasskeyAuth(!!hasPasskey);
-    };
-    checkPasskey();
-  }, []);
 
   useEffect(() => {
     const checkMobile = () => {
@@ -56,49 +136,11 @@ export function Admin() {
     return () => window.removeEventListener('resize', checkMobile);
   }, []);
 
-  const { authenticated, currentUser, logout, loading: authLoading } = useAuth();
-
-  const passkeyUserId = typeof window !== 'undefined' ? localStorage.getItem('aibora_passkey_id') : null;
-  const effectiveUserId = currentUser?.id || passkeyUserId || 'passkey_user';
-
-  const admin = useAdminData({ currentUserId: effectiveUserId });
+  const admin = useAdminData({ currentUserId: currentUser.id });
 
   useEffect(() => {
-    if (authenticated || passkeyAuth) {
-      admin.loadAll();
-    }
-  }, [authenticated, passkeyAuth]);
-
-  const handlePasskeyAuth = async () => {
-    if (!window.PublicKeyCredential) {
-      setError('WebAuthn not supported. Please use a modern browser.');
-      return;
-    }
-
-    setError('');
-    try {
-      const challenge = new Uint8Array(32);
-      crypto.getRandomValues(challenge);
-
-      const credential = await navigator.credentials.get({
-        publicKey: { challenge, timeout: 60000, userVerification: 'preferred' }
-      });
-
-      if (credential) {
-        localStorage.setItem('aibora_passkey_user', 'true');
-        setPasskeyAuth(true);
-        admin.loadAll();
-      }
-    } catch (err: any) {
-      if (err.name === 'NotAllowedError') setError('Authentication cancelled.');
-      else if (err.name === 'InvalidStateError') {
-        setError('No passkey found. Create an account first.');
-        setTimeout(() => window.location.href = '/register', 2000);
-      } else {
-        setError('Authentication failed.');
-      }
-    }
-  };
+    admin.loadAll();
+  }, []);
 
   const handleChatSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -120,40 +162,6 @@ export function Admin() {
       setChatMessages(prev => [...prev, { role: 'bot', text: response }]);
     }, 500);
   };
-
-  if (authLoading || authenticated === null) {
-    return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#F8F7F4' }}>
-        <div style={{ width: 40, height: 40, border: '3px solid rgba(242, 92, 5, 0.1)', borderTop: '3px solid #F25C05', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
-        <style>{`@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }`}</style>
-      </div>
-    );
-  }
-
-  if (!authenticated && !passkeyAuth) {
-    return (
-      <div style={{ minHeight: "100vh", background: "linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #0f172a 100%)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
-        <div style={{ backgroundColor: "rgba(30, 41, 59, 0.9)", backdropFilter: "blur(20px)", borderRadius: 24, padding: 48, maxWidth: 400, width: "100%", border: "1px solid rgba(242, 92, 5, 0.3)" }}>
-          <div style={{ textAlign: "center", marginBottom: 32 }}>
-            <img src="/logo.png" alt="AI BORA" style={{ height: 48, marginBottom: 16 }} />
-            <h1 style={{ fontFamily: "Montserrat, sans-serif", fontWeight: 900, fontSize: 24, color: "#fff", marginBottom: 8 }}>
-              AI <span style={{ color: "#F25C05" }}>BORA</span> Admin
-            </h1>
-            <p style={{ fontFamily: "Montserrat, sans-serif", fontSize: 14, color: "#94a3b8" }}>B2B Sales with Stellar Payments</p>
-          </div>
-          
-          <button onClick={handlePasskeyAuth} style={{ width: "100%", padding: 14, borderRadius: 12, background: "linear-gradient(135deg, #F25C05 0%, #F22283 100%)", color: "#fff", border: "none", fontWeight: 700, cursor: "pointer", fontSize: 14, marginBottom: 12 }}>
-            Sign in with Passkey
-          </button>
-          <a href="/register" style={{ width: "100%", padding: 14, borderRadius: 12, background: "transparent", color: "#fff", border: "2px solid rgba(255,255,255,0.2)", fontWeight: 600, cursor: "pointer", fontSize: 14, textDecoration: "none", textAlign: "center", display: "block" }}>
-            Create Account
-          </a>
-
-          {error && <p style={{ color: "#f87171", fontSize: 13, marginTop: 16, textAlign: "center" }}>{error}</p>}
-        </div>
-      </div>
-    );
-  }
 
   const sidebarWidth = isMobile ? 0 : (sidebarCollapsed ? 80 : 240);
 
@@ -306,8 +314,8 @@ export function Admin() {
           setActiveTab(tab as AdminTab);
           if (isMobile) setSidebarCollapsed(true);
         }}
-        userName={currentUser?.name || userName}
-        onLogout={() => logout("admin")}
+        userName={currentUser.name}
+        onLogout={logout}
         proposalCount={admin.proposals.length}
         clientCount={admin.clients.length}
         collapsed={sidebarCollapsed}
@@ -326,9 +334,9 @@ export function Admin() {
         width: isMobile ? '100%' : `calc(100% - ${sidebarWidth}px)`
       }}>
         <AdminHeader 
-          userName={currentUser?.name || userName} 
-          userRole="ADMIN"
-          onLogout={() => logout("admin")}
+          userName={currentUser.name}
+          userRole={currentUser.role === 'admin' ? 'ADMIN' : 'SALES REP'}
+          onLogout={logout}
           onToggleSidebar={() => setSidebarCollapsed(!sidebarCollapsed)}
           isMobile={isMobile}
           onNavigate={(tab) => setActiveTab(tab as any)}
@@ -344,13 +352,14 @@ export function Admin() {
             <>
               <div style={{ marginBottom: 24 }}>
                 <h1 style={{ fontSize: 'clamp(20px, 3vw, 28px)', fontWeight: 900, color: '#1A1A1A', marginBottom: 8, fontFamily: 'Montserrat' }}>
-                  Welcome, {userName}
+                  Welcome, {currentUser.name}
                 </h1>
                 <p style={{ color: '#666', fontSize: 14, margin: 0, fontFamily: 'Montserrat' }}>
                   Manage proposals, payments, and AI agent flows
                 </p>
               </div>
 
+              <StaffPasskeySettings uid={currentUser.id} />
               <QuickLinks />
               <FlowCard />
               <SampleProposalCard />
@@ -386,13 +395,15 @@ export function Admin() {
               onMarkSent={admin.handleMarkSent}
               onRegistrarResponse={admin.handleRegistrarResponse}
               onRefresh={admin.loadProposals}
-              onEditQuote={id => navigate(`/admin/quote?edit=${id}`)}
             />
           )}
 
           {activeTab === "clients" && (
             <Clients
               clients={admin.clients}
+              proposalLinks={new Map(admin.proposals.flatMap(proposal => proposal.accessToken
+                ? [[proposal.id, `/proposal/${encodeURIComponent(proposal.accessToken)}`] as const]
+                : []))}
               salesReps={admin.salesReps}
               search={admin.clientSearch}
               onSearchChange={admin.setClientSearch}
@@ -410,7 +421,6 @@ export function Admin() {
               onSelectClient={admin.setSelectedClient}
               onNewClient={() => { admin.setClientFormData({ name: "", email: "", mobile: "", taxId: "", address: "", category: "curious", notes: "" }); admin.setShowClientForm(true); }}
               onLinkProposal={admin.handleLinkProposal}
-              onViewProposal={id => window.open(`/p/${id}`, "_blank")}
               onVerRecord={id => { const c = admin.clients.find(x => x.id === id); if (c) admin.setSelectedClient(c); }}
               onEditProposal={id => { admin.handleEdit(id); setActiveTab("proposals"); }}
               onInvoice={c => admin.openInvoice(c)}
@@ -440,7 +450,8 @@ export function Admin() {
               tasks={admin.tasks}
               clients={admin.clients}
               salesReps={admin.salesReps}
-              isAdmin={true}
+              isAdmin={currentUser.role === 'admin'}
+              salesRepId={currentUser.role === 'salesRep' ? currentUser.id : undefined}
               onRefresh={admin.loadTasks}
               onVerRecord={(id) => { const c = admin.clients.find(x => x.id === id); if (c) admin.setSelectedClient(c); setActiveTab('clients'); }}
             />

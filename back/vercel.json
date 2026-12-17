@@ -1,3 +1,18 @@
 {
-  "outputDirectory": "."
+  "framework": null,
+  "git": {
+    "deploymentEnabled": { "fix/repository-issues-no-deploy": false }
+  },
+  "buildCommand": "",
+  "outputDirectory": "public",
+  "headers": [
+    {
+      "source": "/api/:path*",
+      "headers": [{ "key": "Cache-Control", "value": "no-store" }]
+    }
+  ],
+  "functions": {
+    "api/stellar-pay.ts": { "maxDuration": 120 },
+    "api/\\[endpoint\\].ts": { "maxDuration": 75 }
+  }
 }

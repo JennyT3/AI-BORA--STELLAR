@@ -1,9 +1,8 @@
-import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import React, { useId, useLayoutEffect, useRef, useState } from 'react';
+import { motion } from 'framer-motion';
 import { X, Plus, Trash2, Send, CheckCircle } from 'lucide-react';
-import { createRequest } from '../services/requests';
-import { createClient } from '../services/firebase';
-import { sendQuoteConfirmation } from '../services/emailService';
+import { generateAccessToken } from '../lib/ids';
+import { ModalDialog } from './ModalDialog';
 
 const REDES_SOCIAIS = [
   { id: 'instagram', name: 'Instagram', color: '#E1306C', svg: `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>` },
@@ -29,6 +28,11 @@ interface Props {
 export function QuoteModal({ isOpen, onClose, selectedServices }: Props) {
   const [step, setStep] = useState<'form' | 'success'>('form');
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const titleId = useId();
+  const successHeading = useRef<HTMLHeadingElement>(null);
+  const submission = useRef<{ payload: string; id: string } | null>(null);
+  const submitting = useRef(false);
   const [marcas, setMarcas] = useState<Marca[]>([{ name: '', social: [] }]);
   const salesRepIdFromUrl = new URLSearchParams(window.location.search).get('salesRep') || '';
   const [formData, setFormData] = useState({
@@ -40,6 +44,10 @@ export function QuoteModal({ isOpen, onClose, selectedServices }: Props) {
     notes: '',
     salesRepId: salesRepIdFromUrl,
   });
+
+  useLayoutEffect(() => {
+    if (isOpen && step === 'success') successHeading.current?.focus();
+  }, [isOpen, step]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     setFormData(prev => ({ ...prev, [e.target.id]: e.target.value }));
@@ -56,85 +64,62 @@ export function QuoteModal({ isOpen, onClose, selectedServices }: Props) {
       return { ...m, social };
     }));
 
-  const handleSubmit = async () => {
-    if (!formData.name.trim() || !formData.phone.trim()) return;
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!canSubmit || submitting.current) return;
+    submitting.current = true;
     setLoading(true);
+    setError('');
     try {
-      // Create client record in Firestore
-      const clientId = await createClient({
-        name: formData.name,
-        ...(formData.email && { email: formData.email }),
-        mobile: formData.phone,
-        ...(formData.company && { company: formData.company }),
-        ...(formData.website && { website: formData.website }),
-        ...(formData.salesRepId && { salesRepId: formData.salesRepId }),
-        category: 'potential',
-        source: 'Simulador',
-        createdAt: new Date().toISOString(),
-      });
-
-      await createRequest({
-        name: formData.name,
-        phone: formData.phone,
-        company: formData.company,
-        email: formData.email,
-        website: formData.website,
-        notes: formData.notes,
+      const fields = {
+        ...formData,
+        name: formData.name.trim(),
+        phone: formData.phone.trim(),
+        email: formData.email.trim().toLowerCase(),
         services: selectedServices.map(s => s.name),
-        marcas: marcas.filter(m => m.name.trim()),
-        source: 'Simulador',
-        clientId: clientId,
-        ...(formData.salesRepId && { salesRepId: formData.salesRepId }),
-      });
-
-      // Google Script fallback removed as per user request
-
-      setStep('success');
-
-      if (formData.email) {
-        sendQuoteConfirmation(
-          formData.email,
-          formData.name,
-          selectedServices.map(s => s.name)
-        ).catch(() => {});
+        marcas: marcas.filter(m => m.name.trim()).map(m => ({ ...m, name: m.name.trim() })),
+      };
+      const payload = JSON.stringify(fields);
+      if (submission.current?.payload !== payload) {
+        submission.current = { payload, id: generateAccessToken() };
       }
-    } catch (err: any) {
-      alert('Failed to send: ' + err.message);
+      const response = await fetch(`${import.meta.env.VITE_API_URL || ''}/api/quote-request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...fields, submissionId: submission.current.id }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || result?.success !== true) {
+        throw new Error(typeof result?.error === 'string' ? result.error : 'Could not send your request. Please try again.');
+      }
+      submission.current = null;
+      setStep('success');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not send your request. Please try again.');
+    } finally {
+      submitting.current = false;
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   const handleClose = () => {
+    if (submitting.current) return;
     onClose();
-    setTimeout(() => {
-      setStep('form');
-      setFormData({ name: '', phone: '', company: '', email: '', website: '', notes: '', salesRepId: '' });
-      setMarcas([{ name: '', social: [] }]);
-    }, 300);
+    setStep('form');
+    setError('');
+    setFormData({ name: '', phone: '', company: '', email: '', website: '', notes: '', salesRepId: salesRepIdFromUrl });
+    setMarcas([{ name: '', social: [] }]);
   };
 
-  const canSubmit = formData.name.trim() && formData.phone.trim() && formData.email.trim();
+  const canSubmit = Boolean(formData.name.trim() && formData.phone.trim() && formData.email.trim() && selectedServices.length);
+
+  if (!isOpen) return null;
 
   return (
-    <AnimatePresence>
-      {isOpen && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          onClick={handleClose}
-          style={{
-            position: 'fixed', inset: 0, zIndex: 9999,
-            backgroundColor: 'rgba(0,0,0,0.6)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            padding: 16, backdropFilter: 'blur(4px)',
-          }}
-        >
+    <ModalDialog onClose={handleClose} labelledBy={titleId} style={{ backgroundColor: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }}>
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 20 }}
-            onClick={e => e.stopPropagation()}
             style={{
               backgroundColor: '#ffffff', borderRadius: 20,
               width: '100%', maxWidth: 560,
@@ -147,7 +132,7 @@ export function QuoteModal({ isOpen, onClose, selectedServices }: Props) {
                 <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', delay: 0.1 }}>
                   <CheckCircle size={64} color="#10B981" style={{ margin: '0 auto 24px' }} />
                 </motion.div>
-                <h2 style={{ fontFamily: 'Montserrat, sans-serif', fontWeight: 900, fontSize: 24, color: '#1A1A1A', marginBottom: 12 }}>
+                <h2 id={titleId} ref={successHeading} tabIndex={-1} style={{ fontFamily: 'Montserrat, sans-serif', fontWeight: 900, fontSize: 24, color: '#1A1A1A', marginBottom: 12 }}>
                   Request sent! 🎉
                 </h2>
                 <p style={{ fontFamily: 'Montserrat, sans-serif', fontSize: 14, color: '#666', lineHeight: 1.6, marginBottom: 32 }}>
@@ -171,19 +156,20 @@ export function QuoteModal({ isOpen, onClose, selectedServices }: Props) {
                   position: 'sticky', top: 0, backgroundColor: '#fff', zIndex: 1, borderRadius: '20px 20px 0 0',
                 }}>
                   <div>
-                    <h2 style={{ fontFamily: 'Montserrat, sans-serif', fontWeight: 900, fontSize: 20, color: '#1A1A1A', margin: '0 0 4px' }}>
+                    <h2 id={titleId} style={{ fontFamily: 'Montserrat, sans-serif', fontWeight: 900, fontSize: 20, color: '#1A1A1A', margin: '0 0 4px' }}>
                       Request a quote
                     </h2>
                     <p style={{ fontFamily: 'Montserrat, sans-serif', fontSize: 12, color: '#888', margin: 0 }}>
                       {selectedServices.length} service{selectedServices.length !== 1 ? 's' : ''} selected
                     </p>
                   </div>
-                  <button onClick={handleClose} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, color: '#666' }}>
+                  <button data-dialog-focus aria-label="Close quote request" disabled={loading} onClick={handleClose} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, color: '#666' }}>
                     <X size={20} />
                   </button>
                 </div>
 
-                <div style={{ padding: 24 }}>
+                <form onSubmit={handleSubmit} style={{ padding: 24 }}>
+                  <fieldset disabled={loading} style={{ minWidth: 0, margin: 0, padding: 0, border: 0 }}>
                   <div style={{
                     backgroundColor: '#F5F2F0', borderRadius: 12, padding: 16, marginBottom: 24,
                     display: 'flex', flexWrap: 'wrap', gap: 6,
@@ -201,54 +187,55 @@ export function QuoteModal({ isOpen, onClose, selectedServices }: Props) {
 
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
                     <div>
-                      <label style={{ fontFamily: 'Montserrat, sans-serif', fontSize: 11, fontWeight: 700, color: '#1A1A1A', display: 'block', marginBottom: 6 }}>
+                      <label htmlFor="name" style={{ fontFamily: 'Montserrat, sans-serif', fontSize: 11, fontWeight: 700, color: '#1A1A1A', display: 'block', marginBottom: 6 }}>
                         Name <span style={{ color: '#F22283' }}>*</span>
                       </label>
-                      <input id="name" value={formData.name} onChange={handleChange} placeholder="Your name"
+                      <input id="name" autoComplete="name" required maxLength={120} value={formData.name} onChange={handleChange} placeholder="Your name"
                         style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid #ddd', fontFamily: 'Montserrat, sans-serif', fontSize: 13, boxSizing: 'border-box' }} />
                     </div>
                     <div>
-                      <label style={{ fontFamily: 'Montserrat, sans-serif', fontSize: 11, fontWeight: 700, color: '#1A1A1A', display: 'block', marginBottom: 6 }}>
+                      <label htmlFor="phone" style={{ fontFamily: 'Montserrat, sans-serif', fontSize: 11, fontWeight: 700, color: '#1A1A1A', display: 'block', marginBottom: 6 }}>
                         Mobile <span style={{ color: '#F22283' }}>*</span>
                       </label>
-                      <input id="phone" value={formData.phone} onChange={handleChange} placeholder="+351 9XX XXX XXX"
+                      <input id="phone" type="tel" autoComplete="tel" required maxLength={40} value={formData.phone} onChange={handleChange} placeholder="+351 9XX XXX XXX"
                         style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid #ddd', fontFamily: 'Montserrat, sans-serif', fontSize: 13, boxSizing: 'border-box' }} />
                     </div>
                   </div>
 
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
                     <div>
-                      <label style={{ fontFamily: 'Montserrat, sans-serif', fontSize: 11, fontWeight: 700, color: '#1A1A1A', display: 'block', marginBottom: 6 }}>Company</label>
-                      <input id="company" value={formData.company} onChange={handleChange} placeholder="Business name"
+                      <label htmlFor="company" style={{ fontFamily: 'Montserrat, sans-serif', fontSize: 11, fontWeight: 700, color: '#1A1A1A', display: 'block', marginBottom: 6 }}>Company</label>
+                      <input id="company" autoComplete="organization" maxLength={160} value={formData.company} onChange={handleChange} placeholder="Business name"
                         style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid #ddd', fontFamily: 'Montserrat, sans-serif', fontSize: 13, boxSizing: 'border-box' }} />
                     </div>
                     <div>
-                      <label style={{ fontFamily: 'Montserrat, sans-serif', fontSize: 11, fontWeight: 700, color: '#1A1A1A', display: 'block', marginBottom: 6 }}>Email</label>
-                      <input id="email" value={formData.email} onChange={handleChange} placeholder="you@example.com"
+                      <label htmlFor="email" style={{ fontFamily: 'Montserrat, sans-serif', fontSize: 11, fontWeight: 700, color: '#1A1A1A', display: 'block', marginBottom: 6 }}>Email <span style={{ color: '#F22283' }}>*</span></label>
+                      <input id="email" type="email" autoComplete="email" required maxLength={254} value={formData.email} onChange={handleChange} placeholder="you@example.com"
                         style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid #ddd', fontFamily: 'Montserrat, sans-serif', fontSize: 13, boxSizing: 'border-box' }} />
                     </div>
                   </div>
 
                   <div style={{ marginBottom: 24 }}>
-                    <label style={{ fontFamily: 'Montserrat, sans-serif', fontSize: 11, fontWeight: 700, color: '#1A1A1A', display: 'block', marginBottom: 6 }}>Notes</label>
-                    <textarea id="notes" value={formData.notes} onChange={handleChange}
+                    <label htmlFor="notes" style={{ fontFamily: 'Montserrat, sans-serif', fontSize: 11, fontWeight: 700, color: '#1A1A1A', display: 'block', marginBottom: 6 }}>Notes</label>
+                    <textarea id="notes" maxLength={2000} value={formData.notes} onChange={handleChange}
                       placeholder="Describe your business, specific needs, or services you did not find in the list..."
                       rows={3}
                       style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid #ddd', fontFamily: 'Montserrat, sans-serif', fontSize: 13, resize: 'vertical', boxSizing: 'border-box' }} />
                   </div>
 
                   <div style={{ marginBottom: 24 }}>
-                    <label style={{ fontFamily: 'Montserrat, sans-serif', fontSize: 11, fontWeight: 700, color: '#1A1A1A', display: 'block', marginBottom: 6 }}>Website</label>
-                    <input id="website" value={formData.website || ''} onChange={handleChange} placeholder="https://www.yourcompany.com"
+                    <label htmlFor="website" style={{ fontFamily: 'Montserrat, sans-serif', fontSize: 11, fontWeight: 700, color: '#1A1A1A', display: 'block', marginBottom: 6 }}>Website</label>
+                    <input id="website" autoComplete="url" maxLength={300} value={formData.website} onChange={handleChange} placeholder="https://www.yourcompany.com"
                       style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid #ddd', fontFamily: 'Montserrat, sans-serif', fontSize: 13, boxSizing: 'border-box' }} />
                   </div>
 
                   <div style={{ marginBottom: 24 }}>
-                    <label style={{ fontFamily: 'Montserrat, sans-serif', fontSize: 11, fontWeight: 700, color: '#1A1A1A', display: 'block', marginBottom: 6 }}>
+                    <label htmlFor="salesRepId" style={{ fontFamily: 'Montserrat, sans-serif', fontSize: 11, fontWeight: 700, color: '#1A1A1A', display: 'block', marginBottom: 6 }}>
                       Who referred you? <span style={{ fontSize: 10, color: '#999', fontWeight: 400 }}>(optional)</span>
                     </label>
                     <input 
                       id="salesRepId" 
+                      maxLength={120}
                       value={formData.salesRepId} 
                       onChange={handleChange} 
                       placeholder="Partner name or code"
@@ -261,7 +248,7 @@ export function QuoteModal({ isOpen, onClose, selectedServices }: Props) {
                       <label style={{ fontFamily: 'Montserrat, sans-serif', fontSize: 11, fontWeight: 700, color: '#1A1A1A' }}>
                         Brands / businesses
                       </label>
-                      <button onClick={addMarca} style={{
+                      <button type="button" onClick={addMarca} disabled={marcas.length >= 10} style={{
                         display: 'flex', alignItems: 'center', gap: 4,
                         fontFamily: 'Montserrat, sans-serif', fontSize: 11, fontWeight: 600,
                         color: '#F22283', background: 'none', border: '1px solid #F22283',
@@ -276,12 +263,14 @@ export function QuoteModal({ isOpen, onClose, selectedServices }: Props) {
                         <div style={{ display: 'flex', gap: 8, marginBottom: 12, alignItems: 'center' }}>
                           <input
                             value={marca.name}
+                            aria-label={`Brand name ${i + 1}`}
+                            maxLength={120}
                             onChange={e => updateMarcaName(i, e.target.value)}
                             placeholder={`Brand name ${i + 1}`}
                             style={{ flex: 1, padding: '8px 12px', borderRadius: 8, border: '1px solid #ddd', fontFamily: 'Montserrat, sans-serif', fontSize: 12 }}
                           />
                           {marcas.length > 1 && (
-                            <button onClick={() => removeMarca(i)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#dc2626', padding: 4 }}>
+                            <button type="button" aria-label={`Remove brand ${i + 1}`} onClick={() => removeMarca(i)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#dc2626', padding: 4 }}>
                               <Trash2 size={14} />
                             </button>
                           )}
@@ -294,7 +283,7 @@ export function QuoteModal({ isOpen, onClose, selectedServices }: Props) {
                           {REDES_SOCIAIS.map(rede => {
                             const sel = marca.social.includes(rede.id);
                             return (
-                              <button key={rede.id} onClick={() => toggleRede(i, rede.id)} style={{
+                              <button type="button" key={rede.id} aria-pressed={sel} onClick={() => toggleRede(i, rede.id)} style={{
                                 display: 'flex', alignItems: 'center', gap: 6,
                                 padding: '6px 12px', borderRadius: 20, cursor: 'pointer',
                                 fontFamily: 'Montserrat, sans-serif', fontSize: 11, fontWeight: 600,
@@ -313,8 +302,9 @@ export function QuoteModal({ isOpen, onClose, selectedServices }: Props) {
                     ))}
                   </div>
 
+                  {error && <p role="alert" style={{ marginBottom: 12, color: '#b91c1c' }}>{error}</p>}
                   <button
-                    onClick={handleSubmit}
+                    type="submit"
                     disabled={!canSubmit || loading}
                     style={{
                       width: '100%', padding: '16px', borderRadius: 12,
@@ -332,12 +322,11 @@ export function QuoteModal({ isOpen, onClose, selectedServices }: Props) {
                   <p style={{ fontFamily: 'Montserrat, sans-serif', fontSize: 10, color: '#aaa', textAlign: 'center', marginTop: 10 }}>
                     Reply within 24h • No obligation
                   </p>
-                </div>
+                  </fieldset>
+                </form>
               </>
             )}
           </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+    </ModalDialog>
   );
 }

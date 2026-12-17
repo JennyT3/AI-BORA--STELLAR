@@ -16,8 +16,8 @@ Live app: https://ai-bora-stellar.vercel.app
 
 ## What it does
 
-- **Agent payments (XLM).** An AI agent pays a provider a fixed price per service: marketing plan 0.05, sales script 0.03, contract draft 0.10 XLM. Each payment carries the memo `hash(AI-BORA:<service>)`.
-- **Client invoices (USDC).** A client pays an invoice in testnet USDC from the Freighter wallet. The API submits the payment and calls `PaymentSplitter`, which splits it 70% company / 30% collaborator.
+- **Agent payments (XLM).** An AI agent pays a provider a fixed price per service: marketing plan 0.05, sales script 0.03, contract draft 0.10 XLM. The CLI creates an order ID per purchase and verifies the on-chain payment against its order memo. The browser demo uses service memos to display recent payments.
+- **Client invoices (USDC).** An authenticated client pays an invoice in testnet USDC from the Freighter wallet. The API records the confirmed payment and calls `PaymentSplitter` for invoices with a collaborator. The contract sends 70% to the company and 30% to the collaborator. The company retains the full amount when there is no collaborator.
 - **Proposals.** The API anchors a proposal PDF hash on `ProposalRegistry`; `/verify/:hash` reads it back to check a document.
 - **Pollar.** Provisions a custodial wallet for collaborators so they can receive their 30% share.
 
@@ -42,7 +42,9 @@ flowchart LR
 
 Horizon: `https://horizon-testnet.stellar.org` · Soroban RPC: `https://soroban-testnet.stellar.org`
 
-### Smart contracts (Stellar testnet)
+### Existing testnet deployments
+
+Use the [contract deployment guide](docs/deploy-contracts.md) to deploy and verify the current interfaces before enabling contract writes. The published legacy instances below are useful for inspecting historical transactions.
 
 | Contract | Purpose | Address |
 |---|---|---|
@@ -62,7 +64,7 @@ docs/        Contract notes and screenshots
 
 ## Run locally
 
-**Prerequisites:** Node.js 20 or 22+ (CI uses Node 22), npm. Rust (stable) only for the contract tests.
+**Prerequisites** are Node.js 22.12 or later, npm, and stable Rust for contract tests. CI uses Node 22.
 
 1. **Clone**
    ```bash
@@ -88,11 +90,11 @@ docs/        Contract notes and screenshots
    |---|---|
    | [`front/.env.example`](front/.env.example) | `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`, `VITE_FIREBASE_MEASUREMENT_ID`, `VITE_API_URL`, `VITE_POLLAR_PUBLIC_KEY`, `VITE_USDC_ISSUER`, `VITE_VENDOR_PUBLIC` |
    | [`back/.env.example`](back/.env.example) | `VENDOR_SECRET`, `VENDOR_PUBLIC`, `STELLAR_ADMIN_SECRET`, `STELLAR_ADMIN_PUBLIC`, `USDC_ISSUER`, `PROPOSAL_REGISTRY_CONTRACT`, `PAYMENT_SPLITTER_CONTRACT`, `USDC_CONTRACT_ID`, `AGENT_REGISTRY_CONTRACT`, `INTERNAL_API_KEY`, `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`, `RESEND_API_KEY`, `POLLAR_SECRET_KEY`, `APP_URL`, `ALLOWED_ORIGINS` |
-   | [`ai/.env.example`](ai/.env.example) | `CLIENT_SECRET`, `VENDOR_PUBLIC` |
+   | [`ai/.env.example`](ai/.env.example) | `CLIENT_SECRET`, `VENDOR_PUBLIC`, `API_URL` |
 
    You can open the landing page and agent demo without Firebase configuration. Visit `/quote` to create a demo proposal and open its link in the same browser. Demo proposals and responses are stored in that browser. Add a valid Firebase web config to `front/.env.local` to use Firebase-backed features such as invoices and the admin panel.
 
-   Leave `VITE_API_URL` empty locally so Vite proxies `/api` to `http://localhost:3001`.
+   Leave `VITE_API_URL` empty locally so Vite proxies `/api` to `http://127.0.0.1:3001`.
 
 4. **Start the front**
    ```bash
@@ -102,8 +104,9 @@ docs/        Contract notes and screenshots
 
 5. **Start the API** (needed for invoices, proposals and verification)
    ```bash
-   npx vercel dev --cwd back --listen 3001
+   npm --prefix back run dev
    ```
+   The local server runs the checked-in API handlers and reads `back/.env.local` when present. Open `/api/ping` on the Vite URL to check the proxy. Set `BACKEND_PORT` in both shells if port 3001 is busy.
 
 ## Get a funded testnet account
 
@@ -121,9 +124,33 @@ Use testnet accounts only. Never commit secret keys.
 
 **From the command line** (`ai/agent.ts` pays the three services in XLM on testnet):
 ```bash
-# ai/.env: CLIENT_SECRET=S... (funded testnet account), VENDOR_PUBLIC=G...
+# Set CLIENT_SECRET, VENDOR_PUBLIC and API_URL in ai/.env.
 npm --prefix ai start
 ```
+
+## API and deployment
+
+| Route | Purpose |
+| --- | --- |
+| `GET /api/ping`, `GET /api/bare` | Health checks |
+| `POST /api/client-magic-link`, `POST /api/client-login-validate` | Client sign-in |
+| `POST /api/staff-passkey` | Enroll staff passkeys and verify assertions for Firebase staff sign-in |
+| `GET /api/stellar-pay`, `POST /api/stellar-pay` | Authenticated invoice checkout, submission and confirmation |
+| `POST /api/verify-payment` | Validate a confirmed agent payment for a service and order |
+| `POST /api/public-proposal` | Open and respond to a proposal via its active access token |
+| `POST /api/quote-request` | Submit a service quote request from the public simulator |
+| `POST /api/anchor-proposal`, `GET /api/verify-proposal` | Anchor proposal hashes and verify documents |
+| `POST /api/pollar-register`, `POST /api/pollar-verify` | Register and verify collaborator wallets |
+| `POST /api/send-email`, `POST /api/task-approve` | Notifications and task decisions |
+| `POST /api/set-admin-claim`, `POST /api/sign-and-submit` | Privileged administration and contract signing |
+
+The API builds three functions from `back/api/`. One function routes requests to the handlers in `back/handlers/`, and staff passkeys and invoice settlement have dedicated functions. The existing `/api/*` URLs work with the local API server as well.
+
+Set the API project's Vercel Root Directory to `back` and use `back/vercel.json` with the Other framework preset. The function durations in that file assume [Fluid compute](https://vercel.com/docs/functions/configuring-functions/duration). For the web project, use `front` as the Root Directory with its Vite preset and `front/vercel.json`. The repository-root `vercel.json` supports a web project configured with the repository itself as root.
+
+After deploying, check `/api/ping` on the API origin and then on the web origin. Both should return the API's JSON response. Install [Freighter](https://www.freighter.app/) before paying an invoice and switch it to Stellar testnet.
+
+See the [environment reference](docs/environment.md) and [contribution guide](CONTRIBUTING.md) for configuration and local checks.
 
 ## Other commands
 

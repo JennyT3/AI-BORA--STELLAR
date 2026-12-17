@@ -179,16 +179,12 @@ export function Dashboard({ stats, proposals, requests, clients, onExport, onNew
         <div style={{ backgroundColor: "#ffffff", borderRadius: 24, padding: 32, boxShadow: "0px 20px 40px rgba(90, 65, 55, 0.04)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
             <h3 style={{ fontSize: 16, fontWeight: 900, color: "#1b1c1b" }}>Recent enquiries</h3>
-            <button onClick={() => onNavigate("requests")} style={{ fontSize: 12, color: "#F25C05", background: "none", border: "none", cursor: "pointer", fontWeight: 800 }}>View all</button>
           </div>
           <div style={{ display: "grid", gap: 12 }}>
             {requests.slice(0, 3).map(s => (
               <div 
                 key={s.id} 
-                onClick={() => onNavigate("requests")}
-                style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px", backgroundColor: "#fcf9f7", borderRadius: 16, cursor: 'pointer', transition: 'all 0.2s' }}
-                onMouseEnter={e => e.currentTarget.style.backgroundColor = '#f0edeb'}
-                onMouseLeave={e => e.currentTarget.style.backgroundColor = '#fcf9f7'}
+                style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px", backgroundColor: "#fcf9f7", borderRadius: 16 }}
               >
                 <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                   <div style={{ width: 36, height: 36, borderRadius: 10, background: "rgba(0,0,0,0.05)", display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -211,33 +207,35 @@ export function Dashboard({ stats, proposals, requests, clients, onExport, onNew
         <div style={{ backgroundColor: "#ffffff", borderRadius: 24, padding: 32, boxShadow: "0px 20px 40px rgba(90, 65, 55, 0.04)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
             <h3 style={{ fontSize: 16, fontWeight: 900, color: "#1b1c1b" }}>Recent proposals</h3>
-            <button onClick={() => onNavigate("proposals")} style={{ fontSize: 12, color: "#F25C05", background: "none", border: "none", cursor: "pointer", fontWeight: 800 }}>View all</button>
+            <button aria-label="View all proposals" onClick={() => onNavigate("proposals")} style={{ fontSize: 12, color: "#F25C05", background: "none", border: "none", cursor: "pointer", fontWeight: 800 }}>View all</button>
           </div>
           <div style={{ display: "grid", gap: 12 }}>
             {proposals.slice(0, 3).map(p => {
               const badge = getProposalStatusBadge(p);
               return (
-                <div 
+                <button
+                  type="button"
                   key={p.id} 
+                  aria-label={`View proposals for ${p.client || p.quoteNumber || 'client'}`}
                   onClick={() => onNavigate("proposals")}
-                  style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px", backgroundColor: "#fcf9f7", borderRadius: 16, cursor: 'pointer', transition: 'all 0.2s' }}
+                  style={{ display: "flex", justifyContent: "space-between", alignItems: "center", textAlign: "left", padding: "16px", backgroundColor: "#fcf9f7", borderRadius: 16, border: "none", cursor: 'pointer', transition: 'all 0.2s' }}
                   onMouseEnter={e => e.currentTarget.style.backgroundColor = '#f0edeb'}
                   onMouseLeave={e => e.currentTarget.style.backgroundColor = '#fcf9f7'}
                 >
-                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                    <div style={{ width: 36, height: 36, borderRadius: 10, background: "rgba(242, 92, 5, 0.05)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  <span style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <span style={{ width: 36, height: 36, borderRadius: 10, background: "rgba(242, 92, 5, 0.05)", display: "flex", alignItems: "center", justifyContent: "center" }}>
                       <FileText size={18} color="#F25C05" />
-                    </div>
-                    <div>
-                      <div style={{ fontWeight: 800, color: "#1b1c1b", fontSize: 14 }}>{p.quoteNumber}</div>
-                      <div style={{ fontSize: 11, color: "#94a3b8", fontWeight: 600 }}>{p.client}</div>
-                    </div>
-                  </div>
-                  <div style={{ textAlign: "right" }}>
-                    <div style={{ fontWeight: 900, color: "#1b1c1b", fontSize: 14 }}>{p.amount?.toLocaleString()} USDC</div>
-                    <div style={{ fontSize: 9, fontWeight: 900, color: badge.textColor, textTransform: 'uppercase' }}>{badge.text}</div>
-                  </div>
-                </div>
+                    </span>
+                    <span>
+                      <span style={{ display: "block", fontWeight: 800, color: "#1b1c1b", fontSize: 14 }}>{p.quoteNumber}</span>
+                      <span style={{ display: "block", fontSize: 11, color: "#94a3b8", fontWeight: 600 }}>{p.client}</span>
+                    </span>
+                  </span>
+                  <span style={{ textAlign: "right" }}>
+                    <span style={{ display: "block", fontWeight: 900, color: "#1b1c1b", fontSize: 14 }}>{p.amount?.toLocaleString()} USDC</span>
+                    <span style={{ display: "block", fontSize: 9, fontWeight: 900, color: badge.textColor, textTransform: 'uppercase' }}>{badge.text}</span>
+                  </span>
+                </button>
               );
             })}
           </div>

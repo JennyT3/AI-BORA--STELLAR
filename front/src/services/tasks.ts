@@ -1,4 +1,4 @@
-import { db } from './firebase';
+import { auth, db } from './firebase';
 import { collection, doc, setDoc, getDoc, updateDoc, deleteDoc, query, where, getDocs, orderBy, limit } from 'firebase/firestore';
 import { generateId } from './firebase';
 import { createInvoice } from './invoices';
@@ -229,11 +229,7 @@ export async function approveTaskDelivery(taskId: string): Promise<void> {
   const task = await getTask(taskId);
   if (!task) return;
 
-  await updateTask(taskId, {
-    status: 'approved',
-    reviewNote: 'Approved by admin',
-    dataApproval: new Date().toISOString()
-  });
+  await approveTask(taskId);
 
   await createNotification({
     type: 'task_approved',
@@ -337,10 +333,21 @@ export async function assignTask(
 }
 
 export async function approveTask(taskId: string): Promise<void> {
-  await updateTask(taskId, {
-    status: 'approved',
-    dataApproval: new Date().toISOString()
+  const user = auth.currentUser;
+  if (!user) throw new Error('Sign in as an admin to approve a task.');
+
+  const response = await fetch((import.meta.env.VITE_API_URL || '') + '/api/task-approve', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer ' + await user.getIdToken(),
+    },
+    body: JSON.stringify({ taskId, action: 'approve' }),
   });
+  if (!response.ok) {
+    const result = await response.json().catch(() => null);
+    throw new Error(result?.error || 'Task approval failed.');
+  }
 }
 
 export async function approveTaskByClient(clientId: string, taskId: string): Promise<{ success: boolean; error?: string }> {

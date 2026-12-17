@@ -3,6 +3,10 @@
     "rules": "back/firestore.rules"
   },
   "emulators": {
+    "auth": {
+      "port": 9099,
+      "host": "127.0.0.1"
+    },
     "firestore": {
       "port": 8091,
       "host": "localhost"

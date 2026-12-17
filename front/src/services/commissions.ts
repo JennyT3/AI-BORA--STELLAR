@@ -1,4 +1,5 @@
 import { db } from './firebase';
+import { generateId } from '../lib/ids';
 import { collection, doc, setDoc, query, where, getDocs, updateDoc } from 'firebase/firestore';
 
 export interface Commission {
@@ -38,7 +39,7 @@ export async function generateCommission(
 ): Promise<string> {
   const percentuais = calculateCommissions(saleData.saleAmount);
   
-  const id = 'com-' + Math.random().toString(36).substring(2, 10);
+  const id = 'com-' + generateId();
   
   const commission: Omit<Commission, 'id'> = {
     invoiceId,

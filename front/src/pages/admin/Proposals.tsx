@@ -1,13 +1,13 @@
 import { getStatusColor, getStatusLabel } from "../../utils/labels";
 import { theme } from "../../styles/theme";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 
 interface ProposalsProps {
   proposals: any[];
   loading: boolean;
   editingId: string | null;
   editData: any;
-  onEdit: (p: any) => void;
+  onEdit: (id: string) => void;
   onSave: (id: string) => void;
   onCancel: () => void;
   onUpdateEditData: (data: any) => void;
@@ -15,11 +15,35 @@ interface ProposalsProps {
   onMarkSent: (p: any) => void;
   onRegistrarResponse: (p: any) => void;
   onRefresh: () => void;
-  onEditQuote: (id: string) => void;
 }
 
-export function Proposals({ proposals, loading, editingId, editData, onSave, onCancel, onUpdateEditData, onDelete, onMarkSent, onRegistrarResponse, onRefresh, onEditQuote }: ProposalsProps) {
+export function Proposals({ proposals, loading, editingId, editData, onEdit, onSave, onCancel, onUpdateEditData, onDelete, onMarkSent, onRegistrarResponse, onRefresh }: ProposalsProps) {
   const [isMobile, setIsMobile] = useState(false);
+  const [status, setStatus] = useState('');
+  const clientInput = useRef<HTMLInputElement>(null);
+  const editButtons = useRef(new Map<string, HTMLButtonElement>());
+  const editedProposal = useRef<string | null>(null);
+
+  useLayoutEffect(() => {
+    if (loading) return;
+    if (editingId) {
+      editedProposal.current = editingId;
+      clientInput.current?.focus();
+    } else if (editedProposal.current) {
+      editButtons.current.get(editedProposal.current)?.focus();
+      editedProposal.current = null;
+    }
+  }, [editingId, loading]);
+
+  const copyProposal = async (path: string, client: string) => {
+    setStatus('');
+    try {
+      await navigator.clipboard.writeText(new URL(path, window.location.origin).href);
+      setStatus(`Proposal link for ${client} copied.`);
+    } catch {
+      setStatus('Could not copy the proposal link.');
+    }
+  };
 
   useEffect(() => {
     const checkMobile = () => setIsMobile(window.innerWidth < 768);
@@ -46,6 +70,8 @@ export function Proposals({ proposals, loading, editingId, editData, onSave, onC
         </button>
       </div>
 
+      <p role="status" className={status ? 'mb-3 text-sm' : 'sr-only'}>{status}</p>
+
       {/* States */}
       {loading ? (
         <div style={{ textAlign: 'center', padding: 64, color: theme.colors.text.secondary }}>Loading...</div>
@@ -55,23 +81,29 @@ export function Proposals({ proposals, loading, editingId, editData, onSave, onC
         </div>
       ) : (
         <div style={{ display: 'grid', gap: isMobile ? 12 : 16 }}>
-          {proposals.map((p) => (
+          {proposals.map((p) => {
+            const sharePath = p.accessToken ? `/proposal/${encodeURIComponent(p.accessToken)}` : null;
+            const brandCount = Array.isArray(p.marcas) ? p.marcas.length : Number(p.marcas) || 0;
+            return (
             <div key={p.id} style={{ backgroundColor: '#fff', borderRadius: isMobile ? 12 : 16, padding: isMobile ? 16 : 24, border: `1px solid ${theme.colors.border}` }}>
 
               {/* Edit mode */}
               {editingId === p.id ? (
                 <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(4, 1fr)', gap: 12 }}>
                   <div>
-                    <label style={{ fontSize: 11, color: theme.colors.text.secondary, fontWeight: 600, display: 'block', marginBottom: 6 }}>Client</label>
+                    <label htmlFor={`proposal-client-${p.id}`} style={{ fontSize: 11, color: theme.colors.text.secondary, fontWeight: 600, display: 'block', marginBottom: 6 }}>Client</label>
                     <input
+                      ref={clientInput}
+                      id={`proposal-client-${p.id}`}
                       value={editData.client}
                       onChange={(e) => onUpdateEditData({ ...editData, client: e.target.value })}
                       style={{ width: '100%', padding: '12px', borderRadius: 8, border: `1px solid ${theme.colors.border}`, fontSize: 13, backgroundColor: '#fafafa', color: theme.colors.text.primary, outline: 'none' }}
                     />
                   </div>
                   <div>
-                    <label style={{ fontSize: 11, color: theme.colors.text.secondary, fontWeight: 600, display: 'block', marginBottom: 6 }}>Amount (€)</label>
+                    <label htmlFor={`proposal-amount-${p.id}`} style={{ fontSize: 11, color: theme.colors.text.secondary, fontWeight: 600, display: 'block', marginBottom: 6 }}>Amount (€)</label>
                     <input
+                      id={`proposal-amount-${p.id}`}
                       type="number"
                       value={editData.amount}
                       onChange={(e) => onUpdateEditData({ ...editData, amount: parseFloat(e.target.value) })}
@@ -79,8 +111,9 @@ export function Proposals({ proposals, loading, editingId, editData, onSave, onC
                     />
                   </div>
                   <div>
-                    <label style={{ fontSize: 11, color: theme.colors.text.secondary, fontWeight: 600, display: 'block', marginBottom: 6 }}>Discount (€)</label>
+                    <label htmlFor={`proposal-discount-${p.id}`} style={{ fontSize: 11, color: theme.colors.text.secondary, fontWeight: 600, display: 'block', marginBottom: 6 }}>Discount (€)</label>
                     <input
+                      id={`proposal-discount-${p.id}`}
                       type="number"
                       value={editData.desconto}
                       onChange={(e) => onUpdateEditData({ ...editData, desconto: parseFloat(e.target.value) })}
@@ -88,10 +121,12 @@ export function Proposals({ proposals, loading, editingId, editData, onSave, onC
                     />
                   </div>
                   <div>
-                    <label style={{ fontSize: 11, color: theme.colors.text.secondary, fontWeight: 600, display: 'block', marginBottom: 6 }}>Brands</label>
+                    <label htmlFor={`proposal-brands-${p.id}`} style={{ fontSize: 11, color: theme.colors.text.secondary, fontWeight: 600, display: 'block', marginBottom: 6 }}>Brands</label>
                     <input
+                      id={`proposal-brands-${p.id}`}
                       type="number"
-                      value={editData.marcas}
+                      value={Array.isArray(editData.marcas) ? editData.marcas.length : editData.marcas ?? 0}
+                      readOnly={Array.isArray(editData.marcas)}
                       onChange={(e) => onUpdateEditData({ ...editData, marcas: parseInt(e.target.value) })}
                       style={{ width: '100%', padding: '12px', borderRadius: 8, border: `1px solid ${theme.colors.border}`, fontSize: 13, backgroundColor: '#fafafa', color: theme.colors.text.primary, outline: 'none' }}
                     />
@@ -139,7 +174,7 @@ export function Proposals({ proposals, loading, editingId, editData, onSave, onC
                     <div style={{ fontSize: 13, color: theme.colors.text.secondary, marginBottom: 12, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                       <span>{p.quoteNumber}</span>
                       <span style={{ color: '#F25C05', fontWeight: 700 }}>{p.amount?.toFixed(2)} €</span>
-                      <span>{p.marcas} brand{p.marcas !== 1 ? "s" : ""}</span>
+                      <span>{brandCount} brand{brandCount !== 1 ? "s" : ""}</span>
                       {p.sentAt && <span style={{ color: '#3498DB' }}>Sent: {p.sentAt}</span>}
                     </div>
 
@@ -160,8 +195,10 @@ export function Proposals({ proposals, loading, editingId, editData, onSave, onC
 
                   {/* Actions */}
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: isMobile ? 12 : 0 }}>
+                    {sharePath && <>
                     <a
-                      href={`/p/${p.id}`}
+                      href={sharePath}
+                      aria-label={`View proposal for ${p.client}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       style={{ padding: '12px 16px', borderRadius: 8, backgroundColor: '#3498DB', color: '#fff', fontSize: 12, fontWeight: 600, textDecoration: 'none', display: 'inline-block', minHeight: 44, alignItems: 'center' }}
@@ -169,18 +206,26 @@ export function Proposals({ proposals, loading, editingId, editData, onSave, onC
                       View
                     </a>
                     <button
-                      onClick={() => { navigator.clipboard.writeText(`https://aibora.pt/p/${p.id}`); alert("Link copied."); }}
+                      aria-label={`Copy proposal link for ${p.client}`}
+                      onClick={() => copyProposal(sharePath, p.client)}
                       style={{ padding: '12px 16px', borderRadius: 8, backgroundColor: '#f3f4f6', color: theme.colors.text.secondary, border: 'none', fontSize: 12, fontWeight: 600, cursor: 'pointer', minHeight: 44, display: 'flex', alignItems: 'center' }}
                     >
                       Copy
                     </button>
+                    </>}
                     <button
-                      onClick={() => onEditQuote(p.id)}
+                      ref={element => {
+                        if (element) editButtons.current.set(p.id, element);
+                        else editButtons.current.delete(p.id);
+                      }}
+                      aria-label={`Edit proposal for ${p.client}`}
+                      onClick={() => onEdit(p.id)}
                       style={{ padding: '12px 16px', borderRadius: 8, backgroundColor: '#fff7ed', color: '#F25C05', border: 'none', fontSize: 12, fontWeight: 600, cursor: 'pointer', minHeight: 44, display: 'flex', alignItems: 'center' }}
                     >
                       Edit
                     </button>
                     <button
+                      aria-label={`Mark proposal for ${p.client} as sent`}
                       onClick={() => onMarkSent(p)}
                       style={{ padding: '12px 16px', borderRadius: 8, backgroundColor: p.sentAt ? '#dbeafe' : '#f3f4f6', color: p.sentAt ? '#3498DB' : theme.colors.text.secondary, border: 'none', fontSize: 12, fontWeight: 600, cursor: 'pointer', minHeight: 44, display: 'flex', alignItems: 'center' }}
                     >
@@ -201,6 +246,7 @@ export function Proposals({ proposals, loading, editingId, editData, onSave, onC
                       </span>
                     ) : (
                       <button
+                        aria-label={`Record response for ${p.client}`}
                         onClick={() => onRegistrarResponse(p)}
                         style={{ padding: '12px 16px', borderRadius: 8, backgroundColor: '#f3f4f6', color: theme.colors.text.secondary, border: 'none', fontSize: 12, fontWeight: 600, cursor: 'pointer', minHeight: 44, display: 'flex', alignItems: 'center' }}
                       >
@@ -209,6 +255,7 @@ export function Proposals({ proposals, loading, editingId, editData, onSave, onC
                     )}
 
                     <button
+                      aria-label={`Delete proposal for ${p.client}`}
                       onClick={() => onDelete(p.id, p.client)}
                       style={{ padding: '12px 16px', borderRadius: 8, backgroundColor: '#fef2f2', color: '#dc2626', border: 'none', fontSize: 12, fontWeight: 600, cursor: 'pointer', minHeight: 44, display: 'flex', alignItems: 'center' }}
                     >
@@ -218,7 +265,8 @@ export function Proposals({ proposals, loading, editingId, editData, onSave, onC
                 </div>
               )}
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

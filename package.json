@@ -8,7 +8,8 @@
     "build": "npm --prefix front run build",
     "preview": "npm --prefix front run preview",
     "lint": "npm --prefix front run lint && npm --prefix back run lint && npm --prefix ai run lint",
-    "test:contracts": "cargo test --workspace --manifest-path contracts/Cargo.toml"
+    "test:contracts": "cargo test --workspace --manifest-path contracts/Cargo.toml",
+    "verify:contract-specs": "node contracts/check-deployment.mjs"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.2",

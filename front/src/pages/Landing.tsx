@@ -6,7 +6,7 @@ import {
 import { Layout, shortAddr } from '../components/brand/Layout';
 import { Reveal, Stagger, Item, FlowLine, CountUp, motion, useReducedMotion } from '../components/brand/MotionBits';
 import { CONTRACT_IDS, EXPLORER_URLS } from '../config/contracts';
-import { VENDOR_PUBLIC, fetchVendorPayments, matchService, type VendorPayment } from '../lib/agentPayments';
+import { VENDOR_PUBLIC, fetchVendorPayments, type VendorPayment } from '../lib/agentPayments';
 
 const STEPS = [
   { icon: KeyRound, title: 'Agent wallet', text: 'The AI agent pays from its own Stellar testnet account.' },
@@ -47,7 +47,7 @@ export function PaymentsTable({ payments }: { payments: VendorPayment[] }) {
         </thead>
         <tbody>
           {payments.map((p, i) => {
-            const svc = matchService(p.memo);
+            const svc = p.serviceId;
             return (
               <motion.tr
                 key={p.id}

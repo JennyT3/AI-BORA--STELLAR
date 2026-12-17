@@ -58,39 +58,6 @@ export async function createPaymentLink(invoiceId: string): Promise<PaymentLink 
     createdAt: new Date()
   };
 
-  if (process.env.STRIPE_SECRET_KEY) {
-    try {
-      const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
-      
-      const session = await stripe.checkout.sessions.create({
-        payment_method_types: ['card'],
-        line_items: [{
-          price_data: {
-            currency: 'usdc',
-            product_data: {
-              name: `Invoice ${invoice.number}`,
-              description: invoice.description || 'Ai Bora services'
-            },
-            unit_amount: Math.round((invoice.totalAmount || 0) * 100)
-          },
-          quantity: 1
-        }],
-        mode: 'payment',
-        success_url: `https://aibora.pt/c/${invoice.clientId}?payment=success&invoice=${invoiceId}`,
-        cancel_url: `https://aibora.pt/c/${invoice.clientId}?payment=cancel`,
-        customer_email: invoice.clientEmail,
-        metadata: {
-          invoiceId,
-          clientId: invoice.clientId
-        }
-      });
-      
-      paymentLink.stripeSessionId = session.id;
-    } catch (error) {
-      console.error('Stripe error:', error);
-    }
-  }
-
   await setDoc(doc(db, 'payment_links', paymentLink.id), paymentLink);
   
   return paymentLink;
@@ -134,20 +101,6 @@ export async function markAsPaid(paymentLinkId: string): Promise<void> {
 
   const { updateTaskByInvoiceId } = await import('./tasks');
   await updateTaskByInvoiceId(paymentLink.invoiceId);
-}
-
-export async function verifyPaymentStripe(sessionId: string): Promise<boolean> {
-  if (!process.env.STRIPE_SECRET_KEY) return false;
-  
-  try {
-    const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
-    const session = await stripe.checkout.sessions.retrieve(sessionId);
-    
-    return session.payment_status === 'paid';
-  } catch (error) {
-    console.error('Stripe verification error:', error);
-    return false;
-  }
 }
 
 export function getStripeCheckoutUrl(sessionId: string): string {

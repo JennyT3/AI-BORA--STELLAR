@@ -41,7 +41,7 @@ export function AdminHeader({
       {/* Left: Search & Mobile Menu */}
       <div style={{ display: "flex", alignItems: "center", gap: 24, flex: 1 }}>
         {isMobile && onToggleSidebar && (
-          <button 
+          <button aria-label="Open staff navigation"
             onClick={onToggleSidebar}
             style={{ 
               background: "rgba(242, 92, 5, 0.05)", 
