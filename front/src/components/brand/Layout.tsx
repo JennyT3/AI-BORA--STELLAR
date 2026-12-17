@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
 import { Menu, X, ExternalLink } from 'lucide-react';
 import { CONTRACT_IDS, EXPLORER_URLS } from '../../config/contracts';
@@ -21,20 +21,54 @@ export function BrandLogo() {
   );
 }
 
+function scrollToHash(hash: string) {
+  const el = document.querySelector(hash);
+  if (el) {
+    el.scrollIntoView({ behavior: 'smooth' });
+    history.pushState(null, '', window.location.pathname + hash);
+  } else {
+    window.location.href = '/' + hash;
+  }
+}
+
 export function Nav() {
   const [open, setOpen] = useState(false);
   const [location] = useLocation();
+  const navRef = useRef<HTMLElement>(null);
   useEffect(() => { setOpen(false); }, [location]);
+
+  // Focus trap and Escape key for mobile menu
+  useEffect(() => {
+    if (!open) return;
+    const nav = navRef.current;
+    if (!nav) return;
+    const focusable = nav.querySelectorAll<HTMLElement>('a, button');
+    focusable[0]?.focus();
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { setOpen(false); return; }
+      if (e.key !== 'Tab' || focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey) {
+        if (document.activeElement === first) { e.preventDefault(); last.focus(); }
+      } else {
+        if (document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    };
+    document.addEventListener('keydown', handleKey);
+    return () => document.removeEventListener('keydown', handleKey);
+  }, [open]);
+
   const isDemo = location.startsWith('/agent-x402-demo') || location.startsWith('/demo');
 
   return (
     <header className="ab-nav">
       <div className="ab-container ab-nav-inner">
         <BrandLogo />
-        <nav className={`${'ab-nav-links' + (open ? ' open' : '')}`} aria-label="Main">
-          <a className="ab-nav-link" href="/#how-it-works">How it works</a>
-          <a className="ab-nav-link" href="/#payments">Payments</a>
-          <a className="ab-nav-link" href="/#contracts">Contracts</a>
+        <nav ref={navRef} className={'ab-nav-links' + (open ? ' open' : '')} aria-label="Main">
+          <a className="ab-nav-link" href="/#how-it-works" onClick={e => { e.preventDefault(); scrollToHash('#how-it-works'); }}>How it works</a>
+          <a className="ab-nav-link" href="/#payments" onClick={e => { e.preventDefault(); scrollToHash('#payments'); }}>Payments</a>
+          <a className="ab-nav-link" href="/#contracts" onClick={e => { e.preventDefault(); scrollToHash('#contracts'); }}>Contracts</a>
           <Link className="ab-nav-link" href="/agent-x402-demo" aria-current={isDemo ? 'page' : undefined}>Live demo</Link>
           <span className="ab-net" title="All activity runs on the Stellar test network">Stellar Testnet</span>
           <Link className="ab-btn ab-btn-primary ab-btn-sm" href="/agent-x402-demo">Try the demo</Link>
@@ -69,7 +103,7 @@ export function Footer() {
           <p>
             PaymentSplitter{' '}
             <a href={EXPLORER_URLS.contract(CONTRACT_IDS.PAYMENT_SPLITTER)} target="_blank" rel="noopener noreferrer">
-              <code>${shortAddr(CONTRACT_IDS.PAYMENT_SPLITTER, 8)}</code>
+              <code>{shortAddr(CONTRACT_IDS.PAYMENT_SPLITTER, 8)}</code>
             </a>
           </p>
         </div>

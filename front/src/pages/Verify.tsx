@@ -31,6 +31,8 @@ export default function VerifyPage() {
   const error = matchesHash && !loading ? result?.error : null;
   const checkAgain = () => setAttempt(current => current + 1);
 
+  useEffect(() => { document.title = 'Verify Document · AI BORA'; }, []);
+
   useEffect(() => {
     if (!hash) return;
     const controller = new AbortController();

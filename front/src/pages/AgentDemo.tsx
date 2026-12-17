@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'wouter';
 import { Bot, Play, Loader2, CheckCircle2, ExternalLink, AlertCircle, RotateCcw, Terminal, Store, ArrowRight } from 'lucide-react';
 import { Layout, shortAddr, GITHUB_URL } from '../components/brand/Layout';
-import { PaymentsTable } from './Landing';
+import { PaymentsTable } from '../components/PaymentsTable';
 import { Reveal, FlowLine, AnimatedCheck, motion, AnimatePresence, useReducedMotion } from '../components/brand/MotionBits';
 import { EXPLORER_URLS } from '../config/contracts';
 import {
@@ -27,9 +27,25 @@ export default function AgentDemo() {
   const [result, setResult] = useState<AgentRunResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [recent, setRecent] = useState<VendorPayment[] | null>(null);
+  const [cooldownUntil, setCooldownUntil] = useState<number | null>(null);
+  const [cooldownLeft, setCooldownLeft] = useState(0);
   const reduce = useReducedMotion();
 
+  useEffect(() => { document.title = 'Live Demo · AI BORA'; }, []);
+
+  // Tick the post-run cooldown so Friendbot isn't spammed
+  useEffect(() => {
+    if (!cooldownUntil) return;
+    const id = setInterval(() => {
+      const left = Math.ceil((cooldownUntil - Date.now()) / 1000);
+      if (left <= 0) { setCooldownUntil(null); setCooldownLeft(0); }
+      else setCooldownLeft(left);
+    }, 500);
+    return () => clearInterval(id);
+  }, [cooldownUntil]);
+
   const running = ['wallet', 'fund', 'pay', 'confirm'].includes(phase);
+  const onCooldown = !!cooldownUntil;
   const selected = AGENT_DEMO_SERVICES.find(s => s.id === service)!;
   const idx = ORDER.indexOf(phase === 'error' ? 'wallet' : phase);
 
@@ -46,6 +62,7 @@ export default function AgentDemo() {
       addLog('Confirmed in ledger ' + r.ledger + ' · tx ' + r.txHash);
       setResult(r);
       setPhase('done');
+      setCooldownUntil(Date.now() + 15000);
       loadRecent();
     } catch (e: any) {
       const msg = e?.message || 'Unexpected error';
@@ -101,8 +118,8 @@ export default function AgentDemo() {
               <span className="v"><a href={EXPLORER_URLS.account(VENDOR_PUBLIC)} target="_blank" rel="noopener noreferrer">{shortAddr(VENDOR_PUBLIC, 8)} <ExternalLink size={12} /></a></span>
             </div>
             <div className="ab-actions">
-              <button className="ab-btn ab-btn-primary" onClick={run} disabled={running} style={{ flex: 1 }}>
-                {running ? <><Loader2 size={16} className="ab-spin" /> Agent is paying…</> : <><Play size={16} /> 2. Run agent payment</>}
+              <button className="ab-btn ab-btn-primary" onClick={run} disabled={running || onCooldown} style={{ flex: 1 }}>
+                {running ? <><Loader2 size={16} className="ab-spin" /> Agent is paying…</> : onCooldown ? <>Wait {cooldownLeft}s…</> : <><Play size={16} /> 2. Run agent payment</>}
               </button>
               {(phase === 'done' || phase === 'error') && (
                 <button className="ab-btn ab-btn-ghost" onClick={reset}><RotateCcw size={15} /> Reset</button>
