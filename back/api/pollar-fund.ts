@@ -59,15 +59,29 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!/^G[A-Z2-7]{55}$/.test(publicKey)) return res.status(400).json({ error: 'Invalid Stellar public key' });
 
   // Restrict to wallets registered as Pollar collaborator wallets in Firestore.
-  const registeredSnap = await db.collection('invoices').where('pollarWallet', '==', publicKey).limit(1).get();
+  // Field name is pollarWalletAddress (written by stellar-pay.ts after split).
+  const registeredSnap = await db.collection('invoices').where('pollarWalletAddress', '==', publicKey).limit(1).get();
   if (registeredSnap.empty) {
     return res.status(403).json({ error: 'publicKey is not a registered Pollar collaborator wallet.' });
   }
 
-  // Cap: skip if already funded (1 funding per wallet maximum).
   const invoiceDoc = registeredSnap.docs[0];
-  if (invoiceDoc.data().pollarWalletFunded === true) {
-    return res.status(200).json({ success: true, skipped: true, reason: 'Already funded', publicKey });
+
+  // Atomic check-and-set: prevent concurrent double-funding via a Firestore transaction.
+  // Two simultaneous requests would race to set pollarWalletFunding=true; only one wins.
+  let shouldFund = false;
+  await db.runTransaction(async (txn) => {
+    const snap = await txn.get(invoiceDoc.ref);
+    const data = snap.data() ?? {};
+    if (data.pollarWalletFunded === true || data.pollarWalletFunding === true) {
+      return;
+    }
+    txn.update(invoiceDoc.ref, { pollarWalletFunding: true });
+    shouldFund = true;
+  });
+
+  if (!shouldFund) {
+    return res.status(200).json({ success: true, skipped: true, reason: 'Already funded or in progress', publicKey });
   }
 
   try {
@@ -76,6 +90,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const updateRef = invoiceId ? db.collection('invoices').doc(String(invoiceId)) : invoiceDoc.ref;
     await updateRef.update({
       pollarWalletFunded: true,
+      pollarWalletFunding: false,
       pollarWalletFundedAt: new Date().toISOString(),
       pollarStartingBalance: result.startingBalance,
     });
@@ -83,6 +98,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(200).json({ success: true, publicKey: result.publicKey, startingBalance: result.startingBalance });
   } catch (error: any) {
     console.error('[PollarFund] Error:', error);
+    // Release the in-progress lock so a retry is possible.
+    await invoiceDoc.ref.update({ pollarWalletFunding: false }).catch(() => {});
     return res.status(error?.status ?? 500).json({ success: false, error: error?.message ?? 'Pollar fund failed' });
   }
 }
