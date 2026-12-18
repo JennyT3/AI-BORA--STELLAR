@@ -1,4 +1,4 @@
-import { db } from './firebase';
+import { auth, db } from './firebase';
 import { generateId } from '../lib/ids';
 import { collection, doc, setDoc, query, where, getDocs, updateDoc } from 'firebase/firestore';
 
@@ -66,7 +66,29 @@ export async function getCommissions(userId: string, type: 'salesRep' | 'collabo
 }
 
 export async function markCommissionPaid(id: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Sign in as an admin to approve commission payouts.');
+  }
+  const approvedAt = new Date().toISOString();
   await updateDoc(doc(db, 'commissions', id), {
-    status: 'paid'
+    status: 'paid',
+    approvedBy: user.uid,
+    approvedAt,
   });
+
+  // Record the payout approval in the backend audit log as well.
+  const token = await user.getIdToken();
+  const response = await fetch(`${import.meta.env.VITE_API_URL || ''}/api/commission-approve`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer ' + token,
+    },
+    body: JSON.stringify({ commissionId: id }),
+  });
+  if (!response.ok) {
+    const result = await response.json().catch(() => null);
+    throw new Error(result?.error || 'Could not record commission approval audit log.');
+  }
 }

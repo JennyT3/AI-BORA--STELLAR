@@ -6,7 +6,7 @@ import { collection, doc, getDoc, getDocs, query, setDoc, setLogLevel, updateDoc
 let environment: RulesTestEnvironment;
 
 const projectId = 'demo-ai-bora';
-const invoice = { clientId: 'client-a', totalAmount: 100, status: 'pending' };
+const invoice = { clientId: 'client-a', totalAmount: 100, status: 'pending', createdBy: 'staff' };
 const proposal = { amount: 100, email: 'owner@example.test', status: 'pending', createdBy: 'staff' };
 const serviceRequest = {
   name: 'Customer', email: 'owner@example.test', phone: '', company: '', services: ['Strategy'],
@@ -52,12 +52,26 @@ test('invoice owner can read their invoice and cannot read another client’s in
   await assertSucceeds(getDocs(query(collection(client('client-a'), 'invoices'), where('clientId', '==', 'client-a'))));
 });
 
-test('invoice creation and manually paid status are restricted to staff and admin respectively', async () => {
+test('invoice creation requires the authenticated author and manual payment is admin-only', async () => {
   await assertFails(setDoc(doc(client('client-a'), 'invoices/unauthorized'), invoice));
+  await assertFails(setDoc(doc(admin(), 'invoices/forged-author'), { ...invoice, createdBy: 'someone-else' }));
   await assertSucceeds(setDoc(doc(admin(), 'invoices/legitimate'), invoice));
   const salesRep = environment.authenticatedContext('sales-rep', { role: 'salesRep' }).firestore();
+  await assertSucceeds(setDoc(doc(salesRep, 'invoices/rep-created'), { ...invoice, createdBy: 'sales-rep' }));
+  await assertFails(setDoc(doc(salesRep, 'invoices/rep-forged'), { ...invoice, createdBy: 'staff' }));
   await assertFails(updateDoc(doc(salesRep, 'invoices/legitimate'), { status: 'paid' }));
   await assertSucceeds(updateDoc(doc(admin(), 'invoices/legitimate'), { status: 'paid' }));
+});
+
+test('sales reps cannot edit other reps invoices or mutate amount/clientId', async () => {
+  await seed('invoices/rep-a-invoice', { ...invoice, clientId: 'client-a', createdBy: 'rep-a' });
+  const repA = environment.authenticatedContext('rep-a', { role: 'salesRep' }).firestore();
+  const repB = environment.authenticatedContext('rep-b', { role: 'salesRep' }).firestore();
+
+  await assertFails(updateDoc(doc(repB, 'invoices/rep-a-invoice'), { totalAmount: 999 }));
+  await assertFails(updateDoc(doc(repB, 'invoices/rep-a-invoice'), { clientId: 'client-b' }));
+  await assertSucceeds(updateDoc(doc(repA, 'invoices/rep-a-invoice'), { totalAmount: 200 }));
+  await assertSucceeds(updateDoc(doc(admin(), 'invoices/rep-a-invoice'), { totalAmount: 300 }));
 });
 
 test.each(['collaboratorAddress', 'collaboratorExternalId', 'collaboratorEmail', 'paymentAttempt', 'paymentTxHash', 'pollarWalletAddress', 'splitContractId'])(
@@ -78,12 +92,28 @@ test('payment links require admin or matching client ID and support owner querie
   await assertSucceeds(getDocs(query(collection(client('client-a'), 'payment_links'), where('clientId', '==', 'client-a'))));
 });
 
-test('staff can maintain clients, while a magic-link session reads only its own record', async () => {
+test('clients are admin-write only and sales reps read only clients assigned to them', async () => {
   await assertSucceeds(setDoc(doc(admin(), 'clients/client-a'), { name: 'First client' }));
-  const salesRep = environment.authenticatedContext('sales-rep', { role: 'salesRep' }).firestore();
-  await assertSucceeds(setDoc(doc(salesRep, 'clients/client-b'), { name: 'Second client' }));
+  await assertSucceeds(setDoc(doc(admin(), 'clients/client-b'), { name: 'Second client' }));
+  const repA = environment.authenticatedContext('sales-rep', { role: 'salesRep' }).firestore();
+  const repB = environment.authenticatedContext('other-rep', { role: 'salesRep' }).firestore();
+
+  await assertFails(setDoc(doc(repA, 'clients/arbitrary-client'), { name: 'Spoofed client' }));
+  await seed('clients/client-sales-rep', { name: 'Assigned by salesRepId', salesRepId: 'sales-rep' });
+  await seed('clients/client-assigned-to', { name: 'Assigned via assignedTo', assignedTo: 'sales-rep' });
+  await seed('clients/client-created-by', { name: 'Created by rep', createdBy: 'sales-rep' });
+
+  await assertSucceeds(getDoc(doc(repA, 'clients/client-sales-rep')));
+  await assertSucceeds(getDoc(doc(repA, 'clients/client-assigned-to')));
+  await assertSucceeds(getDoc(doc(repA, 'clients/client-created-by')));
+  await assertFails(getDoc(doc(repB, 'clients/client-sales-rep')));
+  await assertFails(getDoc(doc(repB, 'clients/client-assigned-to')));
+
+  await assertSucceeds(getDoc(doc(admin(), 'clients/client-sales-rep')));
   await assertSucceeds(getDoc(doc(client('client-a'), 'clients/client-a')));
   await assertFails(getDoc(doc(client('client-a'), 'clients/client-b')));
+  await assertFails(updateDoc(doc(repA, 'clients/client-sales-rep'), { name: 'Changed by rep' }));
+  await assertSucceeds(updateDoc(doc(admin(), 'clients/client-sales-rep'), { name: 'Changed by admin' }));
 });
 
 test('Pollar identity is assigned by a trusted writer and visible to its owner', async () => {
@@ -131,6 +161,32 @@ test.each(['staff_passkeys', 'staff_passkey_challenges'])('%s are server-side re
     await assertFails(getDoc(doc(db, path)));
     await assertFails(setDoc(doc(db, path), { uid: 'staff' }));
   }
+});
+
+test('commissions are admin-write only and paid approval requires metadata', async () => {
+  await seed('commissions/commission-a', {
+    invoiceId: 'invoice-a', salesRepId: 'sales-rep', salesRepAmount: 10, status: 'pending',
+  });
+  const salesRep = environment.authenticatedContext('sales-rep', { role: 'salesRep' }).firestore();
+  const otherRep = environment.authenticatedContext('other-rep', { role: 'salesRep' }).firestore();
+
+  await assertSucceeds(getDoc(doc(salesRep, 'commissions/commission-a')));
+  await assertFails(getDoc(doc(otherRep, 'commissions/commission-a')));
+  await assertFails(updateDoc(doc(salesRep, 'commissions/commission-a'), { status: 'paid' }));
+  await assertFails(updateDoc(doc(salesRep, 'commissions/commission-a'), { salesRepAmount: 999 }));
+
+  await assertFails(updateDoc(doc(admin(), 'commissions/commission-a'), {
+    status: 'paid', approvedBy: 'someone-else', approvedAt: new Date().toISOString(),
+  }));
+  await assertFails(updateDoc(doc(admin(), 'commissions/commission-a'), {
+    status: 'paid', approvedBy: 'staff',
+  }));
+  await assertSucceeds(updateDoc(doc(admin(), 'commissions/commission-a'), {
+    status: 'paid', approvedBy: 'staff', approvedAt: new Date().toISOString(),
+  }));
+  await assertSucceeds(setDoc(doc(admin(), 'commissions/commission-b'), {
+    invoiceId: 'invoice-b', salesRepId: 'sales-rep', status: 'pending',
+  }));
 });
 
 test('assignee can submit progress, and task approval stays on the backend', async () => {

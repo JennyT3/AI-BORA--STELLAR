@@ -35,7 +35,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const token = typeof req.body.token === 'string' ? req.body.token.trim() : '';
   if (!/^[0-9a-f]{48}$/.test(token)) {
-    return res.status(400).json({ error: 'Link invalid' });
+    return res.status(401).json({ error: 'Link invalid' });
   }
 
   if (!await checkSharedRateLimit(req, res, RATE_LIMIT)) return;
@@ -67,7 +67,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return { clientId: data.clientId, clientEmail };
     });
 
-    if ('error' in login) return res.status(400).json({ error: login.error });
+    if ('error' in login) return res.status(401).json({ error: login.error });
 
     const { clientId, clientEmail } = login;
     const auth = getFirebaseAdminAuth();

@@ -1,4 +1,4 @@
-import { db } from './firebase';
+import { db, auth } from './firebase';
 import { collection, doc, setDoc, getDoc, updateDoc, query, where, getDocs, orderBy, limit } from 'firebase/firestore';
 import { generateCommission } from './commissions';
 import { generateId } from '../lib/ids';
@@ -181,7 +181,7 @@ export async function createInvoice(data: {
   
   const id = 'fat-' + generateId();
   
-  const invoice: Omit<Invoice, 'id'> = {
+  const invoice: Omit<Invoice, 'id'> & { createdBy?: string } = {
     number,
     clientId: data.clientId,
     clientName: data.clientName,
@@ -204,7 +204,8 @@ export async function createInvoice(data: {
     salesRepId: data.salesRepId,
     proposalId: data.proposalId,
     taskId: data.taskId,
-    createdAt
+    createdAt: new Date(),
+    ...(auth.currentUser?.uid ? { createdBy: auth.currentUser.uid } : {}),
   };
   
   await setDoc(doc(db, 'invoices', id), Object.fromEntries(

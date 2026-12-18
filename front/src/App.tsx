@@ -80,7 +80,6 @@ export default function App() {
 
           {/* Operational routes */}
           <Route path="/proposal/:id" component={ProposalPage} />
-          <Route path="/client/login/:token" component={ClientLoginPage} />
           <Route path="/client/login" component={ClientLoginPage} />
           <Route path="/client/:id" component={ClientPage} />
           <Route path="/c/:id" component={ClientPage} />

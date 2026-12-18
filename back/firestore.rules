@@ -53,6 +53,17 @@ service cloud.firestore {
       return amount > 0 && amount < 1000000000;
     }
 
+    function hasApprovedAt(value) {
+      return (value is string && value.size() > 0) || value is timestamp;
+    }
+
+    function validCommissionWrite() {
+      let data = request.resource.data;
+      return data.get('status', '') != 'paid' ||
+        (data.get('approvedBy', '') == request.auth.uid &&
+          hasApprovedAt(data.get('approvedAt', null)));
+    }
+
     // ============================================
     // CORE DOCUMENTS (existing rules, preserved)
     // ============================================
@@ -73,8 +84,18 @@ service cloud.firestore {
     }
 
     match /clients/{clientId} {
-      allow read: if isStaff() || isClientOwner(clientId);
-      allow write: if isStaff();
+      // Admin can read all clients; a client session can read its own record;
+      // a sales rep can read only clients assigned to them (newer assignedTo
+      // field plus existing salesRepId/createdBy fields used by the app).
+      allow read: if isAdmin() || isClientOwner(clientId) ||
+        (isStaff() && (
+          isOwner(resource.data.get('assignedTo', '')) ||
+          isOwner(resource.data.get('salesRepId', '')) ||
+          isOwner(resource.data.get('createdBy', ''))
+        ));
+      // Client records are admin-managed; sales reps cannot create/edit/delete
+      // arbitrary clients.
+      allow write: if isAdmin();
     }
 
     // Users - Users can only access their own data
@@ -157,11 +178,14 @@ service cloud.firestore {
       allow read: if isStaff() || isOwner(resource.data.get('clientId', '')) ||
         isClientOwner(resource.data.get('clientId', ''));
       allow create: if isStaff() &&
+        request.resource.data.createdBy == request.auth.uid &&
         isValidAmount(request.resource.data.totalAmount) &&
         isValidStatus(request.resource.data.status) &&
         (isAdmin() || request.resource.data.status != 'paid') &&
         !request.resource.data.keys().hasAny(serverInvoiceFields());
       allow update: if isStaff() &&
+        (isAdmin() || resource.data.get('createdBy', '') == request.auth.uid) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['createdBy']) &&
         isValidStatus(request.resource.data.status) &&
         !request.resource.data.diff(resource.data).affectedKeys().hasAny(serverInvoiceFields()) &&
         (isAdmin() || (resource.data.status != 'paid' && request.resource.data.status != 'paid')) &&
@@ -176,10 +200,16 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // Commissions - admin-managed
+    // Commissions - admin-managed; reps can read their own but cannot approve
+    // or edit payouts. A paid commission requires explicit approval metadata
+    // (approvedBy must be the writing admin and approvedAt present).
     match /commissions/{id} {
-      allow read: if isStaff() || isOwner(resource.data.get('salesRepId', ''));
-      allow write: if isAdmin() || isOwner(resource.data.salesRepId);
+      allow read: if isAdmin() || isOwner(resource.data.get('salesRepId', '')) ||
+        isOwner(resource.data.get('collaboratorId', '')) ||
+        isOwner(resource.data.get('colaboradorId', ''));
+      allow create: if isAdmin() && validCommissionWrite();
+      allow update: if isAdmin() && validCommissionWrite();
+      allow delete: if isAdmin();
     }
 
     // Proposals - admin-managed

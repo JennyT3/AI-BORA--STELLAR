@@ -62,7 +62,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const safeEmail = escapeHtml(emailNormalized);
     const clientId = client.id;
     const token = generateSecureToken();
-    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const magicLinkTtlMs = 5 * 60 * 1000;
+    const expiresAt = new Date(Date.now() + magicLinkTtlMs);
 
     await db.collection('client_logins').doc(clientLoginTokenId(token)).set({
       clientId,
@@ -72,10 +73,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       createdAt: new Date().toISOString(),
     });
 
-    const loginUrl = new URL('/client/login/' + token, APP_URL);
+    // Keep the token in the URL fragment so it is never sent in the HTTP
+    // request line (or recorded in Vercel/server access logs). returnTo stays
+    // in the query string before the hash.
+    const loginUrl = new URL('/client/login', APP_URL);
     if (returnTo) {
       loginUrl.searchParams.set('returnTo', returnTo);
     }
+    loginUrl.hash = token;
     const loginLink = escapeHtml(loginUrl.toString());
 
     const html = `
@@ -104,7 +109,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:0 0 36px;">
       <a href="${loginLink}" style="display:inline-block;padding:16px 52px;background:#ff6f2e;color:#fff;text-decoration:none;font-size:15px;font-weight:700;border-radius:8px;">Go to my area →</a>
     </td></tr></table>
-    <p style="font-size:13px;color:#888;margin:0 0 36px;">⚠️ This link is valid for 24 hours. If you did not request access, ignore this email.</p>
+    <p style="font-size:13px;color:#888;margin:0 0 36px;">⚠️ This link is valid for 5 minutes. If you did not request access, ignore this email.</p>
     <p style="font-size:15px;color:#444;margin:0 0 4px;">Best regards,</p>
     <p style="font-size:15px;font-weight:700;color:#111;margin:0 0 40px;">The Ai Bora team 💞</p>
   </td></tr>

@@ -92,11 +92,47 @@ test('payment sign-in sends a scoped link for the matching client without disclo
   }));
 
   const html = mockSendEmail.mock.calls[0][0].html;
-  const token = html.match(/\/client\/login\/([0-9a-f]{48})\?returnTo=%2Fpayment%2Flinked-invoice/)?.[1];
+  const token = html.match(/\/client\/login\?returnTo=%2Fpayment%2Flinked-invoice#([0-9a-f]{48})/)?.[1];
   expect(token).toBeDefined();
+  expect(html).not.toContain('/client/login/' + token);
   const login = await db.collection('client_logins').doc(clientLoginTokenId(token!)).get();
   expect(login.data()).toMatchObject({ clientId: 'checkout-owner', email: 'checkout@example.test' });
   expect(login.data()).not.toHaveProperty('token');
+});
+
+test('new magic links use a 5-minute fragment token and reject reuse with 401', async () => {
+  mockSendEmail.mockClear();
+  await db.collection('clients').doc('fragment-owner').set({
+    name: 'Fragment Client', email: 'fragment@example.test', category: 'client', response: 'yes',
+  });
+  const issued = createRequest({ body: { email: 'fragment@example.test' } });
+  await issueLogin(issued.request, issued.response);
+  expect(issued.sent.status).toBe(200);
+  expect(mockSendEmail).toHaveBeenCalledTimes(1);
+
+  const html = mockSendEmail.mock.calls[0][0].html as string;
+  const rawLink = html.match(/href="([^"]*\/client\/login[^"]*)"/)?.[1]?.replace(/&amp;/g, '&');
+  expect(rawLink).toBeDefined();
+  const url = new URL(rawLink!);
+  expect(url.pathname).toBe('/client/login');
+  const token = url.hash.replace(/^#/, '');
+  expect(token).toMatch(/^[0-9a-f]{48}$/);
+  expect(url.pathname).not.toContain(token);
+  expect(url.search).not.toContain(token);
+  expect([...url.searchParams.values()]).not.toContain(token);
+
+  const login = await db.collection('client_logins').doc(clientLoginTokenId(token)).get();
+  const expiresAt = Date.parse(String(login.data()?.expiresAt));
+  expect(expiresAt).toBeGreaterThan(Date.now());
+  expect(expiresAt - Date.now()).toBeLessThanOrEqual(5 * 60_000 + 2_000);
+
+  const first = createRequest({ body: { token } });
+  await validateLogin(first.request, first.response);
+  expect(first.sent.status).toBe(200);
+
+  const second = createRequest({ body: { token } });
+  await validateLogin(second.request, second.response);
+  expect(second.sent.status).toBe(401);
 });
 
 test('proposal view returns only shared fields and rejects expired links', async () => {

@@ -1,16 +1,26 @@
 import { useState, useEffect, useRef } from 'react';
-import { useLocation, useRoute } from 'wouter';
+import { useLocation } from 'wouter';
 import { Mail, ArrowRight, CheckCircle, AlertCircle, Loader } from 'lucide-react';
 import { signInWithCustomToken } from 'firebase/auth';
 import { auth } from '../services/firebase';
 
+function readTokenFromHash(): string {
+  const raw = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : '';
+  if (!raw) return '';
+  try {
+    return decodeURIComponent(raw).trim();
+  } catch {
+    return raw.trim();
+  }
+}
+
 export default function ClientLoginPage() {
-  const [match, params] = useRoute('/client/login/:token');
+  const [token] = useState(readTokenFromHash);
   const [, setLocation] = useLocation();
   const requestedPath = new URLSearchParams(window.location.search).get('returnTo');
   const returnTo = requestedPath && /^\/payment\/[A-Za-z0-9_-]{1,128}$/.test(requestedPath) ? requestedPath : null;
   
-  const [loading, setLoading] = useState(Boolean(params?.token));
+  const [loading, setLoading] = useState(Boolean(token));
   const [error, setError] = useState<string | null>(null);
   const [emailInput, setEmailInput] = useState('');
   const [magicLinkSent, setMagicLinkSent] = useState(false);
@@ -18,11 +28,17 @@ export default function ClientLoginPage() {
   const attemptedToken = useRef<string | null>(null);
 
   useEffect(() => {
-    const token = params?.token;
-    if (!token || attemptedToken.current === token) return;
+    if (!token) return;
+    // Remove the fragment from the address bar/history as soon as it is read.
+    window.history.replaceState(
+      window.history.state,
+      '',
+      window.location.pathname + window.location.search,
+    );
+    if (attemptedToken.current === token) return;
     attemptedToken.current = token;
-    handleTokenLogin(token);
-  }, [params?.token]);
+    void handleTokenLogin(token);
+  }, [token]);
 
   const handleTokenLogin = async (token: string) => {
     setLoading(true);
@@ -104,7 +120,7 @@ export default function ClientLoginPage() {
     );
   }
 
-  if (error && match) {
+  if (error && token) {
     return (
       <div style={{ 
         minHeight: '100vh', 
@@ -174,7 +190,7 @@ export default function ClientLoginPage() {
             If this address belongs to an active client account, you’ll receive a sign-in link.
           </p>
           <p style={{ color: '#888', fontSize: '14px' }}>
-            The link is valid for 24 hours.
+            The link is valid for 5 minutes.
           </p>
         </div>
       </div>

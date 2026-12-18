@@ -21,6 +21,7 @@ const endpoints = new Map<string, () => Promise<HandlerModule>>([
   ['verify-payment', () => import('../handlers/verify-payment.js')],
   ['verify-proposal', () => import('../handlers/verify-proposal.js')],
   ['boveda-claim', () => import('../handlers/boveda-claim.js')],
+  ['commission-approve', () => import('../handlers/commission-approve.js')],
   ['exchange-rate', () => import('../handlers/exchange-rate.js')],
 ]);
 
