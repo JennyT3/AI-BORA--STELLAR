@@ -25,6 +25,8 @@ const contracts = [
   {
     envNames: ['BOVEDA_CONTRACT_ID', 'BOVEDA_CONTRACT'],
     wasmName: 'boveda',
+    // `stellar contract build` names this package's output `aibora_boveda.wasm`.
+    wasmCandidates: ['aibora_boveda', 'boveda'],
     required: false,
   },
 ];
@@ -104,12 +106,14 @@ function errorDetail(error) {
 let failed = false;
 
 for (const contract of selected) {
-  const wasmPath = fileURLToPath(
-    new URL(`./target/deploy/${contract.wasmName}.wasm`, import.meta.url),
-  );
-  if (!existsSync(wasmPath)) {
+  const candidates = contract.wasmCandidates ?? [contract.wasmName];
+  const wasmPath = candidates
+    .map((name) => fileURLToPath(new URL(`./target/deploy/${name}.wasm`, import.meta.url)))
+    .find((candidate) => existsSync(candidate));
+  if (!wasmPath) {
+    const expected = candidates.map((name) => `/target/deploy/${name}.wasm`).join(' or ');
     console.error(
-      `${contract.envName} (${contract.id}) local WASM not found at ${wasmPath}. Build contracts first: stellar contract build --manifest-path contracts/Cargo.toml --out-dir contracts/target/deploy`,
+      `${contract.envName} (${contract.id}) local WASM not found (expected ${expected}). Build contracts first: stellar contract build --manifest-path contracts/Cargo.toml --out-dir contracts/target/deploy`,
     );
     failed = true;
     continue;

@@ -6,6 +6,8 @@ import {
   setDoc, setLogLevel, updateDoc, where,
 } from 'firebase/firestore';
 
+jest.setTimeout(30_000);
+
 let environment: RulesTestEnvironment;
 
 const projectId = 'demo-ai-bora';

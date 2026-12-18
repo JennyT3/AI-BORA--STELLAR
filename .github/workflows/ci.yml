@@ -179,6 +179,9 @@ jobs:
           test -f target/deploy/agent_registry.wasm
           test -f target/deploy/aibora_boveda.wasm
 
+      - name: Verify contract interfaces match expected signatures
+        run: node contracts/verify-expected-interface.mjs --all --wasm-dir contracts/target/deploy
+
   deploy:
     name: Deploy to production
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
