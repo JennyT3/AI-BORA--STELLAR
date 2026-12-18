@@ -37,6 +37,7 @@ const mockSendSplit = mock.method(sdk.rpc.Server.prototype, 'sendTransaction', u
 const mockGetSplit = mock.method(sdk.rpc.Server.prototype, 'getTransaction', unexpectedNetworkCall);
 const mockContractInstance = mock.method(sdk.rpc.Server.prototype, 'getContractInstance', unexpectedNetworkCall);
 const mockContractWasm = mock.method(sdk.rpc.Server.prototype, 'getContractWasmByHash', unexpectedNetworkCall);
+const mockFetch = mock.method(globalThis, 'fetch', unexpectedNetworkCall);
 
 mock.module('firebase-admin/firestore', { namedExports: { FieldValue: { delete: () => mockDeleteField } } });
 mock.module('./api/_lib/firebaseAdmin.ts', { namedExports: { getFirebaseAdminDb: mockGetDb } });
@@ -171,6 +172,7 @@ beforeEach(() => {
   mockLatestLedger.mock.mockImplementation(async () => ({ sequence: 100 }));
   mockContractInstance.mock.mockImplementation(async id => contractInstance(String(id)));
   mockContractWasm.mock.mockImplementation(async () => wasmWithSpec(ATOMIC_SPEC));
+  mockFetch.mock.mockImplementation(unexpectedNetworkCall);
 });
 
 function signedPayment(asset: sdk.Asset, amount: string, memo: Buffer) {
@@ -511,6 +513,158 @@ test('uses a Firestore-safe memo key and rejects an invoice memo mismatch before
   assert.equal(sent.status, 422);
   assert.equal(mockHorizonSubmit.mock.callCount(), submitted);
   assert.deepEqual(db.commits, []);
+});
+
+function coinbaseQuote(amount: string) {
+  return new Response(JSON.stringify({
+    data: { amount, base: 'EUR', currency: 'USD' },
+  }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+}
+
+const eurInvoice = {
+  clientId: 'client-1',
+  status: 'pending',
+  currency: 'EUR',
+  totalAmount: 100,
+  amountEUR: 100,
+  amountUSDC: 110,
+  exchangeRate: 1.1,
+  rateTimestamp: '2026-12-18T10:00:00.000Z',
+  rateSource: 'coinbase',
+};
+
+test('EUR invoices are quoted and charged in converted USDC, rejecting the unconverted amount', async () => {
+  const invoiceId = 'eur-invoice-1';
+  const memo = paymentMemo(`AI-BORA:invoice:${invoiceId}`);
+  const db = firestoreFixture({
+    [`invoices/${invoiceId}`]: eurInvoice,
+    'payment_links/eur-link-1': { invoiceId, clientId: 'client-1', status: 'pending' },
+  });
+  mockGetDb.mock.mockImplementation(() => db);
+  // 1.11 is within 2% of the stored 1.10 invoice rate.
+  mockFetch.mock.mockImplementation(async () => coinbaseQuote('1.11'));
+
+  const checkout = createRequest({ method: 'GET', query: { paymentLinkId: 'eur-link-1' } });
+  await settleInvoice(checkout.request, checkout.response);
+  assert.equal(checkout.sent.status, 200);
+  assert.partialDeepStrictEqual(checkout.sent.body, {
+    invoiceId,
+    currency: 'EUR',
+    totalAmount: 110,
+    amountUSDC: 110,
+    amountEUR: 100,
+    exchangeRate: 1.1,
+    rateTimestamp: '2026-12-18T10:00:00.000Z',
+    rateSource: 'coinbase',
+  });
+  assert.equal((checkout.sent.body as Data).amount, '110.0000000');
+
+  const submittedBefore = mockHorizonSubmit.mock.callCount();
+  const legacyAmountTx = signedPayment(new sdk.Asset('USDC', issuer), '100.0000000', memo);
+  const legacyAmount = createRequest({
+    body: { paymentLinkId: 'eur-link-1', clientAddress: payer.publicKey(), txSignedXdr: legacyAmountTx.toXDR() },
+  });
+  await settleInvoice(legacyAmount.request, legacyAmount.response);
+  assert.equal(legacyAmount.sent.status, 422);
+  assert.deepEqual(legacyAmount.sent.body, { error: 'Transaction does not match the invoice' });
+  assert.equal(mockHorizonSubmit.mock.callCount(), submittedBefore);
+
+  const tx = signedPayment(new sdk.Asset('USDC', issuer), '110.0000000', memo);
+  const txHash = Buffer.from(tx.hash()).toString('hex');
+  mockHorizonSubmit.mock.mockImplementation(async () => ({ hash: txHash }));
+  const submission = createRequest({
+    body: { paymentLinkId: 'eur-link-1', clientAddress: payer.publicKey(), txSignedXdr: tx.toXDR() },
+  });
+  await settleInvoice(submission.request, submission.response);
+  assert.partialDeepStrictEqual(submission.sent, {
+    status: 200,
+    body: { status: 'paid', txHash, splitStatus: 'not_required' },
+  });
+  assert.equal(db.data(`invoices/${invoiceId}`)?.status, 'paid');
+});
+
+test('rejects EUR checkout and payment when the live rate moved more than 2%', async () => {
+  const invoiceId = 'eur-invoice-drift';
+  const memo = paymentMemo(`AI-BORA:invoice:${invoiceId}`);
+  const db = firestoreFixture({
+    [`invoices/${invoiceId}`]: eurInvoice,
+    'payment_links/eur-link-drift': { invoiceId, clientId: 'client-1', status: 'pending' },
+  });
+  mockGetDb.mock.mockImplementation(() => db);
+  // 1.20 is ~9.09% above the stored 1.10 rate.
+  mockFetch.mock.mockImplementation(async () => coinbaseQuote('1.20'));
+
+  const checkout = createRequest({ method: 'GET', query: { paymentLinkId: 'eur-link-drift' } });
+  await settleInvoice(checkout.request, checkout.response);
+  assert.equal(checkout.sent.status, 409);
+  assert.partialDeepStrictEqual(checkout.sent.body, { code: 'exchange_rate_changed' });
+  assert.match(String((checkout.sent.body as Data).error), /9\.09%/);
+
+  const sent = mockHorizonSubmit.mock.callCount();
+  const tx = signedPayment(new sdk.Asset('USDC', issuer), '110.0000000', memo);
+  const submission = createRequest({
+    body: { paymentLinkId: 'eur-link-drift', clientAddress: payer.publicKey(), txSignedXdr: tx.toXDR() },
+  });
+  await settleInvoice(submission.request, submission.response);
+  assert.equal(submission.sent.status, 409);
+  assert.partialDeepStrictEqual(submission.sent.body, { code: 'exchange_rate_changed' });
+  assert.equal(mockHorizonSubmit.mock.callCount(), sent);
+  assert.deepEqual(db.commits, []);
+});
+
+test('rejects EUR invoices with missing or inconsistent exchange rate data', async () => {
+  const db = firestoreFixture({
+    'invoices/eur-missing-rate': {
+      clientId: 'client-1', status: 'pending', currency: 'EUR', totalAmount: 100, amountEUR: 100,
+    },
+    'invoices/eur-wrong-usdc': {
+      ...eurInvoice, amountUSDC: 100,
+    },
+    'payment_links/eur-missing-link': { invoiceId: 'eur-missing-rate', clientId: 'client-1', status: 'pending' },
+    'payment_links/eur-wrong-link': { invoiceId: 'eur-wrong-usdc', clientId: 'client-1', status: 'pending' },
+  });
+  mockGetDb.mock.mockImplementation(() => db);
+
+  const fetches = mockFetch.mock.callCount();
+  const missing = createRequest({ method: 'GET', query: { paymentLinkId: 'eur-missing-link' } });
+  await settleInvoice(missing.request, missing.response);
+  assert.equal(missing.sent.status, 422);
+  assert.deepEqual(missing.sent.body, {
+    error: 'Invoice is missing valid EUR/USD exchange rate data',
+    code: 'invalid_exchange_rate',
+  });
+
+  const wrong = createRequest({ method: 'GET', query: { paymentLinkId: 'eur-wrong-link' } });
+  await settleInvoice(wrong.request, wrong.response);
+  assert.equal(wrong.sent.status, 422);
+  assert.deepEqual(wrong.sent.body, {
+    error: 'Invoice stored USDC amount does not match its exchange rate',
+    code: 'invalid_exchange_rate',
+  });
+  assert.equal(mockFetch.mock.callCount(), fetches);
+});
+
+test('legacy USD invoices remain 1:1 and never call the exchange rate feed', async () => {
+  const invoiceId = 'legacy-usd-invoice';
+  const db = firestoreFixture({
+    [`invoices/${invoiceId}`]: { clientId: 'client-1', status: 'pending', totalAmount: 12.5 },
+    'payment_links/legacy-usd-link': { invoiceId, clientId: 'client-1', status: 'pending' },
+  });
+  mockGetDb.mock.mockImplementation(() => db);
+
+  const fetches = mockFetch.mock.callCount();
+  const checkout = createRequest({ method: 'GET', query: { paymentLinkId: 'legacy-usd-link' } });
+  await settleInvoice(checkout.request, checkout.response);
+  assert.equal(checkout.sent.status, 200);
+  assert.partialDeepStrictEqual(checkout.sent.body, {
+    currency: 'USD',
+    totalAmount: 12.5,
+    amountUSDC: 12.5,
+    amountEUR: null,
+    exchangeRate: 1,
+    rateTimestamp: null,
+  });
+  assert.equal(mockFetch.mock.callCount(), fetches);
 });
 
 test('verifies an XLM agent payment and creates the order claim', async () => {

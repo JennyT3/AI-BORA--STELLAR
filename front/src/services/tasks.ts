@@ -1,7 +1,7 @@
 import { auth, db } from './firebase';
 import { collection, doc, setDoc, getDoc, updateDoc, deleteDoc, query, where, getDocs, orderBy, limit } from 'firebase/firestore';
 import { generateId } from './firebase';
-import { createInvoice } from './invoices';
+import { createInvoice, getInvoice } from './invoices';
 import { sendInvoiceEmail } from './emailService';
 import { createNotification } from './notifications';
 
@@ -382,17 +382,23 @@ export async function approveTaskByClient(clientId: string, taskId: string): Pro
       }],
       salesRepId: task.assignedA || client?.salesRepId,
       proposalId: task.proposalId,
-      taskId
+      taskId,
+      currency: 'EUR'
     });
 
+    const createdInvoice = await getInvoice(invoiceId);
     const originalAmount = task.clientAmount || 0;
-    const amountWithVat = (originalAmount * 1.23).toFixed(2);
+    const amountWithVat = createdInvoice?.amountEUR ?? (originalAmount * 1.23);
+    const usdcAmount = createdInvoice?.amountUSDC;
+    const amountLabel = usdcAmount != null
+      ? `€${amountWithVat.toFixed(2)} (≈ ${usdcAmount.toFixed(2)} USDC)`
+      : `€${amountWithVat.toFixed(2)}`;
     
     if (client?.email || task.clientEmail) {
       await sendInvoiceEmail(
         client?.email || task.clientEmail || '',
         client?.name || task.clientName || 'Client',
-        `${amountWithVat} €`,
+        amountLabel,
         `https://aibora.pt/pagar/${invoiceId}`,
         new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toLocaleDateString('pt-PT')
       );

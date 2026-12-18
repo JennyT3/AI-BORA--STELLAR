@@ -284,7 +284,7 @@ const templates: Record<string, (data: any) => { subject: string; html: string }
   }),
 
   'invoice': (data) => ({
-    subject: `Your Ai Bora invoice — ${data.amount}€`,
+    subject: `Your Ai Bora invoice — ${data.amount}`,
     html: wrap(`
       <tr><td style="padding:48px 40px 16px;">
         <p style="font-size:12px;font-weight:700;color:#ff6f2e;text-transform:uppercase;letter-spacing:2px;margin:0 0 10px;">✦ Invoice available ✦</p>
@@ -292,7 +292,7 @@ const templates: Record<string, (data: any) => { subject: string; html: string }
         <p style="font-size:15px;color:#444;line-height:1.75;margin:0 0 16px;">Here is your invoice for the contracted services. You can pay using the link below.</p>
         <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:36px;"><tr><td style="background:#fafafa;border-left:3px solid #ff6f2e;border-radius:0 8px 8px 0;padding:18px 22px;">
           <p style="font-size:12px;color:#999;margin:0 0 8px;font-weight:600;text-transform:uppercase;letter-spacing:1px;">Summary</p>
-          <p style="font-size:14px;color:#111;margin:0 0 4px;"><strong>Amount:</strong> ${data.amount}€</p>
+          <p style="font-size:14px;color:#111;margin:0 0 4px;"><strong>Amount:</strong> ${data.amount}</p>
           <p style="font-size:14px;color:#111;margin:0;"><strong>Due date:</strong> ${data.dueDate}</p>
         </td></tr></table>
         <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:0 0 36px;">

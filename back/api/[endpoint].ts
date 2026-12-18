@@ -20,6 +20,7 @@ const endpoints = new Map<string, () => Promise<HandlerModule>>([
   ['task-approve', () => import('../handlers/task-approve.js')],
   ['verify-payment', () => import('../handlers/verify-payment.js')],
   ['verify-proposal', () => import('../handlers/verify-proposal.js')],
+  ['exchange-rate', () => import('../handlers/exchange-rate.js')],
 ]);
 
 function endpointInPath(pathname: string): string {

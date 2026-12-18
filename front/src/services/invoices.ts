@@ -5,6 +5,9 @@ import { generateId } from '../lib/ids';
 
 const IVA_RATE = 0.23;
 const PAYMENT_DAYS = 15;
+const STROOPS = 10_000_000;
+
+export type InvoiceCurrency = 'EUR' | 'USD';
 
 export interface ServiceInvoice {
   name: string;
@@ -22,9 +25,20 @@ export interface Invoice {
   clientAddress?: string;
   clientCompany?: string;
   services: ServiceInvoice[];
+  /** Amounts are in the invoice billing currency. Legacy invoices without currency are USD. */
   subtotalAmount: number;
   vatAmount: number;
   totalAmount: number;
+  currency?: InvoiceCurrency;
+  /** Billing amount in EUR (present for EUR invoices). */
+  amountEUR?: number;
+  /** Settlement amount in USDC (1:1 USD). */
+  amountUSDC?: number;
+  /** Stored EUR/USD rate used to derive amountUSDC. */
+  exchangeRate?: number;
+  /** ISO timestamp of the exchange rate quote used at invoice creation. */
+  rateTimestamp?: string;
+  rateSource?: string;
   dataEmissao: Date;
   dueDate: Date;
   status: 'pending' | 'paid' | 'overdue' | 'cancelled';
@@ -35,6 +49,46 @@ export interface Invoice {
   taskId?: string;
   createdAt: Date;
   updatedAt?: Date;
+}
+
+export function getInvoiceCurrency(invoice: Pick<Invoice, 'currency'>): InvoiceCurrency {
+  return invoice.currency === 'EUR' ? 'EUR' : 'USD';
+}
+
+export function getInvoiceUsdcAmount(invoice: Pick<Invoice, 'amountUSDC' | 'totalAmount'>): number {
+  return typeof invoice.amountUSDC === 'number' && Number.isFinite(invoice.amountUSDC)
+    ? invoice.amountUSDC
+    : invoice.totalAmount;
+}
+
+async function fetchEurUsdRate(): Promise<{ rate: number; timestamp: string; source?: string }> {
+  const response = await fetch(`${import.meta.env.VITE_API_URL || ''}/api/exchange-rate?from=EUR&to=USD`);
+  const result = await response.json().catch(() => null) as {
+    rate?: unknown;
+    timestamp?: unknown;
+    source?: unknown;
+    error?: unknown;
+  } | null;
+  if (!response.ok) {
+    throw new Error(typeof result?.error === 'string' ? result.error : 'Could not fetch the EUR/USD exchange rate.');
+  }
+  const rate = typeof result?.rate === 'number' ? result.rate : Number(result?.rate);
+  if (!Number.isFinite(rate) || rate <= 0) {
+    throw new Error('Exchange rate service returned an invalid EUR/USD rate.');
+  }
+  const timestamp = typeof result?.timestamp === 'string' && Number.isFinite(Date.parse(result.timestamp))
+    ? result.timestamp
+    : new Date().toISOString();
+  const source = typeof result?.source === 'string' ? result.source : undefined;
+  return { rate, timestamp, ...(source ? { source } : {}) };
+}
+
+function eurToUsdcStroops(amountEur: number, rate: number): number {
+  const stroops = Math.round(amountEur * rate * STROOPS);
+  if (!Number.isSafeInteger(stroops) || stroops <= 0) {
+    throw new Error('The converted USDC amount is outside the supported range.');
+  }
+  return stroops;
 }
 
 export async function generateInvoiceNumber(): Promise<string> {
@@ -75,12 +129,18 @@ export async function createInvoice(data: {
   salesRepId?: string;
   proposalId?: string;
   taskId?: string;
+  currency?: InvoiceCurrency;
 }): Promise<string> {
   if (!Array.isArray(data.services) || !data.services.length || data.services.some(service =>
     !service || typeof service.name !== 'string' || !service.name.trim() ||
     typeof service.price !== 'number' || !Number.isFinite(service.price) || service.price <= 0
   )) {
     throw new Error('Add at least one service with a name and a positive price.');
+  }
+
+  const currency: InvoiceCurrency = data.currency ?? 'EUR';
+  if (currency !== 'EUR' && currency !== 'USD') {
+    throw new Error('Unsupported invoice currency.');
   }
 
   const subtotalAmount = data.services.reduce((sum, s) => sum + s.price, 0);
@@ -93,6 +153,31 @@ export async function createInvoice(data: {
   const number = await generateInvoiceNumber();
   const dataEmissao = new Date();
   const dueDate = new Date(Date.now() + PAYMENT_DAYS * 24 * 60 * 60 * 1000);
+  const createdAt = new Date();
+
+  let currencyFields: Pick<Invoice,
+    'currency' | 'amountEUR' | 'amountUSDC' | 'exchangeRate' | 'rateTimestamp' | 'rateSource'
+  >;
+  if (currency === 'EUR') {
+    const quote = await fetchEurUsdRate();
+    currencyFields = {
+      currency,
+      amountEUR: totalAmount,
+      amountUSDC: eurToUsdcStroops(totalAmount, quote.rate) / STROOPS,
+      exchangeRate: quote.rate,
+      rateTimestamp: quote.timestamp,
+      ...(quote.source ? { rateSource: quote.source } : {}),
+    };
+  } else {
+    // USD invoices keep the historical 1:1 USD/USDC settlement amount.
+    currencyFields = {
+      currency,
+      amountUSDC: totalAmount,
+      exchangeRate: 1,
+      rateTimestamp: createdAt.toISOString(),
+      rateSource: 'usd-usdc-peg',
+    };
+  }
   
   const id = 'fat-' + generateId();
   
@@ -112,13 +197,14 @@ export async function createInvoice(data: {
     subtotalAmount,
     vatAmount,
     totalAmount,
+    ...currencyFields,
     dataEmissao,
     dueDate,
     status: 'pending',
     salesRepId: data.salesRepId,
     proposalId: data.proposalId,
     taskId: data.taskId,
-    createdAt: new Date()
+    createdAt
   };
   
   await setDoc(doc(db, 'invoices', id), Object.fromEntries(
@@ -223,6 +309,11 @@ export async function processPayment(invoiceId: string): Promise<void> {
   }
 }
 
+/**
+ * Totals are USDC settlement equivalents. Invoices store totalAmount in their
+ * billing currency (EUR or USD) and amountUSDC in USDC; legacy invoices without
+ * amountUSDC are treated as USD.
+ */
 export function calculateInvoiceStats(invoices: Invoice[]): {
   totalPending: number;
   totalPaid: number;
@@ -243,15 +334,15 @@ export function calculateInvoiceStats(invoices: Invoice[]): {
   
   for (const f of invoices) {
     if (f.status === 'paid') {
-      totalPaid += f.totalAmount;
+      totalPaid += getInvoiceUsdcAmount(f);
       paidCount++;
     } else if (f.status === 'pending') {
       const dueDate = new Date(f.dueDate);
       if (dueDate < today) {
-        totalOverdue += f.totalAmount;
+        totalOverdue += getInvoiceUsdcAmount(f);
         countOverdue++;
       } else {
-        totalPending += f.totalAmount;
+        totalPending += getInvoiceUsdcAmount(f);
         countPending++;
       }
     }

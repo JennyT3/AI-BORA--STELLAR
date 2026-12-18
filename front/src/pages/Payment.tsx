@@ -26,13 +26,31 @@ type Checkout = PaymentStatus & {
   number: string;
   description: string;
   dueDate: string | null;
+  /** USDC settlement amount (kept for backwards compatibility with older responses). */
   totalAmount: number | null;
   amount: string | null;
+  amountEUR: number | null;
+  amountUSDC: number | null;
+  currency: 'EUR' | 'USD' | null;
+  exchangeRate: number | null;
+  rateTimestamp: string | null;
+  rateSource: string | null;
   recipient: string;
   usdcIssuer: string;
 };
 
 type PendingStage = 'payment' | 'split';
+
+function formatUsdcAmount(amount: number): string {
+  return amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 7 });
+}
+
+function formatRateTimestamp(timestamp: string | null): string {
+  if (!timestamp) return '';
+  const time = Date.parse(timestamp);
+  if (!Number.isFinite(time)) return '';
+  return new Date(time).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+}
 
 function getPendingStage(payment: PaymentStatus | null): PendingStage | null {
   if (payment?.status === 'confirming') return 'payment';
@@ -41,7 +59,7 @@ function getPendingStage(payment: PaymentStatus | null): PendingStage | null {
 }
 
 class PaymentRequestError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly code?: string) {
     super(message);
   }
 }
@@ -63,7 +81,11 @@ async function paymentRequest<Result extends PaymentStatus>(paymentLinkId: strin
   });
   const result = await response.json().catch(() => null);
   if (response.status === 409 && result?.status === 'paid') return result;
-  if (!response.ok) throw new PaymentRequestError(result?.error || 'Payment service unavailable.', response.status);
+  if (!response.ok) throw new PaymentRequestError(
+    result?.error || 'Payment service unavailable.',
+    response.status,
+    typeof result?.code === 'string' ? result.code : undefined,
+  );
   if (!result) throw new Error('Payment service returned an invalid response.');
   return result;
 }
@@ -204,7 +226,9 @@ function InvoiceCheckout({ paymentLinkId }: { paymentLinkId: string }) {
     } catch (failure) {
       if (signal.aborted) return;
       const uncertain = !(failure instanceof PaymentRequestError) ||
-        failure.status === 408 || failure.status === 409 || failure.status >= 500;
+        failure.status === 408 ||
+        (failure.status === 409 && failure.code !== 'exchange_rate_changed') ||
+        failure.status >= 500;
       if (submitting && uncertain) {
         setPayment({ status: 'confirming', txHash: null, splitTxHash: null, splitStatus: null });
       }
@@ -316,6 +340,14 @@ function InvoiceCheckout({ paymentLinkId }: { paymentLinkId: string }) {
   );
 
   const step = clientAddress ? 2 : 1;
+  const currency = invoice?.currency ?? 'USD';
+  const usdcAmount = invoice?.amountUSDC ?? invoice?.totalAmount ?? null;
+  const isEurInvoice = currency === 'EUR';
+  const eurAmount = isEurInvoice ? (invoice?.amountEUR ?? null) : null;
+  const rateTimestampLabel = formatRateTimestamp(invoice?.rateTimestamp ?? null);
+  const rateSourceLabel = invoice?.rateSource === 'coinbase'
+    ? 'Coinbase'
+    : (invoice?.rateSource === 'usd-usdc-peg' ? '' : (invoice?.rateSource ?? ''));
 
   return (
     <Layout>
@@ -340,10 +372,30 @@ function InvoiceCheckout({ paymentLinkId }: { paymentLinkId: string }) {
               <div className="ab-kv"><span className="k">Invoice no.</span><span className="v">{invoice.number}</span></div>
               <div className="ab-kv"><span className="k">Description</span><span className="v">{invoice.description || 'AI BORA services'}</span></div>
               <div className="ab-kv"><span className="k">Due date</span><span className="v">{invoice.dueDate || '15 days'}</span></div>
+              <div className="ab-kv"><span className="k">Billing currency</span><span className="v">{currency}</span></div>
               <div className="ab-kv" style={{ alignItems: 'center' }}>
                 <span className="k" style={{ fontWeight: 700, color: '#fff' }}>Total</span>
-                <span className="v ab-grad-text" style={{ fontSize: 24, fontWeight: 800 }}>{invoice.totalAmount?.toFixed(2) ?? '0.00'} USDC</span>
+                <span className="v ab-grad-text" style={{ fontSize: 24, fontWeight: 800 }}>
+                  {isEurInvoice && eurAmount != null && usdcAmount != null ? (
+                    <>
+                      €{eurAmount.toFixed(2)}{' '}
+                      <span style={{ fontSize: 14, fontWeight: 700 }}>(≈ {formatUsdcAmount(usdcAmount)} USDC)</span>
+                    </>
+                  ) : usdcAmount != null ? (
+                    <>{currency === 'USD' ? '$' : ''}{formatUsdcAmount(usdcAmount)} USDC</>
+                  ) : '0.00 USDC'}
+                </span>
               </div>
+              {isEurInvoice && invoice.exchangeRate != null && (
+                <div className="ab-kv" style={{ fontSize: 11 }}>
+                  <span className="k">Rate</span>
+                  <span className="v" style={{ fontWeight: 600 }}>
+                    1 EUR = {invoice.exchangeRate} USD
+                    {rateSourceLabel ? ` · ${rateSourceLabel}` : ''}
+                    {rateTimestampLabel ? ` · ${rateTimestampLabel}` : ''}
+                  </span>
+                </div>
+              )}
             </div>
           )}
 
@@ -376,7 +428,7 @@ function InvoiceCheckout({ paymentLinkId }: { paymentLinkId: string }) {
           )}
 
           <button className="ab-btn ab-btn-primary ab-btn-block" onClick={handleStellarPay} disabled={processing || !clientAddress}>
-            {!clientAddress ? <>Connect your wallet first</> : processing ? <><Loader2 size={17} className="ab-spin" /> Waiting for confirmation…</> : <><Zap size={17} /> Pay {invoice?.totalAmount?.toFixed(2) || ''} USDC</>}
+            {!clientAddress ? <>Connect your wallet first</> : processing ? <><Loader2 size={17} className="ab-spin" /> Waiting for confirmation…</> : <><Zap size={17} /> Pay {usdcAmount != null ? formatUsdcAmount(usdcAmount) : ''} USDC</>}
           </button>
 
           <p className="ab-center ab-faint" style={{ fontSize: 12, marginTop: 14 }}>Stellar testnet · USDC · Soroban PaymentSplitter 70/30</p>

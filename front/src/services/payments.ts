@@ -1,13 +1,18 @@
 import { db } from './firebase';
 import { collection, doc, setDoc, getDoc, updateDoc, query, where, getDocs, orderBy, limit } from 'firebase/firestore';
 import { generateId } from './firebase';
+import type { InvoiceCurrency } from './invoices';
 
 export interface PaymentLink {
   id: string;
   invoiceId: string;
   clientId: string;
   clientEmail: string;
+  /** Billing-currency invoice amount. */
   amount: number;
+  currency?: InvoiceCurrency;
+  /** USDC settlement amount for the invoice, when known. */
+  amountUSDC?: number;
   description: string;
   stripeSessionId?: string;
   revolutLink?: string;
@@ -52,6 +57,8 @@ export async function createPaymentLink(invoiceId: string): Promise<PaymentLink 
     clientId: invoice.clientId,
     clientEmail: invoice.clientEmail || '',
     amount: invoice.totalAmount || 0,
+    currency: invoice.currency === 'EUR' ? 'EUR' : 'USD',
+    ...(typeof invoice.amountUSDC === 'number' ? { amountUSDC: invoice.amountUSDC } : {}),
     description: `Invoice ${invoice.number}`,
     status: 'pending',
     expiresAt: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000),

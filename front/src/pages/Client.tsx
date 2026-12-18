@@ -19,6 +19,8 @@ interface PaymentLink {
   id: string;
   description: string;
   amount: number;
+  currency?: 'EUR' | 'USD';
+  amountUSDC?: number;
   status: string;
   createdAt: string;
 }
@@ -176,7 +178,13 @@ export default function ClientPage() {
                     <div className="flex items-center justify-between">
                       <div>
                         <p className="text-white font-semibold">{pay.description}</p>
-                        <p className="text-gray-400 text-sm">{pay.amount > 0 ? `$${pay.amount}` : 'Contact for price'}</p>
+                        <p className="text-gray-400 text-sm">
+                          {pay.amount > 0
+                            ? pay.currency === 'EUR'
+                              ? `€${pay.amount.toFixed(2)}${typeof pay.amountUSDC === 'number' ? ` (≈ ${pay.amountUSDC.toFixed(2)} USDC)` : ''}`
+                              : `${pay.amount} USDC`
+                            : 'Contact for price'}
+                        </p>
                       </div>
                       <a
                         href={`/payment/${pay.id}`}

@@ -7,6 +7,12 @@ import { memoDocumentId, paymentMemo } from './_lib/memoVerification.js';
 import { verifySplitDeployment } from './_lib/splitDeployment.js';
 import { registerPollarUser, isPollarConfigured } from '../services/pollar.js';
 import { applyCors, checkRateLimit, checkSharedRateLimit, requireJsonBody, verifyFirebaseIdToken, type VerifiedSession } from './_lib/security.js';
+import {
+  convertEurToUsdcStroops,
+  EXCHANGE_RATE_MAX_DRIFT,
+  fetchEurUsdRate,
+  type ExchangeRateQuote,
+} from './_lib/exchangeRate.js';
 
 // Rate limit: payments move real funds. 10/min per IP is generous for
 // legitimate clients and caps abuse of the endpoint.
@@ -171,18 +177,165 @@ function dateMillis(value: unknown): number {
   return NaN;
 }
 
-function amountInStroops(invoice: DocumentData): number {
-  const amount = typeof invoice.totalAmount === 'number' || typeof invoice.totalAmount === 'string'
-    ? Math.round(Number(invoice.totalAmount) * STROOPS) : NaN;
-  if (!Number.isSafeInteger(amount) || amount <= 0) return NaN;
+class InvoicePaymentError extends Error {
+  readonly status: number;
+  readonly code: string;
 
-  // Some invoices predate itemized services. Validate line items when present.
-  if (invoice.services !== undefined && (!Array.isArray(invoice.services) || !invoice.services.length ||
-      invoice.services.some(service => !service || typeof service.name !== 'string' || !service.name.trim() ||
-        typeof service.price !== 'number' || !Number.isFinite(service.price) || service.price <= 0))) {
-    return NaN;
+  constructor(status: number, message: string, code: string) {
+    super(message);
+    this.name = 'InvoicePaymentError';
+    this.status = status;
+    this.code = code;
   }
+}
+
+function hasValidServices(invoice: DocumentData): boolean {
+  // Some invoices predate itemized services. Validate line items when present.
+  return invoice.services === undefined ||
+    (Array.isArray(invoice.services) && invoice.services.length > 0 &&
+      invoice.services.every(service => service && typeof service.name === 'string' && service.name.trim() &&
+        typeof service.price === 'number' && Number.isFinite(service.price) && service.price > 0));
+}
+
+function amountValueToStroops(value: unknown): number {
+  const amount = typeof value === 'number' || typeof value === 'string'
+    ? Math.round(Number(value) * STROOPS) : NaN;
+  return Number.isSafeInteger(amount) && amount > 0 ? amount : NaN;
+}
+
+function amountInStroops(invoice: DocumentData): number {
+  const amount = amountValueToStroops(invoice.totalAmount);
+  if (!Number.isFinite(amount)) return NaN;
+  if (!hasValidServices(invoice)) return NaN;
   return amount;
+}
+
+function positiveAmount(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) && value > 0 ? value : null;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  }
+  return null;
+}
+
+function invoiceCurrency(invoice: DocumentData): 'EUR' | 'USD' {
+  const raw = invoice.currency;
+  if (raw === undefined || raw === null || raw === '') return 'USD';
+  if (typeof raw === 'string') {
+    const normalized = raw.trim().toUpperCase();
+    if (normalized === 'EUR' || normalized === 'USD') return normalized;
+  }
+  throw new InvoicePaymentError(422, 'Invoice has an unsupported billing currency', 'invalid_currency');
+}
+
+type ResolvedInvoicePayment = {
+  currency: 'EUR' | 'USD';
+  billingAmount: number;
+  amountUSDC: number;
+  amountStroops: number;
+  exchangeRate: number;
+  rateTimestamp: string | null;
+  rateSource: string | null;
+};
+
+async function resolveInvoicePayment(
+  invoice: DocumentData,
+  options: { verifyLiveRate: boolean },
+): Promise<ResolvedInvoicePayment> {
+  const currency = invoiceCurrency(invoice);
+
+  if (currency === 'USD') {
+    const amountStroops = amountInStroops(invoice);
+    if (!Number.isFinite(amountStroops)) {
+      throw new InvoicePaymentError(422, 'Invoice has invalid services or amount', 'invalid_amount');
+    }
+    const billingAmount = Number(invoice.totalAmount);
+    const rateMillis = dateMillis(invoice.rateTimestamp);
+    return {
+      currency,
+      billingAmount: Number.isFinite(billingAmount) ? billingAmount : amountStroops / STROOPS,
+      amountUSDC: amountStroops / STROOPS,
+      amountStroops,
+      exchangeRate: 1,
+      rateTimestamp: Number.isFinite(rateMillis) ? new Date(rateMillis).toISOString() : null,
+      rateSource: typeof invoice.rateSource === 'string' && invoice.rateSource ? invoice.rateSource : null,
+    };
+  }
+
+  if (!hasValidServices(invoice)) {
+    throw new InvoicePaymentError(422, 'Invoice has invalid services or amount', 'invalid_amount');
+  }
+  const totalAmount = positiveAmount(invoice.totalAmount);
+  const amountEUR = positiveAmount(invoice.amountEUR ?? invoice.totalAmount);
+  if (!amountEUR || (totalAmount !== null && Math.abs(totalAmount - amountEUR) > 1e-9)) {
+    throw new InvoicePaymentError(422, 'Invoice has an invalid EUR amount', 'invalid_amount');
+  }
+  const storedRate = positiveAmount(invoice.exchangeRate);
+  const storedRateTimestamp = dateMillis(invoice.rateTimestamp);
+  const storedAmountUSDC = positiveAmount(invoice.amountUSDC);
+  if (!storedRate || !Number.isFinite(storedRateTimestamp) || !storedAmountUSDC) {
+    throw new InvoicePaymentError(
+      422,
+      'Invoice is missing valid EUR/USD exchange rate data',
+      'invalid_exchange_rate',
+    );
+  }
+  let expectedStroops: number;
+  try {
+    expectedStroops = convertEurToUsdcStroops(amountEUR, storedRate);
+  } catch {
+    throw new InvoicePaymentError(422, 'Invoice has an invalid EUR/USD exchange rate', 'invalid_exchange_rate');
+  }
+  const storedStroops = Math.round(storedAmountUSDC * STROOPS);
+  if (!Number.isSafeInteger(storedStroops) || storedStroops <= 0 ||
+      Math.abs(storedStroops - expectedStroops) > 1) {
+    throw new InvoicePaymentError(
+      422,
+      'Invoice stored USDC amount does not match its exchange rate',
+      'invalid_exchange_rate',
+    );
+  }
+
+  let rateSource = typeof invoice.rateSource === 'string' && invoice.rateSource
+    ? invoice.rateSource : 'coinbase';
+  if (options.verifyLiveRate) {
+    let live: ExchangeRateQuote;
+    try {
+      live = await fetchEurUsdRate();
+    } catch (error) {
+      console.error('[StellarPay] Could not fetch live EUR/USD exchange rate', error);
+      throw new InvoicePaymentError(
+        503,
+        'Could not verify the current EUR/USD exchange rate. Try again shortly.',
+        'exchange_rate_unavailable',
+      );
+    }
+    if (!Number.isFinite(live.rate) || live.rate <= 0) {
+      throw new InvoicePaymentError(503, 'Exchange rate provider returned an invalid quote', 'exchange_rate_unavailable');
+    }
+    const drift = Math.abs(live.rate - storedRate) / storedRate;
+    if (drift > EXCHANGE_RATE_MAX_DRIFT + 1e-9) {
+      const percent = (drift * 100).toFixed(2);
+      throw new InvoicePaymentError(
+        409,
+        `EUR/USD exchange rate moved ${percent}% since this invoice was created ` +
+          `(invoice rate ${storedRate}, current rate ${live.rate}). Please request a new invoice.`,
+        'exchange_rate_changed',
+      );
+    }
+    if (typeof live.source === 'string' && live.source) rateSource = live.source;
+  }
+
+  return {
+    currency,
+    billingAmount: amountEUR,
+    amountUSDC: storedStroops / STROOPS,
+    amountStroops: storedStroops,
+    exchangeRate: storedRate,
+    rateTimestamp: new Date(storedRateTimestamp).toISOString(),
+    rateSource,
+  };
 }
 
 function paymentStatus(invoice: DocumentData) {
@@ -484,7 +637,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(403).json({ error: 'You are not authorized to pay this invoice' });
     }
 
-    const amountStroops = amountInStroops(invoice);
     const expiry = dateMillis(link?.expiresAt);
     const isUnavailable = invoice.status === 'cancelled' || link?.status === 'cancelled' ||
       link?.status === 'expired' || (Number.isFinite(expiry) && expiry <= Date.now());
@@ -492,16 +644,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (req.method === 'GET') {
       const dueDate = dateMillis(invoice.dueDate);
       const history = paymentStatus(link?.status === 'paid' ? { ...invoice, status: 'paid' } : invoice);
+      let resolved: ResolvedInvoicePayment | null = null;
       if (history.status === 'unpaid') {
         if (isUnavailable) return res.status(410).json({ error: 'This payment link is no longer active' });
-        if (!Number.isFinite(amountStroops)) return res.status(422).json({ error: 'Invoice has invalid services or amount' });
+        resolved = await resolveInvoicePayment(invoice, { verifyLiveRate: true });
         if (invoice.collaboratorAddress != null && !isAccountId(invoice.collaboratorAddress)) {
           return res.status(422).json({ error: 'Invoice has an invalid collaborator address' });
         }
         if (!vendor || !isAccountId(USDC_ISSUER)) return res.status(503).json({ error: 'Server configuration error' });
         if (!await checkoutSplitConfig(invoice, vendor)) return res.status(503).json(SPLIT_UNAVAILABLE);
+      } else {
+        try {
+          resolved = await resolveInvoicePayment(invoice, { verifyLiveRate: false });
+        } catch (error) {
+          if (!(error instanceof InvoicePaymentError)) throw error;
+        }
       }
 
+      const usdcStroops = resolved?.amountStroops ?? null;
       return res.status(200).json({
         ...history,
         clientId: invoice.clientId,
@@ -509,8 +669,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         number: invoice.number ?? invoiceId,
         description: link?.description ?? invoice.description ?? '',
         dueDate: Number.isFinite(dueDate) ? new Date(dueDate).toISOString().slice(0, 10) : null,
-        totalAmount: Number.isFinite(amountStroops) ? amountStroops / STROOPS : null,
-        amount: Number.isFinite(amountStroops) ? (amountStroops / STROOPS).toFixed(7) : null,
+        totalAmount: usdcStroops != null ? usdcStroops / STROOPS : null,
+        amount: usdcStroops != null ? (usdcStroops / STROOPS).toFixed(7) : null,
+        amountEUR: resolved?.currency === 'EUR' ? resolved.billingAmount : null,
+        amountUSDC: resolved?.amountUSDC ?? null,
+        currency: resolved?.currency ?? null,
+        exchangeRate: resolved?.exchangeRate ?? null,
+        rateTimestamp: resolved?.rateTimestamp ?? null,
+        rateSource: resolved?.rateSource ?? null,
         recipient: vendor ?? '',
         usdcIssuer: USDC_ISSUER,
       });
@@ -536,7 +702,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     if (pending) return res.status(202).json(paymentStatus(invoice));
     if (isUnavailable) return res.status(410).json({ error: 'This payment link is no longer active' });
-    if (!Number.isFinite(amountStroops)) return res.status(422).json({ error: 'Invoice has invalid services or amount' });
+    const resolved = await resolveInvoicePayment(invoice, { verifyLiveRate: true });
+    const amountStroops = resolved.amountStroops;
     if (invoice.collaboratorAddress != null && !isAccountId(invoice.collaboratorAddress)) {
       return res.status(422).json({ error: 'Invoice has an invalid collaborator address' });
     }
@@ -600,6 +767,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     return res.status(200).json(await finishPayment(db, snapshot, attempt, vendor));
   } catch (error) {
+    if (error instanceof InvoicePaymentError) {
+      return res.status(error.status).json({ error: error.message, code: error.code });
+    }
     console.error('[StellarPay] Payment request failed', error);
     return res.status(503).json({ error: 'Payment service unavailable. Check the invoice before retrying.' });
   }
