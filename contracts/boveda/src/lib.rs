@@ -3,7 +3,10 @@ use soroban_sdk::{contract, contracterror, contractimpl, contracttype, panic_wit
 
 const TTL_THRESHOLD: u32 = 100_000;
 const TTL_EXTEND: u32 = 500_000;
-const MIN_CODE_LEN: u32 = 16;
+/// Minimum length of the on-chain secret (bytes). The claim preimage MUST be a
+/// high-entropy CSPRNG voucher (e.g. 32 random bytes encoded as 43 base64url
+/// characters), never a low-entropy human access code.
+const MIN_CODE_LEN: u32 = 32;
 
 #[contracttype]
 #[derive(Clone)]
@@ -56,6 +59,8 @@ fn get_token(env: &Env) -> Address {
 #[contractimpl]
 impl Boveda {
     /// Locks `amount` of `token` from `admin` into the vault.
+    /// `code_hash` must be sha256(voucher) where `voucher` is a high-entropy
+    /// CSPRNG secret; human access codes are verified off-chain.
     pub fn init(env: Env, admin: Address, token: Address, code_hash: BytesN<32>, amount: i128) {
         admin.require_auth();
         let st = env.storage().instance();
@@ -74,8 +79,9 @@ impl Boveda {
         bump(&env);
     }
 
-    /// Releases the whole vault to `recipient` if sha256(code) matches.
-    /// Code must be at least MIN_CODE_LEN bytes to prevent brute-force.
+    /// Releases the whole vault to `recipient` if sha256(voucher) matches.
+    /// The preimage must be at least MIN_CODE_LEN (32) bytes so the public
+    /// on-chain hash cannot be brute-forced offline.
     pub fn claim(env: Env, recipient: Address, code: Bytes) -> i128 {
         recipient.require_auth();
         if code.len() < MIN_CODE_LEN {

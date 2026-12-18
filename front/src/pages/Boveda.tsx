@@ -43,6 +43,35 @@ function errText(e: unknown) {
   try { return JSON.stringify(e); } catch { return String(e); }
 }
 
+async function requestVoucher(code: string, recipient: string): Promise<string> {
+  let response: Response;
+  try {
+    response = await fetch(`${import.meta.env.VITE_API_URL || ''}/api/boveda-claim`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, recipient }),
+    });
+  } catch {
+    throw new Error('No pudimos conectar con el servicio de verificación. Intentá de nuevo.');
+  }
+  const data = await response.json().catch(() => null) as {
+    voucher?: unknown;
+    error?: unknown;
+    message?: unknown;
+  } | null;
+  if (!response.ok) {
+    if (response.status === 401) throw new Error('Código incorrecto. Verificá el código e intentá de nuevo.');
+    if (response.status === 429) throw new Error('Demasiados intentos. Esperá unos minutos antes de volver a intentar.');
+    if (response.status === 503) throw new Error('El servicio de verificación no está disponible en este momento. Probá más tarde.');
+    const detail = typeof data?.error === 'string' ? data.error : typeof data?.message === 'string' ? data.message : '';
+    throw new Error(detail || 'No se pudo verificar el código. Intentá de nuevo.');
+  }
+  if (!data || typeof data.voucher !== 'string' || !data.voucher) {
+    throw new Error('El servicio de verificación devolvió una respuesta inválida.');
+  }
+  return data.voucher;
+}
+
 export default function BovedaPage() {
   const [vault, setVault] = useState<Vault | null>(null);
   const [vaultErr, setVaultErr] = useState<string | null>(null);
@@ -98,12 +127,13 @@ export default function BovedaPage() {
     setError(null); setTxHash(null);
     try {
       setStep('simulating');
+      const voucher = await requestVoucher(code.trim(), wallet.address);
       let source: Account;
       try { source = await server.getAccount(wallet.address); }
       catch { throw new Error('Tu cuenta no existe en Testnet. Fondeala con Friendbot y volvé a intentar.'); }
-      const codeBytes = xdr.ScVal.scvBytes(new TextEncoder().encode(code) as unknown as Buffer);
+      const voucherBytes = xdr.ScVal.scvBytes(new TextEncoder().encode(voucher) as unknown as Buffer);
       const tx = new TransactionBuilder(source, { fee: '1000000', networkPassphrase: BOVEDA.networkPassphrase })
-        .addOperation(contract.call('claim', new Address(wallet.address).toScVal(), codeBytes))
+        .addOperation(contract.call('claim', new Address(wallet.address).toScVal(), voucherBytes))
         .setTimeout(180)
         .build();
       let prepared;
@@ -196,9 +226,12 @@ export default function BovedaPage() {
                   autoComplete="off"
                   spellCheck={false}
                   style={{ width: '100%', padding: '12px 14px', borderRadius: 12, border: '1px solid rgba(255,255,255,.15)', background: 'rgba(255,255,255,.04)', color: 'inherit', fontSize: 16 }}
-                  onKeyDown={e => { if (e.key === 'Enter' && code && !busy && !vault?.claimed) void claim(); }}
+                  onKeyDown={e => { if (e.key === 'Enter' && code.trim() && !busy && !vault?.claimed) void claim(); }}
                 />
-                <button className="ab-btn ab-btn-primary ab-btn-block" disabled={!code || busy || vault?.claimed} onClick={() => void claim()}>
+                <p className="ab-small ab-muted" style={{ margin: 0 }}>
+                  Tu código se verifica de forma segura en el servidor y nunca se envía a la blockchain.
+                </p>
+                <button className="ab-btn ab-btn-primary ab-btn-block" disabled={!code.trim() || busy || vault?.claimed} onClick={() => void claim()}>
                   {busy ? <Loader2 size={16} className="ab-spin" /> : <Unlock size={16} />} {label}
                 </button>
               </div>
