@@ -65,6 +65,33 @@ service cloud.firestore {
     }
 
     // ============================================
+    // SHARED SCHEMA HELPERS
+    // ============================================
+    function isNonEmptyString(value, maxLength) {
+      return value is string && value.size() > 0 && value.size() <= maxLength;
+    }
+
+    function isBoundedString(value, maxLength) {
+      return value is string && value.size() <= maxLength;
+    }
+
+    // Accepts Firestore Timestamps (serverTimestamp()/Date) or ISO-8601 strings
+    // used by existing client code.
+    function isValidTimestampValue(value) {
+      return value is timestamp ||
+        (value is string &&
+          value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}.*$'));
+    }
+
+    function hasOnlyKeys(data, keys) {
+      return data.keys().hasOnly(keys);
+    }
+
+    function hasRequiredKeys(data, keys) {
+      return data.keys().hasAll(keys);
+    }
+
+    // ============================================
     // CORE DOCUMENTS (existing rules, preserved)
     // ============================================
 
@@ -110,18 +137,103 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // Payments - Only involved parties can access
+    // Payments - Only involved parties can access.
+    // Schema: payerId, payeeId, amount (>0 <1e9) and status are required.
+    // Optional fields: id (must equal paymentId), asset (code string or
+    // {code, issuer?, type?, name?} map), assetCode, assetIssuer, currency,
+    // memo, reference, paymentReference, txHash, invoiceId, paymentLinkId,
+    // createdAt (immutable metadata); updatedAt, paidAt, failureReason
+    // (mutable lifecycle metadata).
+    // Lifecycle: created as pending by the payer (payerId == auth.uid);
+    // only pending payments can transition to paid/failed/cancelled, and
+    // payerId/payeeId/amount/asset/payment references are immutable.
+    function paymentAllowedKeys() {
+      return ['id', 'payerId', 'payeeId', 'amount', 'asset', 'assetCode',
+        'assetIssuer', 'currency', 'memo', 'reference', 'paymentReference',
+        'txHash', 'invoiceId', 'paymentLinkId', 'createdAt', 'status',
+        'updatedAt', 'paidAt', 'failureReason'];
+    }
+
+    function paymentImmutableKeys() {
+      return ['id', 'payerId', 'payeeId', 'amount', 'asset', 'assetCode',
+        'assetIssuer', 'currency', 'memo', 'reference', 'paymentReference',
+        'txHash', 'invoiceId', 'paymentLinkId', 'createdAt'];
+    }
+
+    function paymentMutableKeys() {
+      return ['status', 'updatedAt', 'paidAt', 'failureReason'];
+    }
+
+    function isValidPaymentAsset(value) {
+      return isNonEmptyString(value, 64) ||
+        (value is map &&
+          value.keys().hasOnly(['code', 'issuer', 'type', 'name']) &&
+          value.keys().hasAll(['code']) &&
+          isNonEmptyString(value.get('code', null), 16) &&
+          (!value.keys().hasAny(['issuer']) || isBoundedString(value.get('issuer', null), 128)) &&
+          (!value.keys().hasAny(['type']) || isNonEmptyString(value.get('type', null), 32)) &&
+          (!value.keys().hasAny(['name']) || isBoundedString(value.get('name', null), 64)));
+    }
+
+    function isValidPaymentStatus(status) {
+      return status in ['pending', 'paid', 'failed', 'cancelled'];
+    }
+
+    function isValidPaymentData(data, paymentId) {
+      return hasOnlyKeys(data, paymentAllowedKeys()) &&
+        hasRequiredKeys(data, ['payerId', 'payeeId', 'amount', 'status']) &&
+        isNonEmptyString(data.get('payerId', null), 128) &&
+        isNonEmptyString(data.get('payeeId', null), 128) &&
+        data.get('amount', null) is number &&
+        isValidAmount(data.get('amount', null)) &&
+        isValidPaymentStatus(data.get('status', null)) &&
+        (!data.keys().hasAny(['id']) || (data.id is string && data.id == paymentId)) &&
+        (!data.keys().hasAny(['asset']) || isValidPaymentAsset(data.get('asset', null))) &&
+        (!data.keys().hasAny(['assetCode']) || isNonEmptyString(data.get('assetCode', null), 16)) &&
+        (!data.keys().hasAny(['assetIssuer']) || isBoundedString(data.get('assetIssuer', null), 128)) &&
+        (!data.keys().hasAny(['currency']) || isNonEmptyString(data.get('currency', null), 16)) &&
+        (!data.keys().hasAny(['memo']) || isBoundedString(data.get('memo', null), 256)) &&
+        (!data.keys().hasAny(['reference']) || isBoundedString(data.get('reference', null), 256)) &&
+        (!data.keys().hasAny(['paymentReference']) || isBoundedString(data.get('paymentReference', null), 256)) &&
+        (!data.keys().hasAny(['txHash']) || isBoundedString(data.get('txHash', null), 128)) &&
+        (!data.keys().hasAny(['invoiceId']) || isBoundedString(data.get('invoiceId', null), 128)) &&
+        (!data.keys().hasAny(['paymentLinkId']) || isBoundedString(data.get('paymentLinkId', null), 128)) &&
+        (!data.keys().hasAny(['createdAt']) || isValidTimestampValue(data.get('createdAt', null))) &&
+        (!data.keys().hasAny(['updatedAt']) || isValidTimestampValue(data.get('updatedAt', null))) &&
+        (!data.keys().hasAny(['paidAt']) || isValidTimestampValue(data.get('paidAt', null))) &&
+        (!data.keys().hasAny(['failureReason']) || isBoundedString(data.get('failureReason', null), 500));
+    }
+
+    function isValidPaymentCreate(data, paymentId) {
+      return isValidPaymentData(data, paymentId) &&
+        data.status == 'pending' &&
+        data.payerId == request.auth.uid &&
+        !data.keys().hasAny(['paidAt', 'failureReason']);
+    }
+
+    function isValidPaymentTransition(oldStatus, newStatus) {
+      return oldStatus == 'pending' &&
+        newStatus in ['pending', 'paid', 'failed', 'cancelled'];
+    }
+
+    function isValidPaymentUpdate(oldData, newData, paymentId) {
+      let changed = newData.diff(oldData).affectedKeys();
+      return isValidPaymentData(newData, paymentId) &&
+        isValidPaymentTransition(oldData.get('status', ''), newData.get('status', '')) &&
+        changed.hasOnly(paymentMutableKeys()) &&
+        !changed.hasAny(paymentImmutableKeys());
+    }
+
     match /payments/{paymentId} {
       allow read: if isAuthenticated() &&
-        (request.auth.uid == resource.data.payerId ||
-         request.auth.uid == resource.data.payeeId ||
+        (request.auth.uid == resource.data.get('payerId', '') ||
+         request.auth.uid == resource.data.get('payeeId', '') ||
          isAdmin());
       allow create: if isAuthenticated() &&
-        isValidAmount(request.resource.data.amount) &&
-        request.resource.data.status == 'pending' &&
-        request.resource.data.payerId == request.auth.uid;
+        isValidPaymentCreate(request.resource.data, paymentId);
       allow update: if isAuthenticated() &&
-        (request.auth.uid == resource.data.payerId || isAdmin());
+        (isOwner(resource.data.get('payerId', '')) || isAdmin()) &&
+        isValidPaymentUpdate(resource.data, request.resource.data, paymentId);
       allow delete: if isAdmin();
     }
 
@@ -249,15 +361,117 @@ service cloud.firestore {
       return ['lastReviewAction', 'reviewedBy', 'reviewedAt', 'completedAt', 'approvedAt', 'dataApproval', 'reviewHistory'];
     }
 
-    // Delegation requests
+    // Delegation requests - schema hardened around the frontend payload
+    // (front/src/services/delegation.ts):
+    //   id (optional, must equal the document id), salesRepRequesterId,
+    //   salesRepRequesterName, status, clientsRequested, totalClients,
+    //   requestDate; admin review adds adminId, responseDate, reasonRejeicao.
+    // Each clientsRequested entry is a map with clientId, clientName, taxId,
+    // email and optional salesRepAtualId. Owner fields are bound to
+    // request.auth.uid on create; only admins can approve/reject pending
+    // requests (adminId == auth.uid); creators can only delete their own
+    // pending request; other reps cannot read or mutate it.
+    function delegationRequestAllowedKeys() {
+      return ['id', 'salesRepRequesterId', 'salesRepRequesterName', 'status',
+        'clientsRequested', 'totalClients', 'requestDate', 'adminId',
+        'responseDate', 'reasonRejeicao'];
+    }
+
+    function delegationRequestCreateKeys() {
+      return ['id', 'salesRepRequesterId', 'salesRepRequesterName', 'status',
+        'clientsRequested', 'totalClients', 'requestDate'];
+    }
+
+    function delegationRequestImmutableKeys() {
+      return ['id', 'salesRepRequesterId', 'salesRepRequesterName',
+        'clientsRequested', 'totalClients', 'requestDate'];
+    }
+
+    function isValidDelegationClient(client) {
+      return client is map &&
+        client.keys().hasOnly(['clientId', 'clientName', 'salesRepAtualId', 'taxId', 'email']) &&
+        client.keys().hasAll(['clientId', 'clientName', 'taxId', 'email']) &&
+        client.get('clientId', null) is string &&
+        client.clientId.size() > 0 && client.clientId.size() <= 128 &&
+        client.get('clientName', null) is string &&
+        client.clientName.size() > 0 && client.clientName.size() <= 200 &&
+        client.get('taxId', null) is string && client.taxId.size() <= 64 &&
+        client.get('email', null) is string &&
+        (client.email == '' || isValidEmail(client.email)) &&
+        (!client.keys().hasAny(['salesRepAtualId']) ||
+          (client.get('salesRepAtualId', null) is string && client.salesRepAtualId.size() <= 128));
+    }
+
+    // Firestore rules have no list iteration; validate a bounded list
+    // explicitly (up to 5 requested clients, keeping rule evaluation under
+    // Firestore's 1000-expression evaluation budget).
+    function isValidDelegationClientList(clients) {
+      return clients is list &&
+        clients.size() > 0 && clients.size() <= 5 &&
+        isValidDelegationClient(clients[0]) &&
+        (clients.size() < 2 || isValidDelegationClient(clients[1])) &&
+        (clients.size() < 3 || isValidDelegationClient(clients[2])) &&
+        (clients.size() < 4 || isValidDelegationClient(clients[3])) &&
+        (clients.size() < 5 || isValidDelegationClient(clients[4]));
+    }
+
+    function isValidDelegationStatus(status) {
+      return status in ['pending', 'approved', 'rejected'];
+    }
+
+    function isValidDelegationRequestData(data, requestId) {
+      return hasOnlyKeys(data, delegationRequestAllowedKeys()) &&
+        hasRequiredKeys(data, ['salesRepRequesterId', 'salesRepRequesterName',
+          'status', 'clientsRequested', 'totalClients', 'requestDate']) &&
+        isNonEmptyString(data.get('salesRepRequesterId', null), 128) &&
+        isNonEmptyString(data.get('salesRepRequesterName', null), 200) &&
+        isValidDelegationStatus(data.get('status', null)) &&
+        isValidDelegationClientList(data.get('clientsRequested', null)) &&
+        data.get('totalClients', null) is int &&
+        data.totalClients == data.clientsRequested.size() &&
+        isValidTimestampValue(data.get('requestDate', null)) &&
+        (!data.keys().hasAny(['id']) || (data.id is string && data.id == requestId)) &&
+        (!data.keys().hasAny(['adminId']) || isNonEmptyString(data.get('adminId', null), 128)) &&
+        (!data.keys().hasAny(['responseDate']) || isValidTimestampValue(data.get('responseDate', null))) &&
+        (!data.keys().hasAny(['reasonRejeicao']) || isBoundedString(data.get('reasonRejeicao', null), 500));
+    }
+
+    function isValidDelegationCreate(data, requestId) {
+      return isValidDelegationRequestData(data, requestId) &&
+        hasOnlyKeys(data, delegationRequestCreateKeys()) &&
+        data.status == 'pending' &&
+        data.salesRepRequesterId == request.auth.uid;
+    }
+
+    function isValidDelegationReview(oldData, newData) {
+      let changed = newData.diff(oldData).affectedKeys();
+      // Owner/client fields are immutable and excluded from `changed`; only
+      // validate the review fields being added/changed.
+      return oldData.get('status', '') == 'pending' &&
+        newData.get('status', '') in ['approved', 'rejected'] &&
+        changed.hasOnly(['status', 'adminId', 'responseDate', 'reasonRejeicao']) &&
+        !changed.hasAny(delegationRequestImmutableKeys()) &&
+        newData.keys().hasAny(['adminId']) &&
+        newData.adminId == request.auth.uid &&
+        newData.get('adminId', null) is string &&
+        newData.adminId.size() > 0 && newData.adminId.size() <= 128 &&
+        (!newData.keys().hasAny(['responseDate']) ||
+          isValidTimestampValue(newData.get('responseDate', null))) &&
+        (!newData.keys().hasAny(['reasonRejeicao']) ||
+          isBoundedString(newData.get('reasonRejeicao', null), 500));
+    }
+
     match /delegation_requests/{id} {
-      allow read: if isStaff() || isOwner(resource.data.get('createdBy', '')) || isOwner(resource.data.get('requesterId', ''));
-      allow create: if isAdmin() ||
-        isOwner(request.resource.data.get('createdBy', '')) ||
-        isOwner(request.resource.data.get('requesterId', ''));
-      allow update, delete: if isAdmin() ||
-        isOwner(resource.data.get('createdBy', '')) ||
-        isOwner(resource.data.get('requesterId', ''));
+      allow read: if isAdmin() ||
+        (isAuthenticated() && isOwner(resource.data.get('salesRepRequesterId', '')));
+      allow create: if isStaff() &&
+        isValidDelegationCreate(request.resource.data, id);
+      allow update: if isAdmin() &&
+        isValidDelegationReview(resource.data, request.resource.data);
+      allow delete: if isAdmin() ||
+        (isStaff() &&
+          isOwner(resource.data.get('salesRepRequesterId', '')) &&
+          resource.data.get('status', '') == 'pending');
     }
 
     // Requests - owner or admin
@@ -335,10 +549,49 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Stellar wallets - each user only their own
-    match /stellar_wallets/{id} {
-      allow read: if isAdmin() || request.auth.uid == id;
-      allow write: if isAdmin() || request.auth.uid == id;
+    // Stellar wallets - each user owns the document keyed by their auth uid.
+    // Minimal schema (no current browser writer; documented here for future
+    // writers): required `address` (bounded public-key string, immutable);
+    // optional `network` in mainnet/testnet/futurenet and `createdAt`/
+    // `updatedAt` timestamps or ISO strings. `address` and `createdAt` are
+    // immutable; only network/updatedAt may change. The owner id is the
+    // document id, so a caller cannot write another user's wallet doc.
+    function stellarWalletImmutableKeys() {
+      return ['address', 'createdAt'];
+    }
+
+    function stellarWalletMutableKeys() {
+      return ['network', 'updatedAt'];
+    }
+
+    function isValidStellarWalletData(data) {
+      return hasOnlyKeys(data, ['address', 'network', 'createdAt', 'updatedAt']) &&
+        hasRequiredKeys(data, ['address']) &&
+        isNonEmptyString(data.get('address', null), 128) &&
+        (!data.keys().hasAny(['network']) ||
+          data.get('network', null) in ['mainnet', 'testnet', 'futurenet']) &&
+        (!data.keys().hasAny(['createdAt']) ||
+          isValidTimestampValue(data.get('createdAt', null))) &&
+        (!data.keys().hasAny(['updatedAt']) ||
+          isValidTimestampValue(data.get('updatedAt', null)));
+    }
+
+    function isValidStellarWalletUpdate(oldData, newData) {
+      let changed = newData.diff(oldData).affectedKeys();
+      return isValidStellarWalletData(newData) &&
+        changed.hasOnly(stellarWalletMutableKeys()) &&
+        !changed.hasAny(stellarWalletImmutableKeys());
+    }
+
+    match /stellar_wallets/{walletId} {
+      allow read: if isAdmin() ||
+        (isAuthenticated() && isOwner(walletId));
+      allow create: if (isAdmin() || isOwner(walletId)) &&
+        isValidStellarWalletData(request.resource.data);
+      allow update: if (isAdmin() || isOwner(walletId)) &&
+        isValidStellarWalletUpdate(resource.data, request.resource.data);
+      allow delete: if isAdmin() ||
+        (isAuthenticated() && isOwner(walletId));
     }
 
     // ============================================
