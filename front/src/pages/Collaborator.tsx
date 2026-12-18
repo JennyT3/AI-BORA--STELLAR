@@ -5,6 +5,7 @@ import PollarPayoutModal from '../components/PollarPayoutModal';
 import { db } from '../services/firebase';
 import { collection, query, where, getDocs, orderBy } from 'firebase/firestore';
 import { Task, TaskStatus, startTask, executeTask, deliverTask, TASK_STATUSES } from '../services/tasks';
+import { EXPLORER_BASE, EXPLORER_URLS } from '../config/network';
 
 export default function CollaboratorPage() {
   const [, params] = useRoute('/collaborator/:id');
@@ -368,7 +369,7 @@ export default function CollaboratorPage() {
                   <span>Payment received on Stellar</span>
                   {task.proposalId && (
                     <a 
-                      href={`https://stellar.expert/explorer/testnet/tx/${task.proposalId}`}
+                      href={EXPLORER_URLS.transaction(task.proposalId)}
                       target="_blank"
                       rel="noopener noreferrer"
                       style={styles.linkBtn}
@@ -397,7 +398,7 @@ export default function CollaboratorPage() {
             • 70% → Company (Admin)<br/>
             • 30% → You (automatic via Stellar)<br/><br/>
             <a
-              href="https://stellar.expert/exlporer/testnet"
+              href={EXPLORER_BASE}
               target="_blank"
               rel="noopener noreferrer"
               style={styles.link}

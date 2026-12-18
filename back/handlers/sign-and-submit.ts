@@ -17,9 +17,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import * as StellarSdk from '@stellar/stellar-sdk';
 import { applyCors, requireInternalApiKey, requireJsonBody } from '../api/_lib/security.js';
 import { storeProposalOperation, writableProposalRegistry } from '../api/_lib/proposalContract.js';
-
-const RPC_URL = 'https://soroban-testnet.stellar.org';
-const NETWORK_PASSPHRASE = 'Test SDF Network ; September 2015';
+import { isTestnet, NETWORK, NETWORK_PASSPHRASE, SOROBAN_RPC_URL, explorerTxUrl } from '../api/_lib/stellarNetwork.js';
 
 // Server's signing key (from environment - NEVER hardcode!)
 const SERVER_SECRET = process.env.VENDOR_SECRET || process.env.STELLAR_ADMIN_SECRET;
@@ -55,7 +53,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     console.log('[SignAndSubmit] Proposal ID:', body.proposalId);
 
     // Initialize Soroban server
-    const server = new StellarSdk.rpc.Server(RPC_URL);
+    const server = new StellarSdk.rpc.Server(SOROBAN_RPC_URL);
     const keypair = StellarSdk.Keypair.fromSecret(SERVER_SECRET);
     const publicKey = keypair.publicKey();
 
@@ -68,7 +66,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       console.error('[SignAndSubmit] Account load failed:', e.message);
       return res.status(500).json({
         error: 'Account not found',
-        message: 'Server account not funded. Run friendbot.',
+        message: isTestnet
+          ? `Server account not funded on Stellar ${NETWORK}. Fund it via Friendbot.`
+          : `Server account not funded on Stellar ${NETWORK}.`,
         publicKey,
       });
     }
@@ -170,7 +170,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.status(200).json({
       success: true,
       txHash,
-      explorerUrl: `https://stellar.expert/explorer/testnet/tx/${txHash}`,
+      explorerUrl: explorerTxUrl(txHash),
       status: finalResult.status,
       signer: publicKey.slice(0, 10) + '...',
       method: 'server-side',

@@ -1,6 +1,14 @@
+import {
+  DEFAULT_USDC_ISSUER,
+  EXPLORER_URLS,
+  NETWORK_PASSPHRASE,
+  SOROBAN_RPC_URL,
+  isMainnet,
+} from './network';
+
 export const SOROBAN_CONFIG = {
-  RPC_URL: 'https://soroban-testnet.stellar.org',
-  NETWORK_PASSPHRASE: 'Test SDF Network ; September 2015',
+  RPC_URL: SOROBAN_RPC_URL,
+  NETWORK_PASSPHRASE,
 } as const;
 
 const TESTNET_DEFAULTS = {
@@ -9,21 +17,51 @@ const TESTNET_DEFAULTS = {
   PAYMENT_SPLITTER:  'CCP4JPWI33BC2XCDOLEDOIURMP7NPBY7I532H4N56ZDBCXX3A6BZNZ3P',
 } as const;
 
+function configuredValue(value: string | undefined): string {
+  const trimmed = value?.trim();
+  return trimmed && !trimmed.startsWith('YOUR_') ? trimmed : '';
+}
+
+function contractId(value: string | undefined, envName: string, testnetDefault: string): string {
+  const configured = configuredValue(value);
+  if (isMainnet) {
+    if (!configured) {
+      throw new Error(
+        `${envName} is required when STELLAR_NETWORK=mainnet. ` +
+        'Set the deployed mainnet contract ID before building the frontend.',
+      );
+    }
+    if (!/^C[A-Z2-7]{55}$/.test(configured)) {
+      throw new Error(`${envName} must be a valid Stellar contract ID (C…): received "${configured}".`);
+    }
+    return configured;
+  }
+  return configured || testnetDefault;
+}
+
 export const CONTRACT_IDS = {
-  PROPOSAL_REGISTRY: (import.meta.env.VITE_PROPOSAL_REGISTRY_CONTRACT as string) || TESTNET_DEFAULTS.PROPOSAL_REGISTRY,
-  AGENT_REGISTRY:    (import.meta.env.VITE_AGENT_REGISTRY_CONTRACT    as string) || TESTNET_DEFAULTS.AGENT_REGISTRY,
-  PAYMENT_SPLITTER:  (import.meta.env.VITE_PAYMENT_SPLITTER_CONTRACT   as string) || TESTNET_DEFAULTS.PAYMENT_SPLITTER,
+  PROPOSAL_REGISTRY: contractId(
+    import.meta.env.VITE_PROPOSAL_REGISTRY_CONTRACT as string | undefined,
+    'VITE_PROPOSAL_REGISTRY_CONTRACT',
+    TESTNET_DEFAULTS.PROPOSAL_REGISTRY,
+  ),
+  AGENT_REGISTRY: contractId(
+    import.meta.env.VITE_AGENT_REGISTRY_CONTRACT as string | undefined,
+    'VITE_AGENT_REGISTRY_CONTRACT',
+    TESTNET_DEFAULTS.AGENT_REGISTRY,
+  ),
+  PAYMENT_SPLITTER: contractId(
+    import.meta.env.VITE_PAYMENT_SPLITTER_CONTRACT as string | undefined,
+    'VITE_PAYMENT_SPLITTER_CONTRACT',
+    TESTNET_DEFAULTS.PAYMENT_SPLITTER,
+  ),
 } as const;
 
-export const EXPLORER_URLS = {
-  transaction: (hash: string) => `https://stellar.expert/explorer/testnet/tx/${hash}`,
-  account: (address: string) => `https://stellar.expert/explorer/testnet/account/${address}`,
-  contract: (id: string) => `https://stellar.expert/explorer/testnet/contract/${id}`,
-} as const;
+export { EXPLORER_URLS };
 
 export const USDC_ASSET = {
   code: 'USDC',
-  issuer: (import.meta.env.VITE_USDC_ISSUER as string) || 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
+  issuer: configuredValue(import.meta.env.VITE_USDC_ISSUER as string | undefined) || DEFAULT_USDC_ISSUER,
   decimals: 7,
 } as const;
 

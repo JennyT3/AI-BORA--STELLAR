@@ -1,11 +1,12 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { Horizon, Networks, NotFoundError, StrKey, Transaction, TransactionBuilder } from '@stellar/stellar-sdk';
+import { Horizon, NotFoundError, StrKey, Transaction, TransactionBuilder } from '@stellar/stellar-sdk';
 import { getFirebaseAdminDb } from '../api/_lib/firebaseAdmin.js';
 import { memoDocumentId, paymentMemo } from '../api/_lib/memoVerification.js';
 import { applyCors, checkRateLimit, checkSharedRateLimit, requireJsonBody } from '../api/_lib/security.js';
+import { HORIZON_URL, NETWORK, NETWORK_PASSPHRASE } from '../api/_lib/stellarNetwork.js';
 
 const RATE_LIMIT = { name: 'verify-payment', limit: 30, windowMs: 60_000 } as const;
-const horizon = new Horizon.Server('https://horizon-testnet.stellar.org');
+const horizon = new Horizon.Server(HORIZON_URL);
 const PRICES = new Map([
   ['marketing-plan', '0.0500000'],
   ['sales-script', '0.0300000'],
@@ -35,7 +36,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const db = getFirebaseAdminDb();
     if (!await checkSharedRateLimit(req, res, RATE_LIMIT)) return;
     const record = await horizon.transactions().transaction(txHash).call();
-    const tx = TransactionBuilder.fromXDR(record.envelope_xdr, Networks.TESTNET);
+    const tx = TransactionBuilder.fromXDR(record.envelope_xdr, NETWORK_PASSPHRASE);
     const expectedMemo = paymentMemo(`AI-BORA:${serviceId}:${orderId}`);
 
     if (!record.successful || !(tx instanceof Transaction) || tx.operations.length !== 1 ||
@@ -63,7 +64,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(409).json({ success: false, error: 'Payment already verified' });
     }
     if (error instanceof NotFoundError) {
-      return res.status(404).json({ success: false, error: 'Transaction not found on Stellar testnet' });
+      return res.status(404).json({ success: false, error: `Transaction not found on Stellar ${NETWORK}` });
     }
     console.error('[VerifyPayment] Could not verify payment:', error);
     return res.status(503).json({ success: false, error: 'Payment verification unavailable' });

@@ -3,13 +3,12 @@ import { useLocation, useRoute } from 'wouter';
 import { Loader2, CheckCircle2, AlertCircle, ExternalLink, Zap, Wallet } from 'lucide-react';
 import { Layout, shortAddr } from '../components/brand/Layout';
 import { EXPLORER_URLS } from '../config/contracts';
+import { HORIZON_URL, NETWORK_PASSPHRASE } from '../config/network';
 import * as StellarSdk from '@stellar/stellar-sdk';
 import { auth } from '../services/firebase';
 import { useFreighter } from '../hooks/useFreighter';
 
 const API_URL = import.meta.env.VITE_API_URL || '';
-const NETWORK_PASSPHRASE = StellarSdk.Networks.TESTNET;
-const HORIZON_URL = 'https://horizon-testnet.stellar.org';
 const STATUS_POLL_INTERVAL_MS = 10_000;
 const MAX_STATUS_CHECKS = 12;
 

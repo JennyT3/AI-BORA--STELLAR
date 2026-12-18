@@ -78,6 +78,21 @@ test('health method guard and actual handler method checks return 405', async ()
   }
 });
 
+test('the nested x402 service route reaches the provider handler', async () => {
+  const response = await fetch(baseUrl + '/api/x402/marketing-plan');
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: 'Server configuration error' });
+
+  const preflight = await fetch(baseUrl + '/api/x402/marketing-plan', {
+    method: 'OPTIONS',
+    headers: { Origin: 'http://localhost:5173' },
+  });
+  assert.equal(preflight.status, 200);
+  assert.equal(preflight.headers.get('access-control-allow-origin'), 'http://localhost:5173');
+  assert.match(preflight.headers.get('access-control-allow-headers') ?? '', /X-Payment/);
+  assert.match(preflight.headers.get('access-control-expose-headers') ?? '', /X-Payment-Amount/);
+});
+
 test('shared CORS and JSON helpers run through the actual handler', async () => {
   const url = baseUrl + '/api/client-magic-link';
   const origin = 'http://localhost:5173';

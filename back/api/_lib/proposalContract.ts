@@ -1,11 +1,15 @@
 import { createHash } from 'node:crypto';
 import * as StellarSdk from '@stellar/stellar-sdk';
+import { isMainnet } from './stellarNetwork.js';
 
-export const LEGACY_PROPOSAL_REGISTRY = 'CBUTZRV7YSJAYQTVSP3NSEDW3URRVCH3WDJQOXYASYQRNZFSLSIGROU5';
+// The legacy registry only exists on testnet; mainnet must configure its own.
+export const LEGACY_PROPOSAL_REGISTRY = isMainnet
+  ? ''
+  : 'CBUTZRV7YSJAYQTVSP3NSEDW3URRVCH3WDJQOXYASYQRNZFSLSIGROU5';
 export const PROPOSAL_REGISTRY = process.env.PROPOSAL_REGISTRY_CONTRACT?.trim();
 
 export function writableProposalRegistry() {
-  return PROPOSAL_REGISTRY && PROPOSAL_REGISTRY !== LEGACY_PROPOSAL_REGISTRY
+  return PROPOSAL_REGISTRY && (!LEGACY_PROPOSAL_REGISTRY || PROPOSAL_REGISTRY !== LEGACY_PROPOSAL_REGISTRY)
     ? PROPOSAL_REGISTRY
     : undefined;
 }

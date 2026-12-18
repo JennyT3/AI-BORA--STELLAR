@@ -1,6 +1,6 @@
 import * as StellarSdk from '@stellar/stellar-sdk';
+import { NETWORK_PASSPHRASE, SOROBAN_RPC_URL as RPC_URL } from './stellarNetwork.js';
 
-const RPC_URL = 'https://soroban-testnet.stellar.org';
 const SPLIT_FUNCTION = 'create_and_execute_split';
 const SPLIT_INPUTS = [
   ['admin', 'scSpecTypeAddress'],
@@ -44,7 +44,7 @@ async function readDeployment({ vendor, contractId, tokenContractId }: SplitDepl
 }
 
 export function verifySplitDeployment(deployment: SplitDeployment): Promise<boolean> {
-  const expectedToken = new StellarSdk.Asset('USDC', deployment.issuer).contractId(StellarSdk.Networks.TESTNET);
+  const expectedToken = new StellarSdk.Asset('USDC', deployment.issuer).contractId(NETWORK_PASSPHRASE);
   if (expectedToken !== deployment.tokenContractId) return Promise.resolve(false);
 
   // One entry per warm process, tied to the exact configured network identities.

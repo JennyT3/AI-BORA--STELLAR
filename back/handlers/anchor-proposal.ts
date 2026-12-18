@@ -25,9 +25,8 @@ import * as StellarSdk from '@stellar/stellar-sdk';
 import { getFirebaseAdminDb } from '../api/_lib/firebaseAdmin.js';
 import { storeProposalOperation, writableProposalRegistry } from '../api/_lib/proposalContract.js';
 import { applyCors, verifyFirebaseIdToken, requireInternalApiKey, PRIVILEGED_ROLES, checkSharedRateLimit, requireJsonBody } from '../api/_lib/security.js';
+import { isTestnet, NETWORK, NETWORK_PASSPHRASE, SOROBAN_RPC_URL, explorerTxUrl } from '../api/_lib/stellarNetwork.js';
 
-const NETWORK_PASSPHRASE = 'Test SDF Network ; September 2015';
-const RPC_URL = 'https://soroban-testnet.stellar.org';
 const SERVER_SECRET = process.env.VENDOR_SECRET || process.env.STELLAR_ADMIN_SECRET;
 
 const RATE_LIMIT = { name: 'anchor-proposal', limit: 20, windowMs: 60_000 } as const;
@@ -100,7 +99,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(422).json({ success: false, error: 'Proposal has no valid amount' });
     }
 
-    const server = new StellarSdk.rpc.Server(RPC_URL);
+    const server = new StellarSdk.rpc.Server(SOROBAN_RPC_URL);
     const keypair = StellarSdk.Keypair.fromSecret(SERVER_SECRET);
     const adminAddress = keypair.publicKey();
 
@@ -110,7 +109,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     } catch {
       return res.status(502).json({
         success: false,
-        error: 'Server account not found on testnet. Fund it via friendbot.',
+        error: isTestnet
+          ? 'Server account not found on testnet. Fund it via friendbot.'
+          : `Server account not found on Stellar ${NETWORK}.`,
         publicKey: adminAddress,
       });
     }
@@ -164,7 +165,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(200).json({
       success: finalStatus === 'SUCCESS',
       txHash,
-      explorerUrl: `https://stellar.expert/explorer/testnet/tx/${txHash}`,
+      explorerUrl: explorerTxUrl(txHash),
       status: finalStatus,
       contractId,
       message:

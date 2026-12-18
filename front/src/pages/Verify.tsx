@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useRoute, useLocation } from 'wouter';
 import { Shield, CheckCircle2, AlertCircle, ExternalLink, Loader2, Clock } from 'lucide-react';
 import { Layout, shortAddr } from '../components/brand/Layout';
+import { networkLabel } from '../config/network';
 
 interface VerificationData {
   documentHash: string;
@@ -163,7 +164,7 @@ export default function VerifyPage() {
                   View transaction on Stellar Expert <ExternalLink size={15} />
                 </a>
               )}
-              <p className="ab-center" style={{ marginTop: 12 }}><span className="ab-badge ab-badge-ok">Verified on Stellar testnet</span></p>
+              <p className="ab-center" style={{ marginTop: 12 }}><span className="ab-badge ab-badge-ok">Verified on {networkLabel}</span></p>
             </>
           )}
 

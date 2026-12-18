@@ -26,6 +26,9 @@ test('the grouped route allowlist rejects private paths and ambiguous route para
   expect(isGroupedApiPath('/api/_lib/security')).toBe(false);
   expect(isGroupedApiPath('/api/staff-passkey')).toBe(false);
   expect(isGroupedApiPath('/api/stellar-pay')).toBe(false);
+  expect(isGroupedApiPath('/api/x402-provider')).toBe(true);
+  expect(isGroupedApiPath('/api/x402/marketing-plan')).toBe(true);
+  expect(isGroupedApiPath('/api/x402')).toBe(false);
   const { request, response, sent } = createRequest({
     method: 'GET',
     url: '/api/[endpoint]?endpoint=ping&endpoint=bare',

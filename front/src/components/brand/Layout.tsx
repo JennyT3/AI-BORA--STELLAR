@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
 import { Menu, X, ExternalLink, Wallet } from 'lucide-react';
 import { CONTRACT_IDS, EXPLORER_URLS } from '../../config/contracts';
+import { EXPLORER_BASE, network, networkLabel } from '../../config/network';
 import { useFreighter } from '../../hooks/useFreighter';
 import '../../styles/brand.css';
 
@@ -73,7 +74,7 @@ export function Nav() {
           <a className="ab-nav-link" href="/#contracts" onClick={e => { e.preventDefault(); scrollToHash('#contracts'); }}>Contracts</a>
           <Link className="ab-nav-link" href="/agent-x402-demo" aria-current={isDemo ? 'page' : undefined}>Live demo</Link>
           <Link className="ab-nav-link" href="/boveda" aria-current={location.startsWith('/boveda') || location.startsWith('/vault') ? 'page' : undefined}>Bóveda</Link>
-          <span className="ab-net" title="All activity runs on the Stellar test network">Stellar Testnet</span>
+          <span className="ab-net" title={`All activity runs on the Stellar ${network} network`}>{networkLabel}</span>
           <Link className="ab-btn ab-btn-primary ab-btn-sm" href="/agent-x402-demo">Try the demo</Link>
           {freighter.connected && freighter.publicKey ? (
             <button
@@ -133,7 +134,7 @@ export function Footer() {
           <div className="ab-footer-links">
             <Link href="/agent-x402-demo">Live demo</Link>
             <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer">GitHub <ExternalLink size={11} style={{ display: 'inline', verticalAlign: 'middle' }} /></a>
-            <a href="https://stellar.expert/explorer/testnet" target="_blank" rel="noopener noreferrer">Stellar Expert</a>
+            <a href={EXPLORER_BASE} target="_blank" rel="noopener noreferrer">Stellar Expert</a>
             <Link href="/admin">Admin</Link>
           </div>
           <p>

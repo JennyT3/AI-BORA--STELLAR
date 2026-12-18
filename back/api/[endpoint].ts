@@ -23,9 +23,11 @@ const endpoints = new Map<string, () => Promise<HandlerModule>>([
   ['boveda-claim', () => import('../handlers/boveda-claim.js')],
   ['commission-approve', () => import('../handlers/commission-approve.js')],
   ['exchange-rate', () => import('../handlers/exchange-rate.js')],
+  ['x402-provider', () => import('../handlers/x402-provider.js')],
 ]);
 
 function endpointInPath(pathname: string): string {
+  if (/^\/api\/x402\/[a-z0-9][a-z0-9-]*\/?$/i.test(pathname)) return 'x402-provider';
   return /^\/api\/([a-z][a-z0-9-]*)\/?$/.exec(pathname)?.[1] ?? '';
 }
 

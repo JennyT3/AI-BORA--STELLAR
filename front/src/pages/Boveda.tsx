@@ -118,7 +118,7 @@ export default function BovedaPage() {
       if (r.error || !r.signedTxXdr) throw new Error(r.error?.message || 'Firma rechazada');
       return r.signedTxXdr;
     }
-    const r = await albedo.tx({ xdr: xdrStr, network: 'testnet' });
+    const r = await albedo.tx({ xdr: xdrStr, network: BOVEDA.albedoNetwork });
     return r.signed_envelope_xdr;
   }
 

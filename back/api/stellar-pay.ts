@@ -13,15 +13,11 @@ import {
   fetchEurUsdRate,
   type ExchangeRateQuote,
 } from './_lib/exchangeRate.js';
+import { NETWORK, NETWORK_PASSPHRASE, HORIZON_URL, SOROBAN_RPC_URL as RPC_URL, USDC_ISSUER, explorerTxUrl } from './_lib/stellarNetwork.js';
 
 // Rate limit: payments move real funds. 10/min per IP is generous for
 // legitimate clients and caps abuse of the endpoint.
 const RATE_LIMIT = { name: 'stellar-pay', limit: 10, windowMs: 60_000 } as const;
-
-const NETWORK_PASSPHRASE = StellarSdk.Networks.TESTNET;
-const HORIZON_URL = 'https://horizon-testnet.stellar.org';
-const RPC_URL = 'https://soroban-testnet.stellar.org';
-const USDC_ISSUER = process.env.USDC_ISSUER || 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
 
 const VENDOR_SECRET = process.env.VENDOR_SECRET;
 const VENDOR_PUBLIC = process.env.VENDOR_PUBLIC;
@@ -548,7 +544,7 @@ async function reconcileSplit(db: Database, snapshot: DocumentSnapshot) {
     const adminAmount = amount * 70n / 100n;
     return {
       txHash: attempt.txHash,
-      explorerUrl: `https://stellar.expert/explorer/testnet/tx/${attempt.txHash}`,
+      explorerUrl: explorerTxUrl(attempt.txHash),
       contractId: job.contractId,
       adminAmount: adminAmount.toString(),
       collaboratorAmount: (amount - adminAmount).toString(),
@@ -580,8 +576,8 @@ async function finishPayment(
   const status = paymentStatus((await snapshot.ref.get()).data() ?? {});
   return {
     ...status,
-    network: 'testnet',
-    explorerUrl: `https://stellar.expert/explorer/testnet/tx/${attempt.txHash}`,
+    network: NETWORK,
+    explorerUrl: explorerTxUrl(attempt.txHash),
     split,
     splitError: status.splitStatus === 'failed' ? 'The collaborator split requires review' : null,
   };

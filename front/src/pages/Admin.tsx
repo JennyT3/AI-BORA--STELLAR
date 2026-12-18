@@ -14,6 +14,7 @@ import type { ClientStage } from "../types";
 import { ClientFormModal } from "../components/admin/ClientFormModal";
 import { InvoiceModal } from "../components/admin/InvoiceModal";
 import { Bot, Home, GraduationCap, ExternalLink, MessageCircle, X, Send } from "lucide-react";
+import { EXPLORER_BASE, networkLabel } from "../config/network";
 
 type AdminTab = "dashboard" | "proposals" | "clients" | "tasks";
 
@@ -179,7 +180,7 @@ function AdminDashboard({ currentUser, logout }: AdminDashboardProps) {
           📄 Sample Proposal (with Stellar Hash)
         </h3>
 <a 
-           href="https://stellar.expert/explorer/testnet"
+           href={EXPLORER_BASE}
            target="_blank"
            rel="noopener noreferrer"
            style={{ fontSize: 12, color: '#F25C05', textDecoration: 'none', fontWeight: 600 }}
@@ -200,7 +201,7 @@ function AdminDashboard({ currentUser, logout }: AdminDashboardProps) {
         <div style={{ marginBottom: 8 }}><strong>Contract:</strong> CCP4JPWI33BC2XCDOLEDOIURMP7NPBY7I532H4N56ZDBCXX3A6BZNZ3P</div>
         <div style={{ marginBottom: 8 }}><strong>Transaction:</strong> 227828308b72a57f6df4ab4346ad7f9811a682bc3eee7cfc30c1011fe89de549</div>
         <div style={{ marginBottom: 8 }}><strong>Split:</strong> 70% Company / 30% Collaborator</div>
-        <div><strong>Network:</strong> Stellar Testnet</div>
+        <div><strong>Network:</strong> {networkLabel}</div>
       </div>
       <p style={{ fontFamily: 'Montserrat', fontSize: 12, color: '#888', margin: 0 }}>
         When you create a proposal, PDF is generated with a blockchain hash for verification.

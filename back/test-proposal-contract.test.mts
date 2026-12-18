@@ -1,7 +1,21 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { registerHooks } from 'node:module';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import * as StellarSdk from '@stellar/stellar-sdk';
-import { readProposalHash, storeProposalOperation } from './api/_lib/proposalContract.ts';
+
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (context.parentURL?.startsWith('file:') && specifier.startsWith('.') && specifier.endsWith('.js')) {
+      const source = new URL(specifier.replace(/\.js$/, '.ts'), context.parentURL);
+      if (existsSync(fileURLToPath(source))) return nextResolve(source.href, context);
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+const { readProposalHash, storeProposalOperation } = await import('./api/_lib/proposalContract.ts');
 
 test('decodes a SHA-256 hash from the SDK simulation return value', () => {
   const bytes = Buffer.alloc(32, 0x7f);

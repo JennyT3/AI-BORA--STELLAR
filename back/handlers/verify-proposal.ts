@@ -4,10 +4,10 @@ import * as StellarSdk from '@stellar/stellar-sdk';
 import { getFirebaseAdminDb } from '../api/_lib/firebaseAdmin.js';
 import { LEGACY_PROPOSAL_REGISTRY, PROPOSAL_REGISTRY, readProposalHash } from '../api/_lib/proposalContract.js';
 import { applyCors, checkSharedRateLimit, requireJsonBody } from '../api/_lib/security.js';
+import { NETWORK_PASSPHRASE, SOROBAN_RPC_URL, explorerTxUrl } from '../api/_lib/stellarNetwork.js';
 
-const RPC_URL = 'https://soroban-testnet.stellar.org';
 const RATE_LIMIT = { name: 'verify-proposal', limit: 30, windowMs: 60_000 } as const;
-const REGISTRIES = [...new Set([PROPOSAL_REGISTRY || LEGACY_PROPOSAL_REGISTRY, LEGACY_PROPOSAL_REGISTRY])];
+const REGISTRIES = [...new Set([PROPOSAL_REGISTRY, LEGACY_PROPOSAL_REGISTRY])].filter((id): id is string => !!id);
 
 async function readChainProposal(
   server: StellarSdk.rpc.Server,
@@ -17,7 +17,7 @@ async function readChainProposal(
   try {
     const tx = new StellarSdk.TransactionBuilder(
       new StellarSdk.Account('GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF', '0'),
-      { fee: '0', networkPassphrase: StellarSdk.Networks.TESTNET },
+      { fee: '0', networkPassphrase: NETWORK_PASSPHRASE },
     )
       .addOperation(contract.call('get_proposal', StellarSdk.nativeToScVal(proposalId, { type: 'string' })))
       .setTimeout(30)
@@ -62,7 +62,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
     }
 
-    const server = new StellarSdk.rpc.Server(RPC_URL);
+    const server = new StellarSdk.rpc.Server(SOROBAN_RPC_URL);
     for (const contractId of REGISTRIES) {
       const contract = new StellarSdk.Contract(contractId);
       const results = await Promise.all(snap.docs.map((doc) => readChainProposal(server, contract, doc.id)));
@@ -78,7 +78,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         documentHash: hash,
         anchorTxHash: txHash,
         anchoredAt: typeof data.anchoredAt === 'string' ? data.anchoredAt : '',
-        explorerUrl: txHash ? `https://stellar.expert/explorer/testnet/tx/${txHash}` : '',
+        explorerUrl: txHash ? explorerTxUrl(txHash) : '',
         contractId,
         contractVerified: true,
         contractStatus: results[matchedIndex]?.status ?? null,

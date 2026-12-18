@@ -11,6 +11,9 @@
       "headers": [{ "key": "Cache-Control", "value": "no-store" }]
     }
   ],
+  "rewrites": [
+    { "source": "/api/x402/:service", "destination": "/api/x402-provider?service=:service" }
+  ],
   "functions": {
     "api/stellar-pay.ts": { "maxDuration": 120 },
     "api/\\[endpoint\\].ts": { "maxDuration": 75 }

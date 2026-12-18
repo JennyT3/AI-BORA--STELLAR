@@ -10,20 +10,23 @@ import {
   type AgentDemoServiceId, type AgentRunResult, type VendorPayment,
 } from '../lib/agentPayments';
 
-type Phase = 'idle' | 'wallet' | 'fund' | 'pay' | 'confirm' | 'done' | 'error';
+type Phase = 'idle' | 'request' | 'wallet' | 'fund' | 'pay' | 'confirm' | 'done' | 'error';
 
 const PROGRESS: { id: Phase; title: string; detail: string }[] = [
+  { id: 'request', title: 'Request x402 service', detail: 'GET /api/x402/<service> receives HTTP 402 requirements.' },
   { id: 'wallet', title: 'Create agent wallet', detail: 'Temporary keypair, generated in your browser.' },
   { id: 'fund', title: 'Fund on testnet', detail: 'Friendbot sends test XLM.' },
-  { id: 'pay', title: 'Pay the provider', detail: 'XLM payment with memo hash(AI-BORA:<service>).' },
-  { id: 'confirm', title: 'Confirm on Stellar', detail: 'Transaction read back from Horizon.' },
+  { id: 'pay', title: 'Pay the provider', detail: 'XLM payment with the order memo hash.' },
+  { id: 'confirm', title: 'Deliver service', detail: 'Retry with X-Payment proof and receive 200 OK.' },
 ];
-const ORDER: Phase[] = ['wallet', 'fund', 'pay', 'confirm', 'done'];
+const ACTIVE_PHASES: Phase[] = ['request', 'wallet', 'fund', 'pay', 'confirm'];
+const ORDER: Phase[] = ['request', 'wallet', 'fund', 'pay', 'confirm', 'done'];
 
 export default function AgentDemo() {
   const [service, setService] = useState<AgentDemoServiceId>('marketing-plan');
   const [phase, setPhase] = useState<Phase>('idle');
   const [log, setLog] = useState<string[]>([]);
+  const [exchangeLog, setExchangeLog] = useState<string[]>([]);
   const [result, setResult] = useState<AgentRunResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [recent, setRecent] = useState<VendorPayment[] | null>(null);
@@ -44,10 +47,10 @@ export default function AgentDemo() {
     return () => clearInterval(id);
   }, [cooldownUntil]);
 
-  const running = ['wallet', 'fund', 'pay', 'confirm'].includes(phase);
+  const running = ACTIVE_PHASES.includes(phase);
   const onCooldown = !!cooldownUntil;
   const selected = AGENT_DEMO_SERVICES.find(s => s.id === service)!;
-  const idx = ORDER.indexOf(phase === 'error' ? 'wallet' : phase);
+  const idx = ORDER.indexOf(phase === 'error' ? 'request' : phase);
 
   const loadRecent = () => { fetchVendorPayments(5).then(setRecent).catch(() => setRecent([])); };
   useEffect(loadRecent, []);
@@ -55,12 +58,18 @@ export default function AgentDemo() {
   const addLog = (m: string) => setLog(l => [...l, '[' + new Date().toISOString().slice(11, 19) + '] ' + m]);
 
   async function run() {
-    setLog([]); setResult(null); setError(null); setPhase('wallet');
+    setLog([]); setExchangeLog([]); setResult(null); setError(null); setPhase('request');
     addLog('Service: ' + service + ' · price ' + selected.price + ' XLM');
     try {
-      const r = await runAgentPayment(service, (step, msg) => { setPhase(step); addLog(msg); });
+      const r = await runAgentPayment(service, (step, msg, exchange) => {
+        setPhase(step);
+        addLog(msg);
+        if (exchange) setExchangeLog(exchange);
+      });
       addLog('Confirmed in ledger ' + r.ledger + ' · tx ' + r.txHash);
+      addLog('Delivered ' + r.serviceLabel + ' (' + r.serviceId + ')');
       setResult(r);
+      setExchangeLog(r.exchangeLog);
       setPhase('done');
       setCooldownUntil(Date.now() + 15000);
       loadRecent();
@@ -72,7 +81,7 @@ export default function AgentDemo() {
     }
   }
 
-  function reset() { setPhase('idle'); setLog([]); setResult(null); setError(null); }
+  function reset() { setPhase('idle'); setLog([]); setExchangeLog([]); setResult(null); setError(null); }
 
   return (
     <Layout>
@@ -87,8 +96,8 @@ export default function AgentDemo() {
           <div className="ab-alert ab-alert-warn" style={{ justifyContent: 'center', fontSize: 13 }}>
             <AlertCircle size={15} style={{ flexShrink: 0 }} />
             <span>
-              <strong>Testnet demo</strong> — Friendbot funds the wallet with fake XLM. No real funds are used.
-              This browser simulation shows how an AI agent invokes the Stellar SDK; it does not run the production agent CLI.
+              <strong>Testnet demo</strong> — the browser runs the real x402 flow (HTTP 402 → Stellar payment → retry with proof → HTTP 200).
+              Friendbot funds the temporary wallet with fake XLM. No real funds are used.
             </span>
           </div>
         </div>
@@ -174,15 +183,27 @@ export default function AgentDemo() {
                     <div className="ab-kv"><span className="k">Amount</span><span className="v">{result.amount} XLM</span></div>
                     <div className="ab-kv"><span className="k">Agent wallet</span><span className="v"><a href={EXPLORER_URLS.account(result.agentPublic)} target="_blank" rel="noopener noreferrer">{shortAddr(result.agentPublic, 8)} <ExternalLink size={12} /></a></span></div>
                     <div className="ab-kv"><span className="k">Ledger</span><span className="v">{result.ledger}</span></div>
-                    <div className="ab-kv"><span className="k">Memo</span><span className="v">{result.memoMatches ? <span className="ab-badge ab-badge-ok">hash matches AI-BORA:{service}</span> : <span className="ab-badge ab-badge-warn">memo differs</span>}</span></div>
+                    <div className="ab-kv"><span className="k">Order</span><span className="v ab-mono" style={{ fontSize: 12 }}>{result.orderId}</span></div>
+                    <div className="ab-kv"><span className="k">Memo</span><span className="v">{result.memoMatches ? <span className="ab-badge ab-badge-ok">hash matches AI-BORA:{service}:order</span> : <span className="ab-badge ab-badge-warn">memo differs</span>}</span></div>
                     <div className="ab-kv"><span className="k">Transaction</span><span className="v ab-mono" style={{ fontSize: 12 }}>{shortAddr(result.txHash, 10)}</span></div>
                     <a className="ab-btn ab-btn-cyan ab-btn-block" style={{ marginTop: 16 }} href={EXPLORER_URLS.transaction(result.txHash)} target="_blank" rel="noopener noreferrer">
                       View on Stellar Expert <ExternalLink size={15} />
                     </a>
+                    <div style={{ marginTop: 18 }}>
+                      <div className="ab-log-title"><Terminal size={15} /> Delivered service output</div>
+                      <pre className="ab-code" style={{ whiteSpace: 'pre-wrap' }}>{result.serviceOutput}</pre>
+                    </div>
                   </motion.div>
                 )}
               </AnimatePresence>
             </div>
+
+            {exchangeLog.length > 0 && (
+              <div className="ab-card" style={{ padding: 16 }}>
+                <div className="ab-log-title"><Terminal size={15} /> HTTP exchange</div>
+                <pre className="ab-log">{exchangeLog.join('\n')}</pre>
+              </div>
+            )}
 
             {log.length > 0 && (
               <div className="ab-card" style={{ padding: 16 }}>
