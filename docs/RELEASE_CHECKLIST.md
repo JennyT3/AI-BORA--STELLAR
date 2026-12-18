@@ -36,7 +36,7 @@ rustc --version
 # 1. Soroban contract tests (workspace: 4 crates; expected 65 passed, 0 failed)
 cargo test --locked --workspace
 
-# WASM release build (needs Stellar CLI v30+, e.g. v30.1.0)
+# WASM release build (needs exact Stellar CLI 30.0.1; v30+ required)
 stellar contract build --locked --out-dir target/deploy
 ls -l target/deploy/*.wasm   # payment_splitter, proposal_registry, agent_registry, aibora_boveda
 cd ..
@@ -93,7 +93,7 @@ npm --prefix ai start -- marketing-plan
 #    and image paths; record URL and commit.
 
 # 9. Secret/internal-note scan
-#    CI runs gitleaks on every push/PR (.github/workflows/ci.yml); local equivalent:
+#    CI runs gitleaks on every push/PR (.github/workflows/ci.yml); historical placeholder audit in [SECRET_HISTORY_AUDIT.md](SECRET_HISTORY_AUDIT.md); local equivalent:
 #    gitleaks git . --redact --no-banner   (or snapshot scan of tracked files)
 git ls-files | grep -E '(^|/)\.env($|\.)|\.key$|\.pem$|credentials\.json|firebase-key\.json'
 #    Only *.env.example templates (placeholder values) should be tracked; no .env/.env.local/keys.
@@ -102,7 +102,7 @@ git ls-files | grep -E '(^|/)\.env($|\.)|\.key$|\.pem$|credentials\.json|firebas
 
 ## Current local verification details (2026-12-18)
 
-- **Environment:** Linux x86_64; Node `v24.16.0` (project requires Node ≥22.12); Rust `1.95.0 (59807616e 2026-04-14)` selected via `contracts/rust-toolchain.toml`; Stellar CLI `30.1.0` used for WASM build; OpenJDK 25 for Firestore emulator (project docs require Java 21).
+- **Environment:** Linux x86_64; Node `v24.16.0` local (CI and `.nvmrc` pin exact `22.12.0`; project requires Node ≥22.12.0); Rust `1.95.0 (59807616e 2026-04-14)` selected via `contracts/rust-toolchain.toml`; exact Stellar CLI `30.0.1` (checksum-verified asset) used for WASM build; `soroban-sdk = "=30.0.0"` locked; OpenJDK 25 for Firestore emulator (project docs require Java 21).
 - **Contracts:** `cargo test --locked --workspace` (2026-12-18 local run) → **65 passed, 0 failed** (29 `payment_splitter`, 18 `agent_registry`, 9 `boveda`, 9 `proposal_registry`). Release WASM build command is `stellar contract build --locked --out-dir target/deploy` (Stellar CLI v30+, `wasm32v1-none`); actual Bóveda output is `aibora_boveda.wasm`; then run `node contracts/verify-expected-interface.mjs --all --wasm-dir contracts/target/deploy`. Note: `contracts/target/deploy` files present in this tree predate the current source and must be rebuilt before the expected-interface/check-deployment checks; raw `cargo build --workspace --release --target wasm32v1-none` fails in `soroban-sdk` v30 because the build script requires Stellar CLI v30+ (`STELLAR_CLI_VERSION`); use `stellar contract build`. CI runs the release build + expected-interface check.
 - **Backend:** `npm --prefix back run lint` passed; `npm --prefix back test` → **47 unit + 58 stellar + 6 local = 111 passed**; Firestore emulator rules tests → **59 passed, 5/5 suites**. New coverage: network overrides/cross-network rejection/mainnet strict validation (#148), signing endpoint mainnet opt-in/rate-limit/audit secret hygiene (#150), reconcile auth/metrics/alerts/webhook/guarded retry (#150), Firestore schema validation for wallets/payments/delegation requests (#147).
 - **Frontend/AI:** `npm --prefix front run lint` passed; `npm --prefix front run build` succeeded; `npm --prefix ai run lint` passed. CSP single-source local check passed (`front/index.html` has no CSP meta tag; `front/vercel.json` header has no `unsafe-eval` and exact origins including `https://sdk.api.pollar.xyz`). Wallet UX/CSP browser checks remain manual (#137/#145/#146).

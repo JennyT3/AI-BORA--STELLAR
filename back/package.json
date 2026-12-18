@@ -18,7 +18,7 @@
   "dependencies": {
     "@pollar/core": "^0.11.3",
     "@simplewebauthn/server": "^13.3.3",
-    "@stellar/stellar-sdk": "^17.5.0",
+    "@stellar/stellar-sdk": "17.4.0",
     "firebase-admin": "^14.7.0",
     "resend": "^6.10.0"
   },

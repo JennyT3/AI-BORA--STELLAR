@@ -1,5 +1,5 @@
-# Dependencies
-node_modules/
+# Dependencies (directories and local symlinks)
+node_modules
 dist/
 build/
 .out/
@@ -21,19 +21,23 @@ firebase-key.json
 .vscode/
 .idea/
 .DS_Store
+**/.DS_Store
 Thumbs.db
+**/Thumbs.db
 *.swp
 *.swo
 *~
 npm-debug.log*
 
 # Vercel
-.vercel
+.vercel/
+**/.vercel/
 
 # Rust build artifacts
 target/
 contracts/**/target/
-# contracts/**/Cargo.lock — tracked for reproducible CI builds
+# Cargo workspace lockfile is contracts/Cargo.lock; ignore member-local lockfiles
+contracts/*/Cargo.lock
 **/*.wasm
 
 # Test snapshots

@@ -37,13 +37,13 @@ Related: [Architecture](ARCHITECTURE.md) · [Threat model](THREAT_MODEL.md) · [
   - #139/#143 x402 provider + browser exchange log/content + CLI implemented ([X402_PROTOCOL.md](X402_PROTOCOL.md)); manual browser/CLI verification still pending.
   - #145/#146 single production CSP in `front/vercel.json` (no meta tag/`unsafe-eval`, exact origins incl. `https://sdk.api.pollar.xyz`, [CSP.md](CSP.md)) + Freighter disconnect/no-reload, focus re-read, network mismatch, XLM balance/unavailable states; deployed preview/browser checks pending.
   - #147 Firestore schema validation for `stellar_wallets`, `payments`, `delegation_requests` (owner binding, immutable fields, status transitions, bounded lists); 59 emulator tests / 5 suites.
-  - #149/#151 pinned Rust 1.95.0/`wasm32v1-none` + checksum-verified Stellar CLI 30.1.0, CI release WASM build + `node contracts/verify-expected-interface.mjs --all --wasm-dir contracts/target/deploy`; `check-deployment.mjs` optional Bóveda via `BOVEDA_CONTRACT_ID`/alias and `aibora_boveda.wasm`; [RUST_TOOLCHAIN.md](RUST_TOOLCHAIN.md), [CONTRACT_INTERFACES.md](CONTRACT_INTERFACES.md).
+  - #149/#151 pinned Rust 1.95.0/`wasm32v1-none` + checksum-verified exact Stellar CLI 30.0.1, CI release WASM build + `node contracts/verify-expected-interface.mjs --all --wasm-dir contracts/target/deploy`; `check-deployment.mjs` optional Bóveda via `BOVEDA_CONTRACT_ID`/alias and `aibora_boveda.wasm`; [RUST_TOOLCHAIN.md](RUST_TOOLCHAIN.md), [CONTRACT_INTERFACES.md](CONTRACT_INTERFACES.md).
   - #150 hardened `/api/sign-and-submit` (mainnet opt-in `ALLOW_MAINNET_SIGNING`, local+shared 20/min, sanitized audit logs, no client XDR; [SIGNING_ENDPOINT.md](SIGNING_ENDPOINT.md)) + scheduled `/api/reconcile-splits` cron every 10 min (`CRON_SECRET`/`INTERNAL_API_KEY`, metrics/alerts/webhook, guarded failed retry; [SPLIT_RECONCILIATION_RUNBOOK.md](SPLIT_RECONCILIATION_RUNBOOK.md)).
   - #152 constrained `ProposalStatus`/`PaymentStatus` enums + strict `update_status`, compatibility `get_status`, typed getters, `ProposalStatusEvent` wire-compatible rename, `contract_version`/`contract_info` metadata; fresh redeploy required.
   - #153 AgentRegistry `record_payment(admin, agent, amount, reference, tx_hash)` unique reference + 64-hex tx hash, `PaymentRecord`/views/`AgentPaid` fields; redeploy AgentRegistry; [AGENT_ACCOUNTING.md](AGENT_ACCOUNTING.md).
   - No Critical/High issue may remain open/unaccepted in writing by Jenny; document risk acceptance for any residual (e.g., admin key attestation T25, monitoring not yet configured, AgentRegistry tx-hash admin attestation T33).
 - [ ] **Contract release build verified.**
-  - Rust toolchain and target are pinned in `contracts/rust-toolchain.toml` (Rust **1.95.0**, `wasm32v1-none`; `wasm32-unknown-unknown` is rejected by `soroban-sdk` v30); Stellar CLI **v30+** is required for WASM builds. See [RUST_TOOLCHAIN.md](RUST_TOOLCHAIN.md).
+  - Rust toolchain and target are pinned in `contracts/rust-toolchain.toml` (Rust **1.95.0**, `wasm32v1-none`; `wasm32-unknown-unknown` is rejected by `soroban-sdk` v30); Stellar CLI **30.0.1** is the exact CI pin with SHA-256 verification (v30+ is required for WASM builds). See [RUST_TOOLCHAIN.md](RUST_TOOLCHAIN.md).
   - `(cd contracts && cargo test --locked --workspace)` passes (currently **65 tests**: 29 `payment_splitter`, 18 `agent_registry`, 9 `boveda`, 9 `proposal_registry`; re-run on release commit with the pinned toolchain).
   - `(cd contracts && stellar contract build --locked --out-dir target/deploy)` succeeds with `overflow-checks = true`, optimization, reproducible lockfile; inspect generated WASM hashes and record them (`contracts/target/deploy/payment_splitter.wasm`, `proposal_registry.wasm`, `agent_registry.wasm`, and Bóveda `aibora_boveda.wasm`).
   - `node contracts/verify-expected-interface.mjs --all --wasm-dir contracts/target/deploy` passes against the release Wasm (CI runs this after the release build); verifies ProposalRegistry/PaymentSplitter functions, typed inputs/outputs, status enums/structs, metadata, and events against `contracts/expected-interfaces.json`.
@@ -74,8 +74,8 @@ Run from repository root with `stellar` CLI configured. **Never paste secrets in
 ```bash
 # 1. Build and test (from repo root). Rust 1.95.0 + wasm32v1-none are pinned in
 #    contracts/rust-toolchain.toml; run Cargo/Stellar inside contracts/ so rustup
-#    selects the pinned toolchain. Stellar CLI v30+ is required for soroban-sdk v30
-#    WASM builds (raw Cargo wasm builds fail the SDK CLI-version check).
+#    selects the pinned toolchain. Exact Stellar CLI 30.0.1 (CI pin; v30+ required)
+#    is needed for soroban-sdk v30 WASM builds (raw Cargo wasm builds fail the SDK CLI-version check).
 cd contracts
 cargo test --locked --workspace
 

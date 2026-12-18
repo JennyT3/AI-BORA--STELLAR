@@ -286,8 +286,7 @@ type, changed enum cases/struct fields, or changed event ABI).
 
 ### Local Wasm
 
-Preferred release build (requires `stellar-cli` v30+ because `soroban-sdk` v30
-requires it):
+Preferred release build (uses exact CI-pinned Stellar CLI v30.0.1; `soroban-sdk` v30 requires v30+):
 
 ```bash
 stellar contract build --locked --manifest-path contracts/Cargo.toml \
@@ -301,7 +300,7 @@ build-script CLI-major check:
 
 ```bash
 rustup target add wasm32v1-none
-STELLAR_CLI_VERSION=30.0.0 cargo build --release --locked \
+STELLAR_CLI_VERSION=30.0.1 cargo build --release --locked \
   --manifest-path contracts/Cargo.toml --target wasm32v1-none
 node contracts/verify-expected-interface.mjs --all \
   --wasm-dir contracts/target/wasm32v1-none/release
@@ -321,8 +320,7 @@ node contracts/verify-expected-interface.mjs \
 
 ### Deployed contract
 
-Use `stellar` CLI v30+ (it fetches the deployed Wasm/spec and prints the XDR spec
-stream that the script decodes):
+Use the pinned `stellar` CLI v30.0.1 (v30+ required; it fetches the deployed Wasm/spec and prints the XDR spec stream that the script decodes):
 
 ```bash
 node contracts/verify-expected-interface.mjs --contract payment_splitter \

@@ -13,7 +13,7 @@
 
 ## Prerequisites & environment
 
-- [ ] **Node.js 22+** and npm installed; repository cloned on the commit under test (`git rev-parse HEAD` recorded below).
+- [ ] **Node.js 22.12.0+** (`.nvmrc` pins `22.12.0`; CI uses exact `22.12.0`) and npm installed; repository cloned on the commit under test (`git rev-parse HEAD` recorded below).
 - [ ] Dependencies installed:
   ```bash
   npm --prefix front install
