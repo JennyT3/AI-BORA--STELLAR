@@ -1,16 +1,20 @@
 #![no_std]
 use soroban_sdk::{
-    contract, contractevent, contractimpl, contracttype, token, Address, Env, String,
+    contract, contractevent, contractimpl, contracttype, token, Address, Env, String, Vec,
 };
 
 const TTL_THRESHOLD: u32 = 50_000;
 const TTL_EXTEND: u32 = 100_000;
 const COMPLETED_TTL_EXTEND: u32 = 200_000;
+const DEFAULT_SPLIT_BPS: u32 = 7000;
+const BPS_DENOMINATOR: u32 = 10_000;
 
 #[contracttype]
 enum DataKey {
     Admin,
+    DefaultSplitBps,
     Payment(String),
+    PaymentHistory(Address),
 }
 
 #[contracttype]
@@ -18,6 +22,21 @@ pub struct Payment {
     pub total_amount: i128,
     pub admin_amount: i128,
     pub collaborator_amount: i128,
+    pub split_bps: u32,
+    pub status: String,
+    pub token_contract: Address,
+    pub admin_address: Address,
+    pub collaborator_address: Address,
+    pub created_at: u64,
+}
+
+#[contracttype]
+pub struct PaymentRecord {
+    pub id: String,
+    pub total_amount: i128,
+    pub admin_amount: i128,
+    pub collaborator_amount: i128,
+    pub split_bps: u32,
     pub status: String,
     pub token_contract: Address,
     pub admin_address: Address,
@@ -44,8 +63,33 @@ pub struct PaymentCancelled {
     pub refund_amount: i128,
 }
 
+#[contractevent(topics = ["split", "default"], data_format = "vec")]
+pub struct DefaultSplitUpdated {
+    pub split_bps: u32,
+}
+
+#[contractevent(topics = ["split", "ratio"], data_format = "vec")]
+pub struct SplitRatioUpdated {
+    pub company_bps: u32,
+    pub collaborator_bps: u32,
+}
+
 #[contract]
 pub struct PaymentSplitter;
+
+fn validate_split_bps(bps: u32) {
+    assert!(
+        bps > 0 && bps < BPS_DENOMINATOR,
+        "Split bps must be between 1 and 9999"
+    );
+}
+
+fn load_default_split_bps(env: &Env) -> u32 {
+    env.storage()
+        .instance()
+        .get(&DataKey::DefaultSplitBps)
+        .unwrap_or(DEFAULT_SPLIT_BPS)
+}
 
 fn require_admin(env: &Env, admin: &Address) {
     let owner: Address = env
@@ -82,12 +126,15 @@ fn create_record(
     token_contract: Address,
     admin_address: Address,
     collaborator_address: Address,
+    split_bps: u32,
 ) {
+    validate_split_bps(split_bps);
     let key = DataKey::Payment(id.clone());
     let storage = env.storage().persistent();
     assert!(!storage.has(&key), "Payment id already exists");
 
-    let (admin_amount, collaborator_amount) = PaymentSplitter::calculate_split(total_amount);
+    let (admin_amount, collaborator_amount) =
+        PaymentSplitter::calculate_split(total_amount, split_bps);
     assert!(
         admin_amount > 0 && collaborator_amount > 0,
         "Payment amount too small for split"
@@ -101,6 +148,7 @@ fn create_record(
         total_amount,
         admin_amount,
         collaborator_amount,
+        split_bps,
         status: String::from_str(env, "pending"),
         token_contract,
         admin_address,
@@ -109,6 +157,17 @@ fn create_record(
     };
     storage.set(&key, &payment);
     extend_ttl(env, &key, TTL_EXTEND);
+
+    let history_key = DataKey::PaymentHistory(admin.clone());
+    let mut ids: Vec<String> = env
+        .storage()
+        .persistent()
+        .get(&history_key)
+        .unwrap_or_else(|| Vec::new(env));
+    ids.push_back(id.clone());
+    env.storage().persistent().set(&history_key, &ids);
+    extend_ttl(env, &history_key, TTL_EXTEND);
+
     PaymentCreated {
         id: id.clone(),
         total_amount,
@@ -150,11 +209,16 @@ fn split_record(env: &Env, id: String) -> (i128, i128) {
 
 #[contractimpl]
 impl PaymentSplitter {
-    pub fn __constructor(env: Env, admin: Address) {
+    pub fn __constructor(env: Env, admin: Address, split_bps: u32) {
+        validate_split_bps(split_bps);
         env.storage().instance().set(&DataKey::Admin, &admin);
+        env.storage()
+            .instance()
+            .set(&DataKey::DefaultSplitBps, &split_bps);
     }
 
-    /// Escrow total_amount from admin into the contract and record the payment.
+    /// Escrow total_amount from admin into the contract and record the payment
+    /// using the contract's current default split ratio.
     pub fn create_payment(
         env: Env,
         admin: Address,
@@ -165,6 +229,7 @@ impl PaymentSplitter {
         collaborator_address: Address,
     ) -> String {
         require_admin(&env, &admin);
+        let split_bps = load_default_split_bps(&env);
         create_record(
             &env,
             &admin,
@@ -173,6 +238,33 @@ impl PaymentSplitter {
             token_contract,
             admin_address,
             collaborator_address,
+            split_bps,
+        );
+        id
+    }
+
+    /// Escrow total_amount from admin into the contract and record the payment
+    /// using an explicit per-payment company split in basis points.
+    pub fn create_payment_with_bps(
+        env: Env,
+        admin: Address,
+        id: String,
+        total_amount: i128,
+        token_contract: Address,
+        admin_address: Address,
+        collaborator_address: Address,
+        split_bps: u32,
+    ) -> String {
+        require_admin(&env, &admin);
+        create_record(
+            &env,
+            &admin,
+            &id,
+            total_amount,
+            token_contract,
+            admin_address,
+            collaborator_address,
+            split_bps,
         );
         id
     }
@@ -212,7 +304,8 @@ impl PaymentSplitter {
         .publish(&env);
     }
 
-    /// Escrow and distribute a payment atomically in one invocation.
+    /// Escrow and distribute a payment atomically in one invocation using the
+    /// contract's current default split ratio.
     pub fn create_and_execute_split(
         env: Env,
         admin: Address,
@@ -223,6 +316,7 @@ impl PaymentSplitter {
         collaborator_address: Address,
     ) -> (i128, i128) {
         require_admin(&env, &admin);
+        let split_bps = load_default_split_bps(&env);
         create_record(
             &env,
             &admin,
@@ -231,6 +325,33 @@ impl PaymentSplitter {
             token_contract,
             admin_address,
             collaborator_address,
+            split_bps,
+        );
+        split_record(&env, id)
+    }
+
+    /// Escrow and distribute a payment atomically using an explicit per-payment
+    /// company split in basis points.
+    pub fn create_and_execute_with_bps(
+        env: Env,
+        admin: Address,
+        id: String,
+        total_amount: i128,
+        token_contract: Address,
+        admin_address: Address,
+        collaborator_address: Address,
+        split_bps: u32,
+    ) -> (i128, i128) {
+        require_admin(&env, &admin);
+        create_record(
+            &env,
+            &admin,
+            &id,
+            total_amount,
+            token_contract,
+            admin_address,
+            collaborator_address,
+            split_bps,
         );
         split_record(&env, id)
     }
@@ -253,9 +374,93 @@ impl PaymentSplitter {
         env.storage().persistent().has(&DataKey::Payment(id))
     }
 
-    pub fn calculate_split(total_amount: i128) -> (i128, i128) {
+    /// Return all payments created by `admin`, newest first.
+    pub fn get_payment_history(env: Env, admin: Address) -> Vec<PaymentRecord> {
+        let ids: Vec<String> = env
+            .storage()
+            .persistent()
+            .get(&DataKey::PaymentHistory(admin))
+            .unwrap_or_else(|| Vec::new(&env));
+        let mut records = Vec::new(&env);
+        let mut index = ids.len();
+        while index > 0 {
+            index -= 1;
+            let id = ids.get(index).unwrap();
+            if let Some(payment) = env
+                .storage()
+                .persistent()
+                .get::<_, Payment>(&DataKey::Payment(id.clone()))
+            {
+                records.push_back(PaymentRecord {
+                    id,
+                    total_amount: payment.total_amount,
+                    admin_amount: payment.admin_amount,
+                    collaborator_amount: payment.collaborator_amount,
+                    split_bps: payment.split_bps,
+                    status: payment.status,
+                    token_contract: payment.token_contract,
+                    admin_address: payment.admin_address,
+                    collaborator_address: payment.collaborator_address,
+                    created_at: payment.created_at,
+                });
+            }
+        }
+        records
+    }
+
+    /// Update the default company/collaborator split for future payments.
+    pub fn update_split_ratio(
+        env: Env,
+        admin: Address,
+        company_bps: u32,
+        collaborator_bps: u32,
+    ) {
+        require_admin(&env, &admin);
+        assert!(
+            company_bps > 0 && company_bps < BPS_DENOMINATOR,
+            "Company bps must be between 1 and 9999"
+        );
+        assert!(
+            collaborator_bps > 0 && collaborator_bps < BPS_DENOMINATOR,
+            "Collaborator bps must be between 1 and 9999"
+        );
+        assert!(
+            company_bps.checked_add(collaborator_bps) == Some(BPS_DENOMINATOR),
+            "Split ratios must sum to 10000 bps"
+        );
+        env.storage()
+            .instance()
+            .set(&DataKey::DefaultSplitBps, &company_bps);
+        SplitRatioUpdated {
+            company_bps,
+            collaborator_bps,
+        }
+        .publish(&env);
+    }
+
+    /// Update the default company split in basis points for future payments.
+    pub fn set_default_split_bps(env: Env, admin: Address, bps: u32) {
+        require_admin(&env, &admin);
+        validate_split_bps(bps);
+        env.storage().instance().set(&DataKey::DefaultSplitBps, &bps);
+        DefaultSplitUpdated { split_bps: bps }.publish(&env);
+    }
+
+    pub fn get_default_split_bps(env: Env) -> u32 {
+        load_default_split_bps(&env)
+    }
+
+    pub fn get_split_ratio(env: Env) -> (u32, u32) {
+        let company_bps = load_default_split_bps(&env);
+        (company_bps, BPS_DENOMINATOR - company_bps)
+    }
+
+    pub fn calculate_split(total_amount: i128, split_bps: u32) -> (i128, i128) {
+        validate_split_bps(split_bps);
         // Dividing before multiplying avoids overflow for valid i128 totals.
-        let admin_amount = total_amount / 100 * 70 + total_amount % 100 * 70 / 100;
+        let bps = split_bps as i128;
+        let admin_amount = total_amount / BPS_DENOMINATOR as i128 * bps
+            + total_amount % BPS_DENOMINATOR as i128 * bps / BPS_DENOMINATOR as i128;
         (admin_amount, total_amount - admin_amount)
     }
 }
@@ -277,12 +482,16 @@ mod test {
     }
 
     fn setup() -> Setup<'static> {
+        setup_with_bps(7000)
+    }
+
+    fn setup_with_bps(split_bps: u32) -> Setup<'static> {
         let env = Env::default();
         env.mock_all_auths();
         let admin = Address::generate(&env);
         let recipient = Address::generate(&env);
         let collaborator = Address::generate(&env);
-        let contract_id = env.register(PaymentSplitter, (&admin,));
+        let contract_id = env.register(PaymentSplitter, (&admin, &split_bps));
         let client = PaymentSplitterClient::new(&env, &contract_id);
         let token = env
             .register_stellar_asset_contract_v2(admin.clone())
@@ -482,14 +691,282 @@ mod test {
 
     #[test]
     fn test_calculate_split() {
-        let (admin, collab) = PaymentSplitter::calculate_split(1000000000);
+        let (admin, collab) = PaymentSplitter::calculate_split(1000000000, 7000);
         assert_eq!(admin, 700000000);
         assert_eq!(collab, 300000000);
 
-        let (admin2, collab2) = PaymentSplitter::calculate_split(99);
+        let (admin2, collab2) = PaymentSplitter::calculate_split(99, 7000);
         assert_eq!(admin2 + collab2, 99);
         assert_eq!(admin2, 69);
         assert_eq!(collab2, 30);
+
+        let (admin3, collab3) = PaymentSplitter::calculate_split(1000, 2000);
+        assert_eq!(admin3, 200);
+        assert_eq!(collab3, 800);
+    }
+
+    #[test]
+    fn get_payment_history_returns_correct_records() {
+        let s = setup();
+        s.token_admin.mint(&s.admin, &600);
+        let id1 = String::from_str(&s.env, "hist-1");
+        let id2 = String::from_str(&s.env, "hist-2");
+        let id3 = String::from_str(&s.env, "hist-3");
+
+        s.client.create_payment(
+            &s.admin,
+            &id1,
+            &100,
+            &s.token,
+            &s.recipient,
+            &s.collaborator,
+        );
+        s.client.create_payment(
+            &s.admin,
+            &id2,
+            &200,
+            &s.token,
+            &s.recipient,
+            &s.collaborator,
+        );
+        s.client.create_payment(
+            &s.admin,
+            &id3,
+            &300,
+            &s.token,
+            &s.recipient,
+            &s.collaborator,
+        );
+        s.client.execute_split(&s.admin, &id1);
+
+        let history = s.client.get_payment_history(&s.admin);
+        assert_eq!(history.len(), 3);
+
+        // Newest payment first.
+        let newest = history.get(0).unwrap();
+        assert_eq!(newest.id, id3);
+        assert_eq!(newest.total_amount, 300);
+        assert_eq!(newest.admin_amount, 210);
+        assert_eq!(newest.collaborator_amount, 90);
+        assert_eq!(newest.split_bps, 7000);
+        assert_eq!(newest.status, String::from_str(&s.env, "pending"));
+
+        let middle = history.get(1).unwrap();
+        assert_eq!(middle.id, id2);
+        assert_eq!(middle.total_amount, 200);
+
+        let oldest = history.get(2).unwrap();
+        assert_eq!(oldest.id, id1);
+        assert_eq!(oldest.status, String::from_str(&s.env, "completed"));
+
+        let other_admin = Address::generate(&s.env);
+        assert_eq!(s.client.get_payment_history(&other_admin).len(), 0);
+    }
+
+    #[test]
+    fn update_split_ratio_persists_new_values() {
+        let s = setup();
+        s.token_admin.mint(&s.admin, &2000);
+        let before_id = String::from_str(&s.env, "ratio-before");
+        s.client.create_payment(
+            &s.admin,
+            &before_id,
+            &1000,
+            &s.token,
+            &s.recipient,
+            &s.collaborator,
+        );
+
+        s.client.update_split_ratio(&s.admin, &6000, &4000);
+        assert_eq!(s.client.get_default_split_bps(), 6000);
+        assert_eq!(s.client.get_split_ratio(), (6000, 4000));
+
+        let after_id = String::from_str(&s.env, "ratio-after");
+        s.client.create_payment(
+            &s.admin,
+            &after_id,
+            &1000,
+            &s.token,
+            &s.recipient,
+            &s.collaborator,
+        );
+
+        // Existing payments keep the ratio they were created with.
+        let before = s.client.get_payment(&before_id).unwrap();
+        assert_eq!(before.split_bps, 7000);
+        assert_eq!(before.admin_amount, 700);
+        assert_eq!(before.collaborator_amount, 300);
+
+        let after = s.client.get_payment(&after_id).unwrap();
+        assert_eq!(after.split_bps, 6000);
+        assert_eq!(after.admin_amount, 600);
+        assert_eq!(after.collaborator_amount, 400);
+    }
+
+    #[test]
+    fn update_split_ratio_rejects_invalid_bps() {
+        let s = setup();
+
+        assert!(s
+            .client
+            .try_update_split_ratio(&s.admin, &7000, &2000)
+            .is_err());
+        assert!(s
+            .client
+            .try_update_split_ratio(&s.admin, &6000, &5000)
+            .is_err());
+        assert!(s
+            .client
+            .try_update_split_ratio(&s.admin, &0, &10000)
+            .is_err());
+        assert!(s
+            .client
+            .try_update_split_ratio(&s.admin, &10000, &0)
+            .is_err());
+        assert!(s
+            .client
+            .try_update_split_ratio(&s.admin, &u32::MAX, &1)
+            .is_err());
+
+        assert_eq!(s.client.get_default_split_bps(), 7000);
+        assert_eq!(s.client.get_split_ratio(), (7000, 3000));
+    }
+
+    #[test]
+    fn non_admin_cannot_update_split_ratio() {
+        let s = setup();
+        let intruder = Address::generate(&s.env);
+
+        assert!(s
+            .client
+            .try_update_split_ratio(&intruder, &5000, &5000)
+            .is_err());
+        assert!(s
+            .client
+            .try_set_default_split_bps(&intruder, &5000)
+            .is_err());
+        assert_eq!(s.client.get_default_split_bps(), 7000);
+        assert_eq!(s.client.get_split_ratio(), (7000, 3000));
+    }
+
+    #[test]
+    fn set_default_split_bps_validates_and_persists() {
+        let s = setup();
+
+        assert!(s.client.try_set_default_split_bps(&s.admin, &0).is_err());
+        assert!(s
+            .client
+            .try_set_default_split_bps(&s.admin, &10000)
+            .is_err());
+        assert!(s
+            .client
+            .try_set_default_split_bps(&s.admin, &10001)
+            .is_err());
+        assert_eq!(s.client.get_default_split_bps(), 7000);
+
+        s.client.set_default_split_bps(&s.admin, &2500);
+        assert_eq!(s.client.get_default_split_bps(), 2500);
+        assert_eq!(s.client.get_split_ratio(), (2500, 7500));
+
+        s.token_admin.mint(&s.admin, &1000);
+        let id = String::from_str(&s.env, "default-bps-payment");
+        s.client.create_payment(
+            &s.admin,
+            &id,
+            &1000,
+            &s.token,
+            &s.recipient,
+            &s.collaborator,
+        );
+        let payment = s.client.get_payment(&id).unwrap();
+        assert_eq!(payment.split_bps, 2500);
+        assert_eq!(payment.admin_amount, 250);
+        assert_eq!(payment.collaborator_amount, 750);
+
+        // Invalid updates do not overwrite the persisted value.
+        assert!(s.client.try_set_default_split_bps(&s.admin, &0).is_err());
+        assert_eq!(s.client.get_default_split_bps(), 2500);
+    }
+
+    #[test]
+    fn bps_7000_identical_to_old_behavior() {
+        // Old formula: total / 100 * 70 + total % 100 * 70 / 100
+        let amounts = [
+            0i128,
+            1,
+            99,
+            100,
+            101,
+            999,
+            1000,
+            1234567891,
+            1_000_000_000,
+        ];
+        for amount in amounts {
+            let old_admin = amount / 100 * 70 + amount % 100 * 70 / 100;
+            let (new_admin, new_collab) = PaymentSplitter::calculate_split(amount, 7000);
+            assert_eq!(new_admin, old_admin);
+            assert_eq!(new_collab, amount - old_admin);
+        }
+
+        let s = setup();
+        s.token_admin.mint(&s.admin, &1234567891);
+        let id = String::from_str(&s.env, "old-behavior-bps-7000");
+        s.client.create_payment(
+            &s.admin,
+            &id,
+            &1234567891,
+            &s.token,
+            &s.recipient,
+            &s.collaborator,
+        );
+        let payment = s.client.get_payment(&id).unwrap();
+        assert_eq!(payment.split_bps, 7000);
+        assert_eq!(payment.admin_amount, (1234567891 * 70) / 100);
+        assert_eq!(
+            payment.collaborator_amount,
+            1234567891 - payment.admin_amount
+        );
+    }
+
+    #[test]
+    fn constructor_and_explicit_bps_control_per_payment_split() {
+        let s = setup_with_bps(2000);
+        assert_eq!(s.client.get_default_split_bps(), 2000);
+        assert_eq!(s.client.get_split_ratio(), (2000, 8000));
+
+        s.token_admin.mint(&s.admin, &1500);
+        let default_id = String::from_str(&s.env, "constructor-bps");
+        s.client.create_payment(
+            &s.admin,
+            &default_id,
+            &1000,
+            &s.token,
+            &s.recipient,
+            &s.collaborator,
+        );
+        let default_payment = s.client.get_payment(&default_id).unwrap();
+        assert_eq!(default_payment.split_bps, 2000);
+        assert_eq!(default_payment.admin_amount, 200);
+        assert_eq!(default_payment.collaborator_amount, 800);
+
+        let explicit_id = String::from_str(&s.env, "explicit-bps");
+        s.client.create_payment_with_bps(
+            &s.admin,
+            &explicit_id,
+            &500,
+            &s.token,
+            &s.recipient,
+            &s.collaborator,
+            &1500,
+        );
+        let explicit_payment = s.client.get_payment(&explicit_id).unwrap();
+        assert_eq!(explicit_payment.split_bps, 1500);
+        assert_eq!(explicit_payment.admin_amount, 75);
+        assert_eq!(explicit_payment.collaborator_amount, 425);
+
+        // Per-payment override does not alter the default.
+        assert_eq!(s.client.get_default_split_bps(), 2000);
     }
 
     // ============================================================================
