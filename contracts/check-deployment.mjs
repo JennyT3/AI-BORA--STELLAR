@@ -7,6 +7,12 @@ const contracts = {
   AGENT_REGISTRY_CONTRACT: 'agent_registry',
 };
 
+const network = (process.env.STELLAR_NETWORK || 'testnet').trim().toLowerCase();
+if (network !== 'testnet' && network !== 'mainnet') {
+  console.error(`Invalid STELLAR_NETWORK "${process.env.STELLAR_NETWORK}". Expected "testnet" or "mainnet".`);
+  process.exit(1);
+}
+
 function interfaceOf(...source) {
   return execFileSync('stellar', ['contract', 'info', 'interface', '--output', 'xdr-base64', ...source], {
     encoding: 'utf8',
@@ -17,7 +23,7 @@ function interfaceOf(...source) {
 for (const [envName, fileName] of Object.entries(contracts)) {
   const id = process.env[envName]?.trim();
   if (!id) {
-    console.error(`Set ${envName} to the deployed testnet contract ID.`);
+    console.error(`Set ${envName} to the deployed ${network} contract ID.`);
     process.exitCode = 1;
     continue;
   }
@@ -25,8 +31,8 @@ for (const [envName, fileName] of Object.entries(contracts)) {
   try {
     const path = fileURLToPath(new URL(`./target/deploy/${fileName}.wasm`, import.meta.url));
     const localSpec = interfaceOf('--wasm', path);
-    const testnetSpec = interfaceOf('--network', 'testnet', '--contract-id', id);
-    if (!localSpec || localSpec !== testnetSpec) {
+    const deployedSpec = interfaceOf('--network', network, '--contract-id', id);
+    if (!localSpec || localSpec !== deployedSpec) {
       console.error(`${envName} interface differs from ${fileName}.wasm.`);
       process.exitCode = 1;
     } else {

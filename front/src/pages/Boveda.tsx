@@ -99,7 +99,7 @@ export default function BovedaPage() {
         if (r.error || !r.address) throw new Error(r.error?.message || 'Acceso rechazado en Freighter');
         const net = await Freighter.getNetworkDetails();
         if (!net.error && net.networkPassphrase && net.networkPassphrase !== BOVEDA.networkPassphrase) {
-          throw new Error('Freighter no está en Testnet. Cambiá la red a Testnet y volvé a conectar.');
+          throw new Error(`Freighter no está en ${BOVEDA.networkLabel}. Cambiá la red y volvé a conectar.`);
         }
         setWallet({ kind, address: r.address });
       } else {
@@ -130,7 +130,11 @@ export default function BovedaPage() {
       const voucher = await requestVoucher(code.trim(), wallet.address);
       let source: Account;
       try { source = await server.getAccount(wallet.address); }
-      catch { throw new Error('Tu cuenta no existe en Testnet. Fondeala con Friendbot y volvé a intentar.'); }
+      catch {
+        throw new Error(BOVEDA.albedoNetwork === 'testnet'
+          ? 'Tu cuenta no existe en Testnet. Fondeala con Friendbot y volvé a intentar.'
+          : 'Tu cuenta no existe en Mainnet. Fondeala y volvé a intentar.');
+      }
       const voucherBytes = xdr.ScVal.scvBytes(new TextEncoder().encode(voucher) as unknown as Buffer);
       const tx = new TransactionBuilder(source, { fee: '1000000', networkPassphrase: BOVEDA.networkPassphrase })
         .addOperation(contract.call('claim', new Address(wallet.address).toScVal(), voucherBytes))
@@ -170,7 +174,7 @@ export default function BovedaPage() {
       <section className="ab-section">
         <div className="ab-container" style={{ maxWidth: 640 }}>
           <div className="ab-page-head" style={{ textAlign: 'center', marginBottom: 28 }}>
-            <span className="ab-net">Stellar Testnet</span>
+            <span className="ab-net">{BOVEDA.networkLabel}</span>
             <h1 style={{ marginTop: 14 }}>Bóveda <span className="ab-grad-text">AI BORA</span></h1>
             <p className="ab-muted">Conectá tu wallet, ingresá el código y desbloqueá los XLM.</p>
           </div>
@@ -207,7 +211,10 @@ export default function BovedaPage() {
                 <button className="ab-btn ab-btn-ghost ab-btn-block" disabled={!!connecting} onClick={() => void connect('albedo')}>
                   {connecting === 'albedo' ? <Loader2 size={16} className="ab-spin" /> : <Wallet size={16} />} Conectar Albedo
                 </button>
-                <p className="ab-small ab-muted" style={{ textAlign: 'center' }}>Usá una cuenta de Testnet con fondos (Friendbot).</p>
+                <p className="ab-small ab-muted" style={{ textAlign: 'center' }}>
+                  Usá una cuenta de {BOVEDA.networkLabel} con fondos
+                  {BOVEDA.albedoNetwork === 'testnet' ? ' (Friendbot)' : ''}.
+                </p>
               </div>
             ) : (
               <div style={{ display: 'grid', gap: 14 }}>

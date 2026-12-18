@@ -93,6 +93,16 @@ test('payment links require admin or matching client ID and support owner querie
   await assertSucceeds(getDocs(query(collection(client('client-a'), 'payment_links'), where('clientId', '==', 'client-a'))));
 });
 
+test('payment creation requires payerId to match the authenticated user', async () => {
+  const payer = environment.authenticatedContext('user-payer', { role: 'client' }).firestore();
+  await assertSucceeds(setDoc(doc(payer, 'payments/payment-own'), {
+    payerId: 'user-payer', payeeId: 'staff', amount: 10, status: 'pending',
+  }));
+  await assertFails(setDoc(doc(payer, 'payments/payment-other'), {
+    payerId: 'someone-else', payeeId: 'staff', amount: 10, status: 'pending',
+  }));
+});
+
 test('clients are admin-write only and sales reps read only clients assigned to them', async () => {
   await assertSucceeds(setDoc(doc(admin(), 'clients/client-a'), { name: 'First client' }));
   await assertSucceeds(setDoc(doc(admin(), 'clients/client-b'), { name: 'Second client' }));

@@ -1301,6 +1301,114 @@ mod test {
         assert_eq!(s.balance.balance(&s.client.address), 0);
     }
 
+    #[test]
+    fn full_lifecycle_create_split_verify() {
+        let s = setup();
+        let id = String::from_str(&s.env, "lifecycle-payment");
+        s.token_admin.mint(&s.admin, &1_000);
+
+        assert_eq!(
+            s.client
+                .create_payment(&s.admin, &id, &1_000, &s.token, &s.recipient, &s.collaborator),
+            id
+        );
+        assert!(s.client.payment_exists(&id));
+        assert_eq!(
+            s.client.get_status(&id),
+            Some(String::from_str(&s.env, "pending"))
+        );
+        let pending = s.client.get_payment(&id).unwrap();
+        assert_eq!(pending.total_amount, 1_000);
+        assert_eq!(pending.admin_amount, 700);
+        assert_eq!(pending.collaborator_amount, 300);
+        assert_eq!(pending.split_bps, 7_000);
+        assert_eq!(s.balance.balance(&s.client.address), 1_000);
+
+        assert_eq!(s.client.execute_split(&s.admin, &id), (700, 300));
+        assert_eq!(
+            s.client.get_status(&id),
+            Some(String::from_str(&s.env, "completed"))
+        );
+        assert_eq!(s.balance.balance(&s.client.address), 0);
+        assert_eq!(s.balance.balance(&s.recipient), 700);
+        assert_eq!(s.balance.balance(&s.collaborator), 300);
+
+        let history = s.client.get_payment_history(&s.admin);
+        assert_eq!(history.len(), 1);
+        assert_eq!(history.get(0).unwrap().id, id);
+        assert_eq!(history.get(0).unwrap().status, String::from_str(&s.env, "completed"));
+    }
+
+    #[test]
+    fn concurrent_payments_do_not_interfere() {
+        let s = setup();
+        let first = String::from_str(&s.env, "concurrent-1");
+        let second = String::from_str(&s.env, "concurrent-2");
+        let second_collaborator = Address::generate(&s.env);
+        s.token_admin.mint(&s.admin, &3_000);
+
+        s.client
+            .create_payment(&s.admin, &first, &1_000, &s.token, &s.recipient, &s.collaborator);
+        s.client.create_payment(
+            &s.admin,
+            &second,
+            &2_000,
+            &s.token,
+            &s.recipient,
+            &second_collaborator,
+        );
+        assert_eq!(s.balance.balance(&s.client.address), 3_000);
+
+        assert_eq!(s.client.execute_split(&s.admin, &first), (700, 300));
+        assert_eq!(
+            s.client.get_status(&first),
+            Some(String::from_str(&s.env, "completed"))
+        );
+        assert_eq!(
+            s.client.get_status(&second),
+            Some(String::from_str(&s.env, "pending"))
+        );
+        assert_eq!(s.balance.balance(&s.collaborator), 300);
+        assert_eq!(s.balance.balance(&second_collaborator), 0);
+        assert_eq!(s.balance.balance(&s.recipient), 700);
+        assert_eq!(s.balance.balance(&s.client.address), 2_000);
+
+        assert_eq!(s.client.execute_split(&s.admin, &second), (1_400, 600));
+        assert_eq!(s.balance.balance(&s.recipient), 2_100);
+        assert_eq!(s.balance.balance(&s.collaborator), 300);
+        assert_eq!(s.balance.balance(&second_collaborator), 600);
+        assert_eq!(s.balance.balance(&s.client.address), 0);
+        assert_eq!(s.client.get_payment_history(&s.admin).len(), 2);
+    }
+
+    #[test]
+    fn split_ratio_update_affects_next_payment_only() {
+        let s = setup();
+        let existing = String::from_str(&s.env, "ratio-before");
+        let future = String::from_str(&s.env, "ratio-after");
+        s.token_admin.mint(&s.admin, &2_000);
+
+        s.client
+            .create_payment(&s.admin, &existing, &1_000, &s.token, &s.recipient, &s.collaborator);
+        assert_eq!(s.client.get_default_split_bps(), 7_000);
+
+        s.client.update_split_ratio(&s.admin, &8_000, &2_000);
+        assert_eq!(s.client.get_default_split_bps(), 8_000);
+        assert_eq!(s.client.get_split_ratio(), (8_000, 2_000));
+
+        // Existing pending payment keeps the 70/30 ratio captured at creation.
+        assert_eq!(s.client.execute_split(&s.admin, &existing), (700, 300));
+        assert_eq!(s.balance.balance(&s.recipient), 700);
+        assert_eq!(s.balance.balance(&s.collaborator), 300);
+
+        s.client
+            .create_payment(&s.admin, &future, &1_000, &s.token, &s.recipient, &s.collaborator);
+        assert_eq!(s.client.get_payment(&future).unwrap().split_bps, 8_000);
+        assert_eq!(s.client.execute_split(&s.admin, &future), (800, 200));
+        assert_eq!(s.balance.balance(&s.recipient), 1_500);
+        assert_eq!(s.balance.balance(&s.collaborator), 500);
+    }
+
     // ============================================================================
     // AUDIT TEST (27/Sep/2026): H1 Create-Only Guard Verification
     // ============================================================================

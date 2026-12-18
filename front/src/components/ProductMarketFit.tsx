@@ -6,6 +6,7 @@ import {
 import {
   CONTRACT_IDS, EXPLORER_URLS, USDC_ASSET,
 } from '../config/contracts';
+import { EXPLORER_BASE, HORIZON_URL, networkLabel } from '../config/network';
 import { VENDOR_PUBLIC } from '../lib/agentPayments';
 import { GITHUB_URL, shortAddr } from './brand/Layout';
 import { Item, Reveal, Stagger } from './brand/MotionBits';
@@ -79,7 +80,7 @@ const INTEGRATIONS = [
     icon: CircleDollarSign,
     title: 'Native USDC via Circle trustline',
     text: 'Clients hold and pay USDC issued by Circle on Stellar through a trustline — no wrapped token or bridge.',
-    href: `https://stellar.expert/explorer/testnet/asset/USDC-${USDC_ASSET.issuer}`,
+    href: `${EXPLORER_BASE}/asset/USDC-${USDC_ASSET.issuer}`,
     linkLabel: 'USDC asset on Stellar Expert',
   },
   {
@@ -92,9 +93,9 @@ const INTEGRATIONS = [
   {
     icon: Terminal,
     title: 'Horizon REST API',
-    text: 'Live metrics and payment history on this page are fetched from Stellar testnet Horizon at load time.',
-    href: 'https://horizon-testnet.stellar.org',
-    linkLabel: 'Testnet Horizon API',
+    text: `Live metrics and payment history on this page are fetched from ${networkLabel} Horizon at load time.`,
+    href: HORIZON_URL,
+    linkLabel: `${networkLabel} Horizon API`,
   },
   {
     icon: Zap,
@@ -172,7 +173,7 @@ export default function ProductMarketFit({ metrics }: { metrics: OnchainMetricsS
                     className={'ab-live-dot' + (metrics.status === 'error' ? ' err' : '')}
                     aria-hidden="true"
                   />
-                  Live social proof · Stellar testnet
+                  Live social proof · {networkLabel}
                 </span>
                 {metrics.status === 'loading' && (
                   <span className="ab-metrics-status" role="status">Loading from Horizon…</span>

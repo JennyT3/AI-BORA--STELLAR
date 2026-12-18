@@ -1,7 +1,9 @@
+import { CONTRACT_IDS } from '../config/contracts';
 import {
   FRIENDBOT_URL,
   HORIZON_URL,
   NETWORK_PASSPHRASE,
+  SOROBAN_RPC_URL,
   assertTestnet,
   getFriendbotUrl,
   isMainnet,
@@ -208,8 +210,10 @@ export async function runAgentPayment(serviceId: AgentDemoServiceId, onProgress:
   exchangeLog.push(`   X-Payment-Order-Id: ${orderId}`);
   onProgress('request', '← 402 Payment Required — payment requirements received.', snapshot());
 
-  const { Asset, BASE_FEE, Horizon, Keypair, Memo, Operation, StrKey, TransactionBuilder } =
-    await import('@stellar/stellar-sdk');
+  const {
+    Address, Asset, BASE_FEE, Contract, Horizon, Keypair, Memo, Operation, StrKey,
+    TransactionBuilder, nativeToScVal, rpc,
+  } = await import('@stellar/stellar-sdk');
   if (!StrKey.isValidEd25519PublicKey(destination)) {
     throw new Error(`The x402 service returned an invalid payment destination: "${destination}".`);
   }
@@ -226,9 +230,55 @@ export async function runAgentPayment(serviceId: AgentDemoServiceId, onProgress:
   if (!fb.ok) {
     throw new Error('Friendbot could not fund the agent wallet (HTTP ' + fb.status + '). Try again in a minute.');
   }
-  const account = await horizon.loadAccount(agent.publicKey());
+  let account = await horizon.loadAccount(agent.publicKey());
   const fundedBalance = (account.balances as any[]).find(b => b.asset_type === 'native')?.balance ?? '';
   onProgress('fund', `Wallet funded with ${fundedBalance || amount} XLM via Friendbot.`, snapshot());
+
+  // Register the temporary agent in AgentRegistry before paying. If the
+  // deployed contract predates the ID-based registry ABI, continue with the
+  // payment and surface the registration result in the exchange log.
+  try {
+    const registryServer = new rpc.Server(SOROBAN_RPC_URL, { timeout: 15_000 });
+    const registrySource = await registryServer.getAccount(agent.publicKey());
+    const metadataDigest = await crypto.subtle.digest(
+      'SHA-256', new TextEncoder().encode(`AI-BORA:agent:${agent.publicKey()}`),
+    );
+    const agentId = `demo-${agent.publicKey().slice(1, 13)}`;
+    const registry = new Contract(CONTRACT_IDS.AGENT_REGISTRY);
+    const registryTx = new TransactionBuilder(registrySource, {
+      fee: '1000000', networkPassphrase: NETWORK_PASSPHRASE,
+    })
+      .addOperation(registry.call(
+        'register_agent',
+        new Address(agent.publicKey()).toScVal(),
+        nativeToScVal(agentId, { type: 'string' }),
+        nativeToScVal(Buffer.from(metadataDigest), { type: 'bytes' }),
+      ))
+      .setTimeout(60)
+      .build();
+    const preparedRegistration = await registryServer.prepareTransaction(registryTx);
+    preparedRegistration.sign(agent);
+    const submittedRegistration = await registryServer.sendTransaction(preparedRegistration);
+    if (submittedRegistration.status === 'ERROR') throw new Error('RPC rejected registration');
+    exchangeLog.push(`→ AgentRegistry.register_agent(owner=${agent.publicKey().slice(0, 8)}…, id=${agentId})`);
+    exchangeLog.push(`   TX: ${submittedRegistration.hash}`);
+    let registered = false;
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      await new Promise(resolve => setTimeout(resolve, 1200));
+      const status = await registryServer.getTransaction(submittedRegistration.hash);
+      if (status.status === 'SUCCESS') { registered = true; break; }
+      if (status.status === 'FAILED') throw new Error('Registration failed on-chain');
+    }
+    exchangeLog.push(registered ? '   AgentRegistry: registered' : '   AgentRegistry: registration pending');
+    onProgress('fund', registered
+      ? `Agent registered in AgentRegistry (${agentId}).`
+      : 'Agent registration submitted to AgentRegistry.', snapshot());
+    // Registration consumed the account sequence number; reload before paying.
+    account = await horizon.loadAccount(agent.publicKey());
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    exchangeLog.push(`   AgentRegistry registration skipped: ${detail}`);
+  }
 
   onProgress(
     'pay',

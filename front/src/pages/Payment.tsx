@@ -3,7 +3,7 @@ import { useLocation, useRoute } from 'wouter';
 import { Loader2, CheckCircle2, AlertCircle, ExternalLink, Zap, Wallet } from 'lucide-react';
 import { Layout, shortAddr } from '../components/brand/Layout';
 import { EXPLORER_URLS } from '../config/contracts';
-import { HORIZON_URL, NETWORK_PASSPHRASE } from '../config/network';
+import { HORIZON_URL, NETWORK_PASSPHRASE, networkLabel } from '../config/network';
 import * as StellarSdk from '@stellar/stellar-sdk';
 import { auth } from '../services/firebase';
 import { useFreighter } from '../hooks/useFreighter';
@@ -264,7 +264,7 @@ function InvoiceCheckout({ paymentLinkId }: { paymentLinkId: string }) {
         <div className="ab-card ab-card-cyan ab-center-card ab-center">
           <CheckCircle2 size={52} color="#68e0ee" style={{ margin: '0 auto 14px' }} />
           <h1 style={{ fontSize: 26, color: '#68e0ee' }}>Payment confirmed</h1>
-          <p className="ab-muted" style={{ margin: '8px 0 14px', fontSize: 14 }}>Your invoice was paid in USDC on Stellar testnet.</p>
+          <p className="ab-muted" style={{ margin: '8px 0 14px', fontSize: 14 }}>Your invoice was paid in USDC on {networkLabel}.</p>
           <span className={'ab-badge ' + (splitTxHash ? 'ab-badge-ok' : 'ab-badge-warn')}>
             {splitStatus === 'succeeded' ? 'Escrow split executed by PaymentSplitter'
               : splitStatus === 'failed' ? 'Escrow split requires review'
@@ -325,7 +325,7 @@ function InvoiceCheckout({ paymentLinkId }: { paymentLinkId: string }) {
             <>
               <p className="ab-muted" style={{ marginBottom: 18 }}>
                 <a href="https://www.freighter.app/" target="_blank" rel="noopener noreferrer">Install Freighter</a>{' '}
-                to pay on Stellar testnet.
+                to pay on {networkLabel}.
               </p>
               <button className="ab-btn ab-btn-primary" onClick={() => setLocation(
                 '/client/login?returnTo=' + encodeURIComponent('/payment/' + paymentLinkId)
@@ -354,7 +354,7 @@ function InvoiceCheckout({ paymentLinkId }: { paymentLinkId: string }) {
       <div className="ab-center-page">
         <div className="ab-card ab-card-glow ab-center-card">
           <div className="ab-center" style={{ marginBottom: 20 }}>
-            <span className="ab-eyebrow"><Zap size={14} /> Invoice payment · USDC on Stellar testnet</span>
+            <span className="ab-eyebrow"><Zap size={14} /> Invoice payment · USDC on {networkLabel}</span>
             <h1 style={{ fontSize: 26, marginTop: 10 }}>Pay your invoice</h1>
             <p className="ab-muted" style={{ fontSize: 14, marginTop: 6 }}>Approve the payment with Freighter. Your USDC is escrowed by the PaymentSplitter contract on-chain; if a collaborator is assigned, PaymentSplitter sends them 30%. Escrowed payments can be refunded to your wallet before the split executes.</p>
           </div>
@@ -431,7 +431,7 @@ function InvoiceCheckout({ paymentLinkId }: { paymentLinkId: string }) {
             {!clientAddress ? <>Connect your wallet first</> : processing ? <><Loader2 size={17} className="ab-spin" /> Waiting for confirmation…</> : <><Zap size={17} /> Pay {usdcAmount != null ? formatUsdcAmount(usdcAmount) : ''} USDC</>}
           </button>
 
-          <p className="ab-center ab-faint" style={{ fontSize: 12, marginTop: 14 }}>Stellar testnet · USDC · Soroban PaymentSplitter escrow · refundable before split</p>
+          <p className="ab-center ab-faint" style={{ fontSize: 12, marginTop: 14 }}>{networkLabel} · USDC · Soroban PaymentSplitter escrow · refundable before split</p>
 
           <div className="ab-center" style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
             <a href={'/c/' + invoice?.clientId} className="ab-muted" style={{ fontSize: 13 }}>Back to my area</a>

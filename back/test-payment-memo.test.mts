@@ -209,7 +209,7 @@ function sorobanPayment(asset: sdk.Asset, stroops: string, destination = splitte
   return tx;
 }
 
-test('claims and settles a USDC invoice, then submits one atomic 70/30 split', async () => {
+test('stellar-pay GET returns invoice details; POST with valid XDR settles and submits atomic 70/30 split', async () => {
   const invoiceId = 'inv-1';
   const memo = paymentMemo(`AI-BORA:invoice:${invoiceId}`);
   const memoPath = `used_memos/${memoDocumentId(memo)}`;
@@ -275,6 +275,44 @@ test('claims and settles a USDC invoice, then submits one atomic 70/30 split', a
   assert.equal(mockHorizonSubmit.mock.callCount(), 1);
   assert.equal(mockSendSplit.mock.callCount(), 1);
   assert.equal(mockContractWasm.mock.callCount(), specReads);
+});
+
+test('stellar-pay GET returns invoice details for a valid payment link', async () => {
+  const invoiceId = 'details-invoice';
+  const db = firestoreFixture({
+    [`invoices/${invoiceId}`]: {
+      clientId: 'client-1', status: 'pending', totalAmount: 12.5, description: 'Design work',
+    },
+    'payment_links/link-details': { invoiceId, clientId: 'client-1', status: 'pending' },
+  });
+  mockGetDb.mock.mockImplementation(() => db);
+  const { request, response, sent } = createRequest({
+    method: 'GET', query: { paymentLinkId: 'link-details' },
+  });
+  await settleInvoice(request, response);
+  assert.equal(sent.status, 200);
+  assert.partialDeepStrictEqual(sent.body, {
+    status: 'unpaid', invoiceId, clientId: 'client-1', totalAmount: 12.5,
+    recipient: splitter, usdcIssuer: issuer, success: false,
+  });
+});
+
+test('stellar-pay rejects unauthenticated GET and POST requests', async () => {
+  const db = firestoreFixture({
+    'invoices/unauth-invoice': { clientId: 'client-1', status: 'pending', totalAmount: 12.5 },
+    'payment_links/link-unauth': { invoiceId: 'unauth-invoice', clientId: 'client-1', status: 'pending' },
+  });
+  mockGetDb.mock.mockImplementation(() => db);
+  session = null;
+  const get = createRequest({ method: 'GET', query: { paymentLinkId: 'link-unauth' } });
+  await settleInvoice(get.request, get.response);
+  assert.equal(get.sent.status, 401);
+  const post = createRequest({
+    body: { paymentLinkId: 'link-unauth', clientAddress: payer.publicKey(), txSignedXdr: 'AAAA' },
+  });
+  await settleInvoice(post.request, post.response);
+  assert.equal(post.sent.status, 401);
+  assert.deepEqual(db.commits, []);
 });
 
 async function checkoutWithConfig(name: string, config: Record<string, string | undefined>) {
@@ -633,27 +671,33 @@ test('EUR invoices are quoted and charged in converted USDC, rejecting the uncon
   assert.equal((checkout.sent.body as Data).amount, '110.0000000');
 
   const submittedBefore = mockHorizonSubmit.mock.callCount();
-  const legacyAmountTx = signedPayment(new sdk.Asset('USDC', issuer), '100.0000000', memo);
+  const legacyAmountTx = sorobanPayment(new sdk.Asset('USDC', issuer), '1000000000', splitter);
   const legacyAmount = createRequest({
     body: { paymentLinkId: 'eur-link-1', clientAddress: payer.publicKey(), txSignedXdr: legacyAmountTx.toXDR() },
   });
   await settleInvoice(legacyAmount.request, legacyAmount.response);
   assert.equal(legacyAmount.sent.status, 422);
-  assert.deepEqual(legacyAmount.sent.body, { error: 'Transaction does not match the invoice' });
+  assert.deepEqual(legacyAmount.sent.body, { error: 'Transaction does not match the invoice escrow transfer' });
   assert.equal(mockHorizonSubmit.mock.callCount(), submittedBefore);
 
-  const tx = signedPayment(new sdk.Asset('USDC', issuer), '110.0000000', memo);
+  const tx = sorobanPayment(new sdk.Asset('USDC', issuer), '1100000000', splitter);
   const txHash = Buffer.from(tx.hash()).toString('hex');
   mockHorizonSubmit.mock.mockImplementation(async () => ({ hash: txHash }));
+  mockPrepareSplit.mock.mockImplementation(async (transaction: sdk.Transaction) => transaction);
+  mockSendSplit.mock.mockImplementation(async (transaction: sdk.Transaction) => ({
+    status: 'PENDING', hash: Buffer.from(transaction.hash()).toString('hex'),
+  }));
+  mockGetSplit.mock.mockImplementation(async () => ({ status: 'SUCCESS' }));
   const submission = createRequest({
     body: { paymentLinkId: 'eur-link-1', clientAddress: payer.publicKey(), txSignedXdr: tx.toXDR() },
   });
   await settleInvoice(submission.request, submission.response);
   assert.partialDeepStrictEqual(submission.sent, {
     status: 200,
-    body: { status: 'paid', txHash, splitStatus: 'not_required' },
+    body: { status: 'paid', txHash, splitStatus: 'succeeded' },
   });
   assert.equal(db.data(`invoices/${invoiceId}`)?.status, 'paid');
+  assert.equal(db.data(`invoices/${invoiceId}`)?.paymentEscrow, true);
 });
 
 test('rejects EUR checkout and payment when the live rate moved more than 2%', async () => {
@@ -674,7 +718,7 @@ test('rejects EUR checkout and payment when the live rate moved more than 2%', a
   assert.match(String((checkout.sent.body as Data).error), /9\.09%/);
 
   const sent = mockHorizonSubmit.mock.callCount();
-  const tx = signedPayment(new sdk.Asset('USDC', issuer), '110.0000000', memo);
+  const tx = sorobanPayment(new sdk.Asset('USDC', issuer), '1100000000', splitter);
   const submission = createRequest({
     body: { paymentLinkId: 'eur-link-drift', clientAddress: payer.publicKey(), txSignedXdr: tx.toXDR() },
   });

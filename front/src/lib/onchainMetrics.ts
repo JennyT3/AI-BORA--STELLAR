@@ -1,12 +1,12 @@
+import { HORIZON_URL } from '../config/network';
 import { VENDOR_PUBLIC } from './agentPayments';
 
 /**
  * Live on-chain metrics for the AI BORA provider account.
- * Read directly from Stellar testnet Horizon — no hardcoded fallbacks.
+ * Read directly from the active network's Horizon — no hardcoded fallbacks.
  * Kept separate from agentPayments.ts so the payment demo module can evolve
  * independently while both read the same vendor account.
  */
-const HORIZON_URL = 'https://horizon-testnet.stellar.org';
 const PAGE_LIMIT = 200;
 const MAX_PAGES = 5;
 const PAYMENT_TYPES = new Set([

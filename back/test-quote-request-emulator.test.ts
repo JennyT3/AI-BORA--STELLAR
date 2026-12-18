@@ -83,3 +83,28 @@ test('invalid form entries return a validation error without creating a request'
   expect(sent.status).toBe(400);
   expect((await db.collection('requests').doc(`sol-${submissionId}`).get()).exists).toBe(false);
 });
+
+test('duplicate quote submissions are rate-limited per email', async () => {
+  const originalVercel = process.env.VERCEL;
+  process.env.VERCEL = '1';
+  const statuses: number[] = [];
+  try {
+    for (let index = 0; index < 6; index += 1) {
+      const { request, response, sent } = createRequest({
+        headers: { 'content-type': 'application/json', 'x-vercel-forwarded-for': '198.51.100.10' },
+        body: {
+          ...quote,
+          email: 'rate-limit@example.test',
+          submissionId: String(index).padStart(32, 'c'),
+        },
+      });
+      await quoteRequest(request, response);
+      statuses.push(sent.status);
+    }
+  } finally {
+    if (originalVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = originalVercel;
+  }
+  expect(statuses.slice(0, 5)).toEqual([201, 201, 201, 201, 201]);
+  expect(statuses[5]).toBe(429);
+});

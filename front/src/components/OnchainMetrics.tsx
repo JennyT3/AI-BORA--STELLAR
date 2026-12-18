@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ExternalLink, RefreshCw } from 'lucide-react';
 import { EXPLORER_URLS } from '../config/contracts';
+import { networkLabel } from '../config/network';
 import { VENDOR_PUBLIC } from '../lib/agentPayments';
 import { fetchVendorOnchainMetrics, type OnchainMetrics } from '../lib/onchainMetrics';
 
@@ -114,7 +115,7 @@ function MetricsHead({ state }: { state: OnchainMetricsState }) {
           className={'ab-live-dot' + (state.status === 'error' ? ' err' : '')}
           aria-hidden="true"
         />
-        Live on-chain metrics <span className="ab-muted">· Stellar testnet</span>
+        Live on-chain metrics <span className="ab-muted">· {networkLabel}</span>
       </span>
       {state.status === 'loading' && (
         <span className="ab-metrics-status" role="status">Loading from Horizon…</span>
