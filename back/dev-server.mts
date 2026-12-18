@@ -6,7 +6,9 @@ import { parse } from 'node:querystring';
 import { fileURLToPath } from 'node:url';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 
-const router: typeof import('./api/[endpoint].js') = createRequire(import.meta.url)('./api/[endpoint].ts');
+const require = createRequire(import.meta.url);
+const router: typeof import('./api/[endpoint].js') = require('./api/[endpoint].ts');
+const { applySecurityHeaders }: typeof import('./api/_lib/security.js') = require('./api/_lib/security.ts');
 
 const HOST = '127.0.0.1';
 const DEFAULT_PORT = 3001;
@@ -67,7 +69,7 @@ export async function createLocalApiServer() {
 
   return createServer({ headersTimeout: 10_000, requestTimeout: 30_000 }, async (request, rawResponse) => {
     const response = withResponseHelpers(rawResponse);
-    response.setHeader('Cache-Control', 'no-store');
+    applySecurityHeaders(response);
 
     try {
       const url = new URL(request.url || '/', 'http://' + HOST);

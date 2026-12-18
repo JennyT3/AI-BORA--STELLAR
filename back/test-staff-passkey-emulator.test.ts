@@ -96,6 +96,9 @@ test('an expiring enrollment challenge is consumed once across concurrent reques
   expect((await request({ ...registration, challengeId: expiredId }, 'staff')).status).toBe(400);
 
   const challengeId = await issue('register-options', 'staff');
+  const challenge = await db.collection('staff_passkey_challenges').doc(challengeId).get();
+  expect(challenge.get('expiresAt')).toBeInstanceOf(Timestamp);
+  expect((challenge.get('expiresAt') as Timestamp).toMillis()).toBeGreaterThan(Date.now());
   const attempts = await Promise.all([
     request({ ...registration, challengeId }, 'staff'),
     request({ ...registration, challengeId }, 'staff'),

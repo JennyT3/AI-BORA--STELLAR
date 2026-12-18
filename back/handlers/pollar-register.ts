@@ -24,13 +24,10 @@ const RATE_LIMIT = { name: 'pollar-register', limit: 10, windowMs: 60_000 } as c
 // single source of truth and now also allows https://aibora-api.vercel.app.
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (req.method === 'OPTIONS') {
-    applyCors(req, res);
-    return res.status(200).end();
-  }
+  applyCors(req, res);
+  if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
-  applyCors(req, res);
   if (!requireJsonBody(req, res) || !checkRateLimit(req, res, RATE_LIMIT)) return;
 
   const session = await verifyFirebaseIdToken(req);

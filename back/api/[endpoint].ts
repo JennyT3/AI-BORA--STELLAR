@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { applySecurityHeaders } from './_lib/security.js';
 
 type HandlerModule = {
   default(req: VercelRequest, res: VercelResponse): unknown;
@@ -37,13 +38,13 @@ export function isGroupedApiPath(pathname: string): boolean {
 }
 
 export default async function dispatchApi(req: VercelRequest, res: VercelResponse) {
+  applySecurityHeaders(res);
   const pathname = new URL(req.url || '/', 'http://localhost').pathname;
   const isVercelDestination = /^\/api\/(?:\[endpoint\]|%5bendpoint%5d)$/i.test(pathname);
   // The filesystem router adds the path parameter to the internal destination.
   // Prefer the original path when available, including when a caller sends an endpoint query.
   const endpoint = isVercelDestination ? req.query.endpoint : endpointInPath(pathname);
   const load = typeof endpoint === 'string' ? endpoints.get(endpoint) : undefined;
-  res.setHeader('Cache-Control', 'no-store');
 
   if (!load) return res.status(404).json({ error: 'API route not found' });
   if ((endpoint === 'ping' || endpoint === 'bare') && req.method !== 'GET' && req.method !== 'HEAD') {

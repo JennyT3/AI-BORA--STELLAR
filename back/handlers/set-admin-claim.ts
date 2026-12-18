@@ -37,6 +37,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { writeAuditLog } from '../api/_lib/audit.js';
 import { normalizeEmail } from '../api/_lib/email.js';
 import {
+  applySecurityHeaders,
   getFirebaseAdminAuth,
   requireInternalApiKey,
   checkRateLimit,
@@ -51,6 +52,7 @@ const ALLOWED_ROLES = ['admin', 'salesRep', 'client'] as const;
 type TargetRole = (typeof ALLOWED_ROLES)[number];
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  applySecurityHeaders(res);
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
   }

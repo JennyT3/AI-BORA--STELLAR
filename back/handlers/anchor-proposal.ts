@@ -32,15 +32,12 @@ const SERVER_SECRET = process.env.VENDOR_SECRET || process.env.STELLAR_ADMIN_SEC
 const RATE_LIMIT = { name: 'anchor-proposal', limit: 20, windowMs: 60_000 } as const;
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (req.method === 'OPTIONS') {
-    applyCors(req, res);
-    return res.status(200).end();
-  }
+  applyCors(req, res);
+  if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  applyCors(req, res);
   if (!requireJsonBody(req, res)) return;
 
   try {

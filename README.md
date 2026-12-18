@@ -461,6 +461,7 @@ Security documentation: **[docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)** (assets
 | [docs/ADMIN_BOOTSTRAP.md](docs/ADMIN_BOOTSTRAP.md) | One-time first-admin CLI bootstrap and two-factor `set-admin-claim` procedure |
 | [docs/MAGIC_LINK_AUDIT.md](docs/MAGIC_LINK_AUDIT.md) | Magic-link URL fragment format, 5-minute single-use TTL, logging/analytics audit notes |
 | [docs/CI_DEPLOY.md](docs/CI_DEPLOY.md) | Pinned Vercel CLI `69.5.0`, required GitHub secrets, credential preflight, post-deploy smoke tests |
+| [docs/FIRESTORE_OPERATIONS.md](docs/FIRESTORE_OPERATIONS.md) | Firestore composite indexes and rationale, index deployment, TTL policies (`api_rate_limits`, `client_logins`, `staff_passkey_challenges`), retention rules, validation command |
 | [docs/COMMIT_QUALITY.md](docs/COMMIT_QUALITY.md) | Git hooks, commit-quality workflow/CI validation, daily quality-commit process (manual; no fake commits) |
 | [docs/DEMO_VIDEO_SCRIPT.md](docs/DEMO_VIDEO_SCRIPT.md) | 90–120s shot-by-shot demo video script/storyboard; recording/upload pending (#130) |
 | [docs/screenshots/](docs/screenshots/) | Existing app screenshots/GIF used above |

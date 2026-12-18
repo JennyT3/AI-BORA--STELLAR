@@ -68,7 +68,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     await db.collection('client_logins').doc(clientLoginTokenId(token)).set({
       clientId,
       email: emailNormalized,
+      // expiresAt remains an ISO string for validation/backwards compatibility;
+      // expireAt is the Firestore Timestamp field used by the TTL policy.
       expiresAt: expiresAt.toISOString(),
+      expireAt: expiresAt,
       used: false,
       createdAt: new Date().toISOString(),
     });

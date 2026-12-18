@@ -72,6 +72,7 @@ async function storeChallenge(db: Firestore, relyingParty: RelyingParty, scope: 
     ...scope,
     ...relyingParty,
     challenge,
+    // Firestore Timestamp field covered by the staff_passkey_challenges TTL policy.
     expiresAt: Timestamp.fromMillis(Date.now() + CHALLENGE_TTL_MS),
   });
   return id;

@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import { deleteApp, initializeApp } from 'firebase-admin/app';
-import { getFirestore, type Firestore } from 'firebase-admin/firestore';
+import { getFirestore, Timestamp, type Firestore } from 'firebase-admin/firestore';
 import { clientLoginTokenId } from './api/_lib/clientLogin.js';
 import { checkSharedRateLimit } from './api/_lib/security.js';
 import validateLogin from './handlers/client-login-validate.js';
@@ -46,6 +47,12 @@ test('shared rate limiter enforces a persistent recipient budget', async () => {
   const { request, response, sent } = createRequest();
   expect(await checkSharedRateLimit(request, response, options)).toBe(false);
   expect(sent.status).toBe(429);
+  const key = createHash('sha256')
+    .update(JSON.stringify([options.name, options.keyOverride]))
+    .digest('hex');
+  const rateLimitDoc = await db.collection('api_rate_limits').doc(key).get();
+  expect(rateLimitDoc.get('expiresAt')).toBeInstanceOf(Timestamp);
+  expect((rateLimitDoc.get('expiresAt') as Timestamp).toMillis()).toBeGreaterThan(Date.now());
 });
 
 test('valid magic link is consumed and mints an identity bound to the client record', async () => {
@@ -125,6 +132,9 @@ test('new magic links use a 5-minute fragment token and reject reuse with 401', 
   const expiresAt = Date.parse(String(login.data()?.expiresAt));
   expect(expiresAt).toBeGreaterThan(Date.now());
   expect(expiresAt - Date.now()).toBeLessThanOrEqual(5 * 60_000 + 2_000);
+  const expireAt = login.data()?.expireAt;
+  expect(expireAt).toBeInstanceOf(Timestamp);
+  expect((expireAt as Timestamp).toMillis()).toBe(expiresAt);
 
   const first = createRequest({ body: { token } });
   await validateLogin(first.request, first.response);

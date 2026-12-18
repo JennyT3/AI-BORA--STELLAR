@@ -51,6 +51,35 @@ export function requireInternalApiKey(req: VercelRequest, res: VercelResponse): 
 }
 
 // ---------------------------------------------------------------
+// API security headers (shared across endpoints, local and Vercel)
+// ---------------------------------------------------------------
+
+export const API_SECURITY_HEADERS: Readonly<Record<string, string>> = Object.freeze({
+  'Cache-Control': 'no-store',
+  'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+  'X-Frame-Options': 'DENY',
+  'X-Content-Type-Options': 'nosniff',
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+});
+
+export interface SecurityHeaderResponse {
+  setHeader(name: string, value: string): unknown;
+}
+
+/**
+ * Applies defense-in-depth response headers to every API response.
+ * Idempotent and safe to call before CORS headers, OPTIONS handling, or
+ * error responses; it does not touch Access-Control-* or other headers.
+ */
+export function applySecurityHeaders(res: SecurityHeaderResponse): void {
+  for (const [name, value] of Object.entries(API_SECURITY_HEADERS)) {
+    res.setHeader(name, value);
+  }
+}
+
+// ---------------------------------------------------------------
 // CORS allowlist (shared across endpoints)
 // ---------------------------------------------------------------
 
@@ -79,6 +108,7 @@ export const ALLOWED_ORIGINS = buildAllowedOrigins();
  * Returns the allowlisted origin, or null (no CORS headers set).
  */
 export function applyCors(req: VercelRequest, res: VercelResponse): string | null {
+  applySecurityHeaders(res);
   const origin = req.headers.origin;
   if (origin && ALLOWED_ORIGINS.includes(origin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
@@ -271,6 +301,8 @@ async function reserveRateWindow(identity: string, opts: RateLimitOptions) {
 
     if (allowed) {
       requests.push(now);
+      // expiresAt is a Firestore Timestamp (Admin SDK Date) used by the
+      // api_rate_limits TTL policy; see docs/FIRESTORE_OPERATIONS.md.
       transaction.set(ref, { requests, expiresAt: new Date(now + opts.windowMs) });
     }
 
