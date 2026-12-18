@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
-import { Menu, X, ExternalLink } from 'lucide-react';
+import { Menu, X, ExternalLink, Wallet } from 'lucide-react';
 import { CONTRACT_IDS, EXPLORER_URLS } from '../../config/contracts';
+import { useFreighter } from '../../hooks/useFreighter';
 import '../../styles/brand.css';
 
 export const GITHUB_URL = 'https://github.com/JennyT3/AI-BORA--STELLAR';
@@ -35,6 +36,7 @@ export function Nav() {
   const [open, setOpen] = useState(false);
   const [location] = useLocation();
   const navRef = useRef<HTMLElement>(null);
+  const freighter = useFreighter();
   useEffect(() => { setOpen(false); }, [location]);
 
   // Focus trap and Escape key for mobile menu
@@ -73,6 +75,22 @@ export function Nav() {
           <Link className="ab-nav-link" href="/boveda" aria-current={location.startsWith('/boveda') || location.startsWith('/vault') ? 'page' : undefined}>Bóveda</Link>
           <span className="ab-net" title="All activity runs on the Stellar test network">Stellar Testnet</span>
           <Link className="ab-btn ab-btn-primary ab-btn-sm" href="/agent-x402-demo">Try the demo</Link>
+          {freighter.connected && freighter.publicKey ? (
+            <span className="ab-wallet-chip" title={freighter.publicKey}>
+              <Wallet size={13} />
+              {shortAddr(freighter.publicKey, 6)}
+            </span>
+          ) : (
+            <button
+              className="ab-btn ab-btn-secondary ab-btn-sm ab-wallet-btn"
+              onClick={() => void freighter.requestAccess()}
+              disabled={freighter.loading}
+              title={freighter.installed ? 'Connect Freighter wallet' : 'Freighter extension not detected'}
+            >
+              <Wallet size={13} />
+              {freighter.loading ? '…' : 'Connect wallet'}
+            </button>
+          )}
         </nav>
         <button
           className="ab-menu-btn"
