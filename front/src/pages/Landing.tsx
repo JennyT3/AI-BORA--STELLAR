@@ -4,8 +4,11 @@ import {
   ArrowRight, Bot, Store, Wallet, Split, ExternalLink, Play, KeyRound, Send, CheckCircle2, Users, ScrollText, Boxes,
 } from 'lucide-react';
 import { Layout, shortAddr } from '../components/brand/Layout';
-import { Reveal, Stagger, Item, FlowLine, CountUp, motion, useReducedMotion } from '../components/brand/MotionBits';
+import { Reveal, Stagger, Item, FlowLine, motion, useReducedMotion } from '../components/brand/MotionBits';
 import { PaymentsTable, PaymentsTableSkeleton } from '../components/PaymentsTable';
+import { ActivityOnchainMetrics, HeroOnchainMetrics, useOnchainMetrics } from '../components/OnchainMetrics';
+import WhyStellar from '../components/WhyStellar';
+import ProductMarketFit from '../components/ProductMarketFit';
 import { CONTRACT_IDS, EXPLORER_URLS } from '../config/contracts';
 import { VENDOR_PUBLIC, fetchVendorPayments, type VendorPayment } from '../lib/agentPayments';
 
@@ -64,6 +67,7 @@ export default function Landing() {
   const [payments, setPayments] = useState<VendorPayment[] | null>(null);
   const [loadError, setLoadError] = useState(false);
   const reduce = useReducedMotion();
+  const metrics = useOnchainMetrics();
 
   useEffect(() => { document.title = 'AI BORA · x402 Agent Payments on Stellar'; }, []);
 
@@ -94,6 +98,9 @@ export default function Landing() {
           <motion.div className="ab-hero-actions" {...heroIn(0.3)}>
             <Link href="/agent-x402-demo" className="ab-btn ab-btn-primary"><Play size={16} /> Run the live demo</Link>
             <a href="#how-it-works" className="ab-btn ab-btn-ghost">How it works <ArrowRight size={16} /></a>
+          </motion.div>
+          <motion.div {...heroIn(0.4)}>
+            <HeroOnchainMetrics state={metrics} />
           </motion.div>
         </div>
         <motion.div
@@ -162,6 +169,12 @@ export default function Landing() {
         </div>
       </section>
 
+      {/* WHY STELLAR */}
+      <WhyStellar />
+
+      {/* WHO IS THIS FOR / PRODUCT-MARKET FIT */}
+      <ProductMarketFit metrics={metrics} />
+
       {/* LIVE ACTIVITY */}
       <section className="ab-section ab-alt" id="activity">
         <div className="ab-container">
@@ -171,13 +184,9 @@ export default function Landing() {
               Stellar Expert <ExternalLink size={13} />
             </a>
           </Reveal>
-          {payments && payments.length > 0 && (
-            <Reveal className="ab-stats">
-              <div className="ab-stat"><div className="n"><CountUp to={payments.length} /></div><div className="l">Latest payments</div></div>
-              <div className="ab-stat"><div className="n"><CountUp to={payments.reduce((a, p) => a + parseFloat(p.amount), 0)} decimals={2} suffix=" XLM" /></div><div className="l">Total paid</div></div>
-              <div className="ab-stat"><div className="n"><CountUp to={new Set(payments.map(p => p.from)).size} /></div><div className="l">Paying agents</div></div>
-            </Reveal>
-          )}
+          <Reveal>
+            <ActivityOnchainMetrics state={metrics} />
+          </Reveal>
           <Reveal className="ab-card ab-table-card">
             {loadError && <div className="ab-alert ab-alert-warn">Could not load payments from Horizon. <a href={EXPLORER_URLS.account(VENDOR_PUBLIC)} target="_blank" rel="noopener noreferrer">Open Stellar Expert</a></div>}
             {!loadError && payments === null && <PaymentsTableSkeleton rows={5} />}
