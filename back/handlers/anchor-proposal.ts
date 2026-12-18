@@ -23,7 +23,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import * as StellarSdk from '@stellar/stellar-sdk';
 import { getFirebaseAdminDb } from '../api/_lib/firebaseAdmin.js';
-import { storeProposalOperation, writableProposalRegistry } from '../api/_lib/proposalContract.js';
+import { resolveProposalRegistry, storeProposalOperationForRegistry } from '../api/_lib/proposalContract.js';
 import { applyCors, verifyFirebaseIdToken, requireInternalApiKey, PRIVILEGED_ROLES, checkSharedRateLimit, requireJsonBody } from '../api/_lib/security.js';
 import { isTestnet, NETWORK, NETWORK_PASSPHRASE, SOROBAN_RPC_URL, explorerTxUrl, validateStellarNetworkConfig } from '../api/_lib/stellarNetwork.js';
 
@@ -40,6 +40,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (!requireJsonBody(req, res)) return;
 
+  let registry;
+  try {
+    registry = resolveProposalRegistry(process.env);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Invalid Stellar network configuration';
+    console.error('[AnchorProposal] Invalid Stellar network configuration:', message);
+    return res.status(503).json({ success: false, error: 'Server configuration error', message });
+  }
+  if (!registry) {
+    console.error('[AnchorProposal] ProposalRegistry unavailable for this network configuration');
+    return res.status(503).json({
+      success: false,
+      code: 'proposal_registry_unavailable',
+      error: 'ProposalRegistry is not configured for this network',
+      message: 'Configure PROPOSAL_REGISTRY_CONTRACT with a deployed current-ABI ProposalRegistry. The legacy testnet fallback is disabled on mainnet.',
+    });
+  }
   try {
     validateStellarNetworkConfig(process.env);
   } catch (error) {
@@ -56,9 +73,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const privileged = session && PRIVILEGED_ROLES.includes(session.role as never);
   if (!privileged && !requireInternalApiKey(req, res)) return;
 
-  const contractId = writableProposalRegistry();
-  if (!contractId) {
-    return res.status(503).json({ success: false, error: 'Configure the redeployed ProposalRegistry to anchor proposals' });
+  const contractId = registry.contractId;
+  if (registry.kind === 'legacy') {
+    console.warn(
+      '[AnchorProposal] Using legacy testnet ProposalRegistry ' + contractId +
+      ' (' + (registry.configured ? 'configured legacy ID' : 'PROPOSAL_REGISTRY_CONTRACT unset') +
+      '); legacy compatibility has no admin auth and stores an opaque hashed client reference. ' +
+      'Deploy and configure the current-ABI ProposalRegistry for admin-gated writes.',
+    );
   }
   if (!SERVER_SECRET || !SERVER_SECRET.startsWith('S')) {
     console.error('[AnchorProposal] CRITICAL: server signing key not configured');
@@ -122,7 +144,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
     }
 
-    const operationCall = storeProposalOperation(contractId, adminAddress, proposalId, providedHash, amount);
+    const operationCall = storeProposalOperationForRegistry(registry, adminAddress, proposalId, providedHash, amount);
 
     const tx = new StellarSdk.TransactionBuilder(account, {
       fee: '100000',
@@ -174,6 +196,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       explorerUrl: explorerTxUrl(txHash),
       status: finalStatus,
       contractId,
+      registryKind: registry.kind,
       message:
         finalStatus === 'SUCCESS'
           ? 'Proposal anchored on-chain.'

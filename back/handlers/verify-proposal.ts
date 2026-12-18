@@ -2,12 +2,11 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import * as StellarSdk from '@stellar/stellar-sdk';
 import { getFirebaseAdminDb } from '../api/_lib/firebaseAdmin.js';
-import { LEGACY_PROPOSAL_REGISTRY, PROPOSAL_REGISTRY, readProposalHash } from '../api/_lib/proposalContract.js';
+import { readProposalHash, readableProposalRegistries } from '../api/_lib/proposalContract.js';
 import { applyCors, checkSharedRateLimit, requireJsonBody } from '../api/_lib/security.js';
 import { NETWORK_PASSPHRASE, SOROBAN_RPC_URL, explorerTxUrl, validateStellarNetworkConfig } from '../api/_lib/stellarNetwork.js';
 
 const RATE_LIMIT = { name: 'verify-proposal', limit: 30, windowMs: 60_000 } as const;
-const REGISTRIES = [...new Set([PROPOSAL_REGISTRY, LEGACY_PROPOSAL_REGISTRY])].filter((id): id is string => !!id);
 
 async function readChainProposal(
   server: StellarSdk.rpc.Server,
@@ -36,6 +35,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
   if (req.method === 'POST' && !requireJsonBody(req, res)) return;
+  let registries: string[];
+  try {
+    registries = readableProposalRegistries(process.env);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Invalid Stellar network configuration';
+    console.error('[VerifyProposal] Invalid ProposalRegistry configuration:', message);
+    return res.status(503).json({ error: 'Server configuration error', message });
+  }
+  if (registries.length === 0) {
+    return res.status(503).json({
+      error: 'ProposalRegistry is not configured for this network',
+      code: 'proposal_registry_unavailable',
+      message: 'Configure PROPOSAL_REGISTRY_CONTRACT with a deployed current-ABI ProposalRegistry. The legacy testnet fallback is disabled on mainnet.',
+    });
+  }
   try {
     validateStellarNetworkConfig(process.env);
   } catch (error) {
@@ -70,7 +84,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     const server = new StellarSdk.rpc.Server(SOROBAN_RPC_URL);
-    for (const contractId of REGISTRIES) {
+    for (const contractId of registries) {
       const contract = new StellarSdk.Contract(contractId);
       const results = await Promise.all(snap.docs.map((doc) => readChainProposal(server, contract, doc.id)));
       const matchedIndex = results.findIndex((result) => result?.hash === hash);

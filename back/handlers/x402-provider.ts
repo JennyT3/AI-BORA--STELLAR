@@ -81,53 +81,334 @@ const CONTRACT_DRAFT = [
   'Client:   ______________________    Date: __________',
 ].join('\n');
 
-type ServiceId = 'marketing-plan' | 'sales-script' | 'contract-draft';
+export type ServiceId = 'marketing-plan' | 'sales-script' | 'contract-draft';
+export type GeneratedBy = 'llm' | 'template';
 
-interface Deliverable {
+export interface Deliverable {
   output: string;
   field: 'brief' | 'script' | 'agreement';
   content: Record<string, unknown>;
+  generatedBy: GeneratedBy;
+  model: string | null;
 }
 
 interface ServiceDefinition {
   id: ServiceId;
   price: string;
   priceStroops: number;
-  deliver: () => Deliverable;
 }
 
 const SERVICES = new Map<string, ServiceDefinition>([
-  ['marketing-plan', {
-    id: 'marketing-plan',
-    price: '0.05',
-    priceStroops: 500_000,
-    deliver: () => ({
-      output: MARKETING_BRIEF,
-      field: 'brief',
-      content: { brief: MARKETING_BRIEF, bullets: MARKETING_BULLETS },
-    }),
-  }],
-  ['sales-script', {
-    id: 'sales-script',
-    price: '0.03',
-    priceStroops: 300_000,
-    deliver: () => ({
-      output: SALES_SCRIPT,
-      field: 'script',
-      content: { script: SALES_SCRIPT, lines: SALES_LINES },
-    }),
-  }],
-  ['contract-draft', {
-    id: 'contract-draft',
-    price: '0.10',
-    priceStroops: 1_000_000,
-    deliver: () => ({
-      output: CONTRACT_DRAFT,
-      field: 'agreement',
-      content: { agreement: CONTRACT_DRAFT },
-    }),
-  }],
+  ['marketing-plan', { id: 'marketing-plan', price: '0.05', priceStroops: 500_000 }],
+  ['sales-script', { id: 'sales-script', price: '0.03', priceStroops: 300_000 }],
+  ['contract-draft', { id: 'contract-draft', price: '0.10', priceStroops: 1_000_000 }],
 ]);
+
+// ---------------------------------------------------------------------------
+// Optional server-side LLM generation
+//
+// When LLM_API_KEY (or OPENAI_API_KEY) is configured, the provider asks an
+// OpenAI-compatible Chat Completions endpoint to draft the service content.
+// Every failure path (missing key, bad config, HTTP error, timeout, malformed
+// response, oversized/invalid content, network error) falls back to the
+// deterministic templates above so no paid x402 request fails because of the
+// optional LLM dependency. Environment variables are read per request so a
+// server can enable/disable the feature or tests can toggle it without a
+// reload. Prompts are static and contain no user input or secrets; API keys,
+// prompts, and raw provider bodies are never logged.
+// ---------------------------------------------------------------------------
+
+export const LLM_DEFAULT_API_URL = 'https://api.openai.com/v1/chat/completions';
+export const LLM_DEFAULT_MODEL = 'gpt-4o-mini';
+export const LLM_DEFAULT_TIMEOUT_MS = 15_000;
+export const LLM_MAX_TIMEOUT_MS = 120_000;
+export const LLM_MAX_RESPONSE_BYTES = 64 * 1024;
+export const LLM_MAX_OUTPUT_CHARS = 8_000;
+
+interface LlmPrompt {
+  system: string;
+  user: string;
+}
+
+const LLM_PROMPTS: Record<ServiceId, LlmPrompt> = {
+  'marketing-plan': {
+    system:
+      'You are a concise B2B marketing strategist for AI BORA, a Stellar-based payments platform for agencies and SMBs. ' +
+      'Write factual, practical copy. Do not invent statistics, customer names, or guarantees. Return plain text only.',
+    user:
+      'Write a five-bullet marketing brief for AI BORA targeting SMBs and agencies that invoice clients and pay collaborators. ' +
+      'Cover target audience, key message, channels, proof point, and call to action. ' +
+      'Use exactly this format and nothing else:\n' +
+      'MARKETING BRIEF\n' +
+      '- <bullet 1>\n' +
+      '- <bullet 2>\n' +
+      '- <bullet 3>\n' +
+      '- <bullet 4>\n' +
+      '- <bullet 5>',
+  },
+  'sales-script': {
+    system:
+      'You are a concise B2B sales coach for AI BORA, a Stellar-based payments platform for agencies and SMBs. ' +
+      'Write a practical discovery-to-next-step call script. Do not invent statistics or guarantees. Return plain text only.',
+    user:
+      'Write a ten-line sales script for AI BORA that opens a call, explains the value for agencies and SMBs, mentions on-chain ' +
+      'proposal hashes and the x402 agent service option, handles custody concerns, and ends with a pilot next step. ' +
+      'Use exactly this format and nothing else:\n' +
+      'SALES SCRIPT\n' +
+      '1. <line 1>\n' +
+      '2. <line 2>\n' +
+      '...\n' +
+      '10. <line 10>',
+  },
+  'contract-draft': {
+    system:
+      'You are a legal template assistant. Draft a plain-language service agreement template for AI BORA providers and clients. ' +
+      'Use bracketed placeholders instead of personal data. This is a template, not legal advice. Return plain text only.',
+    user:
+      'Write a concise service agreement template with a title, numbered sections for parties, services, fees and payment, ' +
+      'Stellar payment terms (on-chain transaction hashes as proof of payment), deliverables and timeline, confidentiality, ' +
+      'termination, governing law, and signature lines with placeholders. Return plain text only.',
+  },
+};
+
+export type LlmFetch = typeof fetch;
+
+export interface LlmLogger {
+  warn: (message: string) => void;
+}
+
+export interface GenerateServiceOutputOptions {
+  env?: Record<string, string | undefined>;
+  fetchImpl?: LlmFetch;
+  logger?: LlmLogger;
+}
+
+function readEnvValue(env: Record<string, string | undefined>, key: string): string | undefined {
+  const value = env[key];
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed || undefined;
+}
+
+function resolveLlmTimeoutMs(env: Record<string, string | undefined>): number {
+  const raw = readEnvValue(env, 'LLM_TIMEOUT_MS');
+  if (!raw) return LLM_DEFAULT_TIMEOUT_MS;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || !Number.isInteger(parsed) || parsed < 1) {
+    return LLM_DEFAULT_TIMEOUT_MS;
+  }
+  return Math.min(parsed, LLM_MAX_TIMEOUT_MS);
+}
+
+function resolveLlmApiUrl(env: Record<string, string | undefined>): string | null {
+  const raw = readEnvValue(env, 'LLM_API_URL') ?? LLM_DEFAULT_API_URL;
+  try {
+    const url = new URL(raw);
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password) {
+      return null;
+    }
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+function templateDeliverable(serviceId: ServiceId): Deliverable {
+  switch (serviceId) {
+    case 'marketing-plan':
+      return {
+        output: MARKETING_BRIEF,
+        field: 'brief',
+        content: { brief: MARKETING_BRIEF, bullets: MARKETING_BULLETS },
+        generatedBy: 'template',
+        model: null,
+      };
+    case 'sales-script':
+      return {
+        output: SALES_SCRIPT,
+        field: 'script',
+        content: { script: SALES_SCRIPT, lines: SALES_LINES },
+        generatedBy: 'template',
+        model: null,
+      };
+    case 'contract-draft':
+      return {
+        output: CONTRACT_DRAFT,
+        field: 'agreement',
+        content: { agreement: CONTRACT_DRAFT },
+        generatedBy: 'template',
+        model: null,
+      };
+  }
+}
+
+function extractLlmContent(payload: unknown): string | null {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  const choices = (payload as { choices?: unknown }).choices;
+  if (!Array.isArray(choices) || choices.length === 0) return null;
+  const first = choices[0];
+  if (!first || typeof first !== 'object' || Array.isArray(first)) return null;
+  const message = (first as { message?: unknown }).message;
+  if (!message || typeof message !== 'object' || Array.isArray(message)) return null;
+  const content = (message as { content?: unknown }).content;
+  if (typeof content !== 'string') return null;
+  const trimmed = content.trim();
+  return trimmed || null;
+}
+
+function parseLlmServiceOutput(
+  serviceId: ServiceId,
+  content: string,
+): { output: string; field: Deliverable['field']; content: Record<string, unknown> } | null {
+  const lines = content.split(/\r?\n/).map((line) => line.trim());
+
+  if (serviceId === 'marketing-plan') {
+    const bullets = lines
+      .filter((line) => /^[-*•]\s+/.test(line))
+      .map((line) => line.replace(/^[-*•]\s+/, '').trim())
+      .filter((line) => line.length > 0);
+    if (bullets.length !== 5 || bullets.some((line) => line.length > 600)) return null;
+    const output = ['MARKETING BRIEF', ...bullets.map((line) => `- ${line}`)].join('\n');
+    return { output, field: 'brief', content: { brief: output, bullets } };
+  }
+
+  if (serviceId === 'sales-script') {
+    const numbered = lines
+      .map((line) => /^\d+[.)]\s+(.+)$/.exec(line))
+      .filter((match): match is RegExpExecArray => match !== null)
+      .map((match) => match[1].trim())
+      .filter((line) => line.length > 0);
+    if (numbered.length !== 10 || numbered.some((line) => line.length > 600)) return null;
+    const output = ['SALES SCRIPT', ...numbered.map((line, index) => `${index + 1}. ${line}`)].join('\n');
+    return { output, field: 'script', content: { script: output, lines: numbered } };
+  }
+
+  const agreement = content.trim();
+  if (agreement.length < 80 || agreement.length > LLM_MAX_OUTPUT_CHARS) return null;
+  return { output: agreement, field: 'agreement', content: { agreement } };
+}
+
+/**
+ * Generate the deliverable for an x402 service. Uses the optional LLM when
+ * configured and valid, otherwise returns the exact deterministic template.
+ * Exported for tests (dependency injection) and reuse.
+ */
+export async function generateServiceOutput(
+  serviceId: ServiceId,
+  options: GenerateServiceOutputOptions = {},
+): Promise<Deliverable> {
+  const env = options.env ?? process.env;
+  const logger = options.logger ?? console;
+  const warnFallback = (reason: string) => {
+    logger.warn(`[X402Provider] LLM unavailable for ${serviceId} (${reason}); using deterministic template`);
+  };
+
+  const apiKey = readEnvValue(env, 'LLM_API_KEY') ?? readEnvValue(env, 'OPENAI_API_KEY');
+  if (!apiKey) {
+    warnFallback('missing_api_key');
+    return templateDeliverable(serviceId);
+  }
+
+  const apiUrl = resolveLlmApiUrl(env);
+  if (!apiUrl) {
+    warnFallback('invalid_api_url');
+    return templateDeliverable(serviceId);
+  }
+
+  const model = readEnvValue(env, 'LLM_MODEL') ?? LLM_DEFAULT_MODEL;
+  const timeoutMs = resolveLlmTimeoutMs(env);
+  const prompt = LLM_PROMPTS[serviceId];
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  if (!prompt || typeof fetchImpl !== 'function') {
+    warnFallback('llm_unavailable');
+    return templateDeliverable(serviceId);
+  }
+
+  let rawBody: string;
+  try {
+    const response = await fetchImpl(apiUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: prompt.system },
+          { role: 'user', content: prompt.user },
+        ],
+        temperature: 0.4,
+        max_tokens: 900,
+      }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+
+    if (!response.ok) {
+      warnFallback(`http_${response.status}`);
+      return templateDeliverable(serviceId);
+    }
+
+    const headers = response.headers as Headers | undefined;
+    const contentLength = headers && typeof headers.get === 'function'
+      ? Number(headers.get('content-length') ?? '')
+      : NaN;
+    if (Number.isFinite(contentLength) && contentLength > LLM_MAX_RESPONSE_BYTES) {
+      warnFallback('response_too_large');
+      return templateDeliverable(serviceId);
+    }
+    if (typeof response.text === 'function') {
+      rawBody = await response.text();
+    } else if (typeof response.json === 'function') {
+      rawBody = JSON.stringify(await response.json());
+    } else {
+      throw new Error('Response body is not readable');
+    }
+  } catch (error) {
+    const name = error instanceof Error ? error.name : '';
+    const reason = name === 'TimeoutError' || name === 'AbortError' ? 'timeout' : 'network_error';
+    warnFallback(reason);
+    return templateDeliverable(serviceId);
+  }
+
+  if (Buffer.byteLength(rawBody, 'utf8') > LLM_MAX_RESPONSE_BYTES) {
+    warnFallback('response_too_large');
+    return templateDeliverable(serviceId);
+  }
+
+  let payload: unknown;
+  try {
+    payload = JSON.parse(rawBody);
+  } catch {
+    warnFallback('invalid_json');
+    return templateDeliverable(serviceId);
+  }
+
+  const rawContent = extractLlmContent(payload);
+  if (!rawContent) {
+    warnFallback('invalid_response_shape');
+    return templateDeliverable(serviceId);
+  }
+  if (rawContent.length > LLM_MAX_OUTPUT_CHARS) {
+    warnFallback('output_too_large');
+    return templateDeliverable(serviceId);
+  }
+
+  const parsed = parseLlmServiceOutput(serviceId, rawContent);
+  if (!parsed) {
+    warnFallback('invalid_service_output');
+    return templateDeliverable(serviceId);
+  }
+
+  return {
+    output: parsed.output,
+    field: parsed.field,
+    content: parsed.content,
+    generatedBy: 'llm',
+    model,
+  };
+}
 
 const SERVICE_ALIASES: Record<string, string> = {
   'marketing-brief': 'marketing-plan',
@@ -277,7 +558,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       usedAt: new Date(),
     });
 
-    const deliverable = service.deliver();
+    const deliverable = await generateServiceOutput(service.id);
     return res.status(200).json({
       success: true,
       protocol: 'x402',
@@ -289,6 +570,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       output: deliverable.output,
       [deliverable.field]: deliverable.output,
       content: deliverable.content,
+      generatedBy: deliverable.generatedBy,
+      model: deliverable.model,
+      metadata: {
+        generatedBy: deliverable.generatedBy,
+        model: deliverable.model,
+      },
     });
   } catch (error) {
     const failure = error as { code?: unknown };

@@ -85,7 +85,11 @@ Storage notes:
   `ProposalRegistry` rather than pointing the new Wasm at old storage. The backend
   `readProposalHash` decoder accepts both legacy string and new enum status values so
   testnet legacy reads and newly deployed registries both return lowercase status
-  strings to the frontend/API.
+  strings to the frontend/API. The deployed testnet legacy registry also has a
+  4-arg `store_proposal(id, client_email, pdf_hash, amount)` ABI; `anchor-proposal`
+  and `sign-and-submit` use explicit testnet legacy compatibility (passing the hashed
+  client reference, never an email) while mainnet requires a configured current-ABI
+  registry. See [PROPOSAL_REGISTRY_STATUS.md](PROPOSAL_REGISTRY_STATUS.md).
 
 ### Public functions
 

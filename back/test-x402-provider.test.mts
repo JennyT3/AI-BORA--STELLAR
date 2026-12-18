@@ -84,6 +84,8 @@ before(async () => {
 });
 
 beforeEach(() => {
+  delete process.env.LLM_API_KEY;
+  delete process.env.OPENAI_API_KEY;
   db = firestoreFixture();
   mockGetDb.mock.mockImplementation(() => db);
   mockHorizonRecord.mock.mockImplementation(async () => {
@@ -229,6 +231,9 @@ test('verifies a payment and returns the marketing brief, then rejects replay wi
   assert.match(body.output, /MARKETING BRIEF/);
   assert.equal(body.content.bullets.length, 5);
   assert.equal(body.output.split('\n').filter((line: string) => line.startsWith('- ')).length, 5);
+  assert.equal(body.generatedBy, 'template');
+  assert.equal(body.model, null);
+  assert.deepEqual(body.metadata, { generatedBy: 'template', model: null });
 
   const claim = db.data(`used_memos/${memoDocumentId(memo)}`) as Data | undefined;
   assert.partialDeepStrictEqual(claim, { serviceId: 'marketing-plan', orderId, txHash });

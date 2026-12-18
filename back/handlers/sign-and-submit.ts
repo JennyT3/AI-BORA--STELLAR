@@ -32,7 +32,7 @@ import {
   requireInternalApiKey,
   requireJsonBody,
 } from '../api/_lib/security.js';
-import { storeProposalOperation, writableProposalRegistry } from '../api/_lib/proposalContract.js';
+import { resolveProposalRegistry, storeProposalOperationForRegistry } from '../api/_lib/proposalContract.js';
 import {
   resolveStellarConfig,
   validateStellarNetworkConfig,
@@ -311,6 +311,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     validateStellarNetworkConfig(process.env);
   } catch (error) {
     const message = safeErrorMessage(error);
+    let registryUnavailable = false;
+    try {
+      registryUnavailable = resolveProposalRegistry(process.env) === null;
+    } catch {
+      registryUnavailable = false;
+    }
+    if (registryUnavailable) {
+      await fail(
+        503,
+        {
+          error: 'ProposalRegistry is not configured for this network',
+          code: 'proposal_registry_unavailable',
+          message: 'Configure PROPOSAL_REGISTRY_CONTRACT with a deployed current-ABI ProposalRegistry. The legacy testnet fallback is disabled on mainnet.',
+        },
+        'missing_proposal_registry',
+      );
+      return;
+    }
     console.error('[SignAndSubmit] Invalid Stellar network configuration:', message);
     await fail(
       503,
@@ -394,14 +412,37 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   auditFields.pdfHash = pdfHash;
   auditFields.hash = pdfHash;
 
-  const contractId = writableProposalRegistry();
-  if (!contractId) {
+  let registry;
+  try {
+    registry = resolveProposalRegistry(process.env);
+  } catch (error) {
+    const message = safeErrorMessage(error);
     await fail(
       503,
-      { error: 'Configure the redeployed ProposalRegistry to anchor proposals' },
+      { error: 'Server configuration error', message, code: 'proposal_registry_unavailable' },
+      'invalid_proposal_registry_configuration',
+      { error: message },
+    );
+    return;
+  }
+  if (!registry) {
+    await fail(
+      503,
+      {
+        error: 'ProposalRegistry is not configured for this network',
+        code: 'proposal_registry_unavailable',
+        message: 'Configure PROPOSAL_REGISTRY_CONTRACT with a deployed current-ABI ProposalRegistry. The legacy testnet fallback is disabled on mainnet.',
+      },
       'missing_proposal_registry',
     );
     return;
+  }
+  if (registry.kind === 'legacy') {
+    console.warn(
+      '[SignAndSubmit] Using legacy testnet ProposalRegistry ' + registry.contractId +
+      ' (' + (registry.configured ? 'configured legacy ID' : 'PROPOSAL_REGISTRY_CONTRACT unset') +
+      '); legacy compatibility has no admin auth and stores an opaque hashed client reference.',
+    );
   }
 
   try {
@@ -415,7 +456,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // SECURITY: Transactions are ALWAYS built server-side from validated
     // parameters. Arbitrary client XDR is never accepted or signed.
-    const operationCall = storeProposalOperation(contractId, publicKey, body.proposalId, pdfHash, body.amount);
+    const operationCall = storeProposalOperationForRegistry(registry, publicKey, body.proposalId, pdfHash, body.amount);
 
     // Load account only after all validation/configuration checks passed.
     let account: StellarSdk.Account;

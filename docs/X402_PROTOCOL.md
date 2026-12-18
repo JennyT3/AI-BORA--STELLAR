@@ -33,9 +33,16 @@ returns `200` with CORS headers. Unknown services return `404`.
 
 | Route | Canonical service | Price | Deliverable |
 |---|---|---|---|
-| `/api/x402/marketing-plan` (or `marketing-brief`) | `marketing-plan` | `0.05 XLM` | 5-bullet marketing brief |
-| `/api/x402/sales-script` | `sales-script` | `0.03 XLM` | 10-line sales script |
-| `/api/x402/contract-draft` | `contract-draft` | `0.10 XLM` | Simple service agreement template |
+| `/api/x402/marketing-plan` (or `marketing-brief`) | `marketing-plan` | `0.05 XLM` | 5-bullet marketing brief (LLM or deterministic template) |
+| `/api/x402/sales-script` | `sales-script` | `0.03 XLM` | 10-line sales script (LLM or deterministic template) |
+| `/api/x402/contract-draft` | `contract-draft` | `0.10 XLM` | Service agreement template (LLM or deterministic template) |
+
+Without an LLM key configured, deliverables are the deterministic built-in
+templates (the default and free fallback). With `LLM_API_KEY` (or
+`OPENAI_API_KEY`) configured, the provider can generate service content
+server-side via an OpenAI-compatible Chat Completions endpoint; see
+[Optional LLM generation](#optional-llm-generation) and
+[LLM_GENERATION.md](LLM_GENERATION.md).
 
 ### 402 Payment Required
 
@@ -125,6 +132,12 @@ Status codes:
   "content": {
     "brief": "MARKETING BRIEF\n- Target: ...\n...",
     "bullets": ["Target: ...", "..."]
+  },
+  "generatedBy": "template",
+  "model": null,
+  "metadata": {
+    "generatedBy": "template",
+    "model": null
   }
 }
 ```
@@ -132,6 +145,40 @@ Status codes:
 Service-specific fields: `brief` for `marketing-plan`, `script` for
 `sales-script`, and `agreement` for `contract-draft`. `content` also contains
 structured `bullets` (5) or `lines` (10) for the first two services.
+
+Metadata fields: `generatedBy` is `"llm"` when the optional LLM produced the
+deliverable and `"template"` when the deterministic template was used (default
+without a key or on any LLM fallback); `model` is the configured model name on
+LLM success and `null` for template output. `metadata` mirrors both fields.
+
+### Optional LLM generation
+
+The x402 provider supports an optional, server-side OpenAI-compatible Chat
+Completions call. Nothing changes without a key: the default output is the
+deterministic template and no external request is made.
+
+| Variable (server env only) | Default | Notes |
+|---|---|---|
+| `LLM_API_KEY` (fallback: `OPENAI_API_KEY`) | unset | Enables LLM generation when set. Never expose via `VITE_*`; browser/CLI never receives it. |
+| `LLM_API_URL` | `https://api.openai.com/v1/chat/completions` | OpenAI-compatible Chat Completions endpoint. |
+| `LLM_MODEL` | `gpt-4o-mini` | Model passed to the provider and returned as `model` metadata on success. |
+| `LLM_TIMEOUT_MS` | `15000` | Request timeout (positive integer ms, capped at `120000`, `AbortSignal.timeout`). |
+
+- **Fallback:** missing key, invalid URL, non-OK HTTP response, timeout, network
+  error, malformed response JSON (must have `choices[0].message.content` string),
+  oversized response/output, or invalid service format falls back to the
+  deterministic template and still returns HTTP 200 with the paid content
+  (`generatedBy: "template"`, `model: null`). Fallback logs are sanitized
+  warnings with only service ID and reason code (no key, prompt, or provider
+  body).
+- **Validation:** prompts are static service-specific templates with no user
+  input/PII/secrets; responses are bounded (64 KiB body, 8,000-char output) and
+  parsed to 5 bullet lines / 10 numbered lines / agreement text.
+- **Cost:** LLM usage is billed by the chosen provider/model to the operator's
+  key; **cost varies by provider/model/token usage** and the fixed x402 price is
+  not tied to inference cost. Templates are the free fallback.
+- **Privacy:** server-side only; no browser LLM calls or keys. Full details:
+  [LLM_GENERATION.md](LLM_GENERATION.md).
 
 ### CORS, rate limiting, and configuration
 
