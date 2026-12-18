@@ -428,6 +428,7 @@ Security documentation: **[docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)** (assets
 | [docs/TEST_CHECKLIST.md](docs/TEST_CHECKLIST.md) | Manual frontend smoke checklist for `/services`, quote flow, `/agent-x402-demo`, Stellar Expert, magic links (automated counts summarized; **not yet manually verified**; some `/services` UI items not yet implemented) |
 | [docs/MAINNET_CHECKLIST.md](docs/MAINNET_CHECKLIST.md) | Mainnet prerequisites, exact deploy commands for new ABI, verification, post-deploy env (incl. Bóveda), real payment steps (**not performed/blocked**) |
 | [docs/NETWORK_CONFIG.md](docs/NETWORK_CONFIG.md) | `STELLAR_NETWORK` / `VITE_STELLAR_NETWORK` resolution, per-network values, mainnet requirements, Friendbot mainnet guard |
+| [docs/CSP.md](docs/CSP.md) | Single production CSP source (`front/vercel.json`), origin inventory/rationale, removed legacy origins, deployed-preview verification |
 | [docs/ESCROW_REFUND.md](docs/ESCROW_REFUND.md) | Escrow checkout flow, `record_received_and_split`/`cancel_payment` ABI, refund eligibility, admin UI/API, deployment notes |
 | [docs/EXCHANGE_RATE.md](docs/EXCHANGE_RATE.md) | EUR→USDC rate source (Coinbase proxy), stored invoice fields, rounding, 2% drift checks, UI display, error codes |
 | [docs/X402_PROTOCOL.md](docs/X402_PROTOCOL.md) | Implemented x402 endpoints, headers, verification, replay protection, browser/CLI flow and outputs |

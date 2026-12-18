@@ -126,8 +126,9 @@ environment variables or `back/.env.local`, never in `VITE_*`.
 - **Staging / production:** set `STELLAR_NETWORK=mainnet` for the backend,
   `VITE_STELLAR_NETWORK=mainnet` for the frontend build, and configure the
   mainnet contract IDs/keys listed above. Update any custom API origin in the
-  CSP (`front/vercel.json` and `front/index.html`) if `VITE_API_URL` is not
-  same-origin or `https://aibora-api.vercel.app`.
+  CSP (`front/vercel.json`, the single production CSP source — see
+  [CSP.md](CSP.md)) if `VITE_API_URL` is not same-origin or
+  `https://aibora-api.vercel.app`.
 
 ### Mainnet deployment checklist (for README)
 
