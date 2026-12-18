@@ -4,8 +4,11 @@
 
 - Last deployed testnet Bóveda: `CCQPCPWS2QY33QC62XFLIX66ZB24SYG6CQZGDRGDOMNDLRPSBSQOWWKV`.
   This is a **legacy** vault against the current source (it predates the
-  ≥32-byte voucher preimage and off-chain scrypt flow). It must be cancelled
-  and replaced with a fresh hardened deployment.
+  ≥32-byte voucher preimage and off-chain scrypt flow); the English `/boveda`
+  page flags it as already claimed with **0 XLM remaining**. A fresh hardened
+  v2 deployment and funding are still required (not live yet, #171/#172); any
+  other legacy vault holding funds must be cancelled and replaced with a fresh
+  hardened deployment.
 - Mainnet: **not deployed**.
 - Bóveda is an auxiliary contract; when not part of the active deployment,
   leave backend `BOVEDA_CONTRACT_ID` unset and `contracts/check-deployment.mjs`

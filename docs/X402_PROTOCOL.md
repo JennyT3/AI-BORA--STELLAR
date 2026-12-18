@@ -215,9 +215,18 @@ If the backend cannot be reached, the error explains how to start it
 (`npm --prefix back run dev`) and check `VITE_API_URL`.
 
 `runAgentPayment` emits progress steps `request → wallet → fund → pay → confirm`
-and passes an HTTP exchange snapshot on each callback. `AgentDemo.tsx` shows:
+and passes an HTTP exchange snapshot on each callback. The browser demo enforces
+a **30-second timeout per network request and overall** via an `AbortController`
+guard, accepts a caller `AbortSignal` (the **Cancel** button), and tears down on
+unmount (#181). Timeout and cancellation surface the exact UI messages
+**`Demo timed out — Stellar testnet may be slow, try again`** and
+**`Demo cancelled.`**; labels/progress copy use the dynamic network label
+(`testnet`/`mainnet`) rather than hardcoded testnet text (#162/#181).
 
-- The existing progress stepper and payment result card.
+`AgentDemo.tsx` shows:
+
+- The existing progress stepper and payment result card, plus the **Cancel**
+  button while running and **Reset** after done/error.
 - An **HTTP exchange** panel with lines such as:
 
 ```text

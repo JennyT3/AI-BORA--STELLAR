@@ -23,7 +23,7 @@ targets = ["wasm32v1-none"]
 
 **Do not add `wasm32-unknown-unknown`.** `soroban-sdk` v30's build script panics for Rust ≥ 1.82 with `wasm32-unknown-unknown` and instructs builds to use `wasm32v1-none` (available since Rust 1.84).
 
-The Soroban SDK itself is pinned exactly in `contracts/Cargo.toml` as `soroban-sdk = "=30.0.0"` (#188); all four member crates inherit it with `soroban-sdk = { workspace = true }`, and `contracts/Cargo.lock` locks `soroban-sdk 30.0.0`. Member-local lockfiles such as `contracts/boveda/Cargo.lock` are removed/ignored; only the workspace lockfile is tracked (#179).
+The Soroban SDK itself is pinned exactly in `contracts/Cargo.toml` as `soroban-sdk = "=30.0.0"` (#188); all four member crates inherit it with `soroban-sdk = { workspace = true }`, and `contracts/Cargo.lock` locks `soroban-sdk 30.0.0`. Member-local lockfiles such as `contracts/boveda/Cargo.lock` are removed/ignored; only the workspace lockfile is tracked (#179). Related exact pins verified in [REPO_HYGIENE.md](REPO_HYGIENE.md): Node.js **22.12.0** (`.nvmrc`/CI) and `@stellar/stellar-sdk` **17.4.0** across `front`/`back`/`ai`.
 
 The CI `contracts` job installs the same exact version and target with `dtolnay/rust-toolchain@stable` (`toolchain: "1.95.0"`, `targets: wasm32v1-none`), then asserts `rustc --version` reports `1.95.0` and that `wasm32v1-none` is installed for the `1.95.0` toolchain.
 

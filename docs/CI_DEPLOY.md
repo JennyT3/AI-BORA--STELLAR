@@ -44,7 +44,13 @@ no secret is renamed.
 
 - The `deploy` job only runs on pushes to `main` and still `needs` all CI jobs
   (`gitleaks`, `lint-front`, `lint-back`, `firestore-rules`, `lint-ai`,
-  `contracts`).
+  `contracts`). The `firestore-rules` job runs
+  `node scripts/validate-firestore-config.mjs` (14 composite indexes +
+  `firebase.json` wiring) before emulator tests; the `contracts` job runs Rust
+  `1.95.0` + `wasm32v1-none`, Stellar CLI `30.0.1`, and expected-interface
+  verification (the JS jobs use pinned Node `22.12.0`, with
+  `@stellar/stellar-sdk` `17.4.0`). Repository Vercel secrets are still
+  required and currently missing (#167).
 - `scripts/vercel-deploy-prod.sh` runs `npx --no-install vercel deploy --prod
   --yes --token "$VERCEL_TOKEN"` in `front/` and `back/`, captures the output,
   extracts the last `https://*.vercel.app` deployment URL, and fails if no URL

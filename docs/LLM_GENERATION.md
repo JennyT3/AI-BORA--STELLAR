@@ -118,6 +118,10 @@ No provider key, model, or secret is hardcoded in the repository.
 
 - LLM calls are **server-side only**; the browser demo and CLI never receive the
   API key and never call the LLM provider directly.
+- When enabled, the static prompts are sent only to the operator-configured
+  provider endpoint (`LLM_API_URL`, default OpenAI); with no key set, **no data
+  leaves the backend** because the deterministic template path makes no external
+  request.
 - Prompts are static and contain no user input, client PII, or secrets.
 - The API key is read from server environment at request time, never exposed in
   responses/errors/logs, and must never be prefixed `VITE_`.

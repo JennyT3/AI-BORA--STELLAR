@@ -89,7 +89,10 @@ Storage notes:
   4-arg `store_proposal(id, client_email, pdf_hash, amount)` ABI; `anchor-proposal`
   and `sign-and-submit` use explicit testnet legacy compatibility (passing the hashed
   client reference, never an email) while mainnet requires a configured current-ABI
-  registry. See [PROPOSAL_REGISTRY_STATUS.md](PROPOSAL_REGISTRY_STATUS.md).
+  registry. The legacy contract is permissionless/open-write (no admin auth), so
+  testnet legacy entries are best-effort only; a fresh current-ABI redeploy is still
+  required for admin-gated, unique writes and mainnet. See
+  [PROPOSAL_REGISTRY_STATUS.md](PROPOSAL_REGISTRY_STATUS.md).
 
 ### Public functions
 

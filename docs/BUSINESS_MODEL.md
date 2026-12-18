@@ -4,7 +4,7 @@
 
 ## Current state (what is free today)
 
-- The public testnet demo and repository are **free to use**. No invoice platform fee, agent subscription, or usage billing is charged anywhere in the current codebase.
+- The public testnet demo and repository are **free to use**. No invoice platform fee, agent subscription, or usage billing is charged anywhere in the current codebase. The landing page displays a planned-business-model note linking to this document and states that the testnet demo is free, AI BORA generates no revenue today, and client USDC invoicing is pending the hardened PaymentSplitter redeploy.
 - `PaymentSplitter` splits received USDC between the vendor and collaborator (default 70/30) and has **no protocol/platform fee parameter**. The backend creates and verifies invoices without creating fee invoices or collecting payment for itself.
 - There are **no paying customers and zero revenue to date**. Any public description that implies live revenue would be inaccurate until billing is implemented, enabled, and verified.
 

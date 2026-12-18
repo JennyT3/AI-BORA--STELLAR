@@ -106,6 +106,10 @@ repository also documented the deployed 4-arg ABI and `init()`.
   `ProposalStatus` enum transitions, and `contract_version`/`contract_info`
   metadata. Deploy it and set `PROPOSAL_REGISTRY_CONTRACT` to the new ID to stop
   using legacy compatibility on testnet and to satisfy mainnet requirements.
+  This fresh current-ABI redeploy is still **pending** and required for
+  admin-gated, unique on-chain writes and mainnet; the legacy fallback remains
+  best-effort only and does not remove the open-write risk on the legacy
+  testnet contract.
 - **Mainnet:** legacy fallback is disabled; mainnet requires a deployed current
   registry ID and `validateStellarNetworkConfig()` still requires all mainnet
   contract IDs/keys. No mainnet contract is currently deployed.

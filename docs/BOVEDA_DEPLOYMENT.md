@@ -9,7 +9,7 @@ active deployment.
 
 | Network | Contract ID | Status |
 |---|---|---|
-| Stellar testnet | `CCQPCPWS2QY33QC62XFLIX66ZB24SYG6CQZGDRGDOMNDLRPSBSQOWWKV` | **Legacy last-deployed vault** (5,555 XLM testnet vault). Predates the current source ABI: it does not enforce the ≥32-byte voucher preimage and the off-chain scrypt `/api/boveda-claim` flow. Treat as legacy until cancelled and replaced. |
+| Stellar testnet | `CCQPCPWS2QY33QC62XFLIX66ZB24SYG6CQZGDRGDOMNDLRPSBSQOWWKV` | **Legacy last-deployed vault** (originally 5,555 XLM testnet vault; per the English `/boveda` legacy v1 notice it is already claimed with **0 XLM remaining**). Predates the current source ABI: it does not enforce the ≥32-byte voucher preimage and the off-chain scrypt `/api/boveda-claim` flow. A fresh hardened v2 deployment and funding are still required before claims work (v2 is not live yet, #171/#172). |
 | Stellar mainnet | — | **Not deployed.** Mainnet deployment remains blocked per `docs/MAINNET_CHECKLIST.md`. |
 
 The current source (`contracts/boveda/src/lib.rs`) requires:

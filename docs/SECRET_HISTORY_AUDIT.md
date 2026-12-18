@@ -1,7 +1,7 @@
 # Secret History Audit — `f8674ef:back/tests/security.test.ts:12` (#177)
 
 > **Audit date:** 2026-12-18 · repository `JennyT3/AI-BORA--STELLAR` · no secrets are reproduced in this document.
-> **Decision:** **False positive for a real credential** (obvious synthetic test placeholder). **No rotation, history rewrite, or force-push is required.** One historical Gitleaks finding exists if the old branch is scanned; the current `main` CI range is unaffected, and an exact `.gitleaksignore` fingerprint is provided.
+> **Decision:** **False positive for a real credential** (obvious synthetic test placeholder). **No rotation, history rewrite, or force-push is required** unless a future review identifies a real credential. One historical Gitleaks finding exists if the old branch is scanned; the current `main` CI range is unaffected, and an exact `.gitleaksignore` fingerprint is provided. Related: [Repo hygiene](REPO_HYGIENE.md) · [Threat model T24/T43](THREAT_MODEL.md) · [Release checklist](RELEASE_CHECKLIST.md) · [../README.md](../README.md).
 
 ## Finding under review
 

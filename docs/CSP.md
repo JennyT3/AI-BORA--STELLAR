@@ -102,6 +102,24 @@ Baseline for every fetch/embed type not listed below. Serves bundled JS/CSS from
 
 Other security headers in `front/vercel.json` remain: `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`.
 
+## API security headers (#178)
+
+The backend API applies defense-in-depth response headers independently of the frontend CSP. They are defined once in `back/api/_lib/security.ts` (`API_SECURITY_HEADERS` / `applySecurityHeaders`) and mirrored on `/api/:path*` in `back/vercel.json` so Vercel sends them even before a function runs:
+
+```text
+Cache-Control: no-store
+Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; base-uri 'none'
+X-Frame-Options: DENY
+X-Content-Type-Options: nosniff
+Strict-Transport-Security: max-age=31536000; includeSubDomains
+Referrer-Policy: strict-origin-when-cross-origin
+Permissions-Policy: camera=(), microphone=(), geolocation=()
+```
+
+- `applyCors()` calls `applySecurityHeaders()` before setting CORS headers, and handlers/local dev routes also call `applySecurityHeaders()` on success, error, health, bare, and preflight/unknown paths. It is idempotent, does not touch `Access-Control-*`, and preserves the existing CORS allowlist (`ALLOWED_ORIGINS` + default origins).
+- The API CSP is intentionally stricter than the frontend policy (`default-src 'none'`) because API routes return JSON/health responses, not HTML/JS; it still sends `frame-ancestors 'none'`/`X-Frame-Options: DENY` for clickjacking defense.
+- Local verification: `npm --prefix back test` (API security/local suites) asserts the headers on normal responses, error responses, health checks, preflight/unknown paths, and CORS preservation. Live Vercel deployment header verification remains part of the manual preview checks (#167/#137).
+
 ## Removed origins and directives
 
 The previous `front/index.html` meta policy (and the narrower `front/vercel.json` header) were replaced by the single policy above. Removed items and why:
@@ -149,8 +167,9 @@ grep -o '<script[^>]*>' front/dist/index.html
 1. **Confirm the header:**
    ```bash
    curl -sI https://<preview-url>/ | grep -i '^content-security-policy:'
+   curl -sI https://<preview-api-url>/api/ping
    ```
-   The value must match `front/vercel.json` (single policy, no `unsafe-eval`, no Clerk/Cloudflare/CDN origins). Also check a deep link such as `/boveda` because headers apply to `/(.*)`.
+   The frontend value must match `front/vercel.json` (single policy, no `unsafe-eval`, no Clerk/Cloudflare/CDN origins). Also check a deep link such as `/boveda` because headers apply to `/(.*)`. The API response should carry the `API_SECURITY_HEADERS` set above (`Cache-Control: no-store`, strict API CSP, `X-Frame-Options: DENY`, `nosniff`, HSTS, referrer/permissions policy) while preserving CORS on allowlisted origins.
 2. **Confirm no meta CSP is present:** in DevTools Elements, inspect `<head>` — only the Vercel response header should define CSP.
 3. **Wallet / Stellar checks (testnet build):**
    - Open `/` with Freighter installed, connect, switch Freighter account/network, and refocus the tab: no CSP errors; balance and network indicators update. Verify **Disconnect** clears the address/network/balance and returns to the Connect button **without a page reload**, and switching to a mismatched Freighter network shows the warning with the expected network label. Verify an unfunded/404 or failing Horizon balance shows `Balance unavailable`/loading states instead of a stale value. The hook only reads public address/network/balance and requests signatures; it never handles seed phrases or secret keys.

@@ -139,17 +139,25 @@ Field names are case-sensitive and must be Firestore timestamp fields (not ISO
 strings); the code stores `client_logins.expireAt` as an Admin SDK `Date`, which
 Firestore persists as a Timestamp.
 
-## Validation and CI recommendation
+## Validation and CI
 
 Validate JSON shape, Firebase config links, and duplicate/invalid index
 definitions locally or in CI:
 
 ```bash
 node scripts/validate-firestore-config.mjs
+# -> Firestore configuration valid: firebase.json -> 14 composite indexes, 0 field overrides
 ```
 
-The same JSON shape and exact required composite-index set are also asserted by
+CI runs `node scripts/validate-firestore-config.mjs` in the `firestore-rules`
+job before the emulator test step (`.github/workflows/ci.yml`), so missing
+`firebase.json` wiring or an index-definition drift fails the workflow. The same
+JSON shape and exact required 14-index set are also asserted by
 `back/test-firestore-config.test.ts`, which runs as part of
-`npm --prefix back test` in the existing CI `lint-back` job. For an explicit CI
-step in a workflows change, run `node scripts/validate-firestore-config.mjs`
-(no dependencies required beyond the repository checkout and Node.js).
+`npm --prefix back test` (the `lint-back` job). No dependencies are required
+beyond the repository checkout and Node.js.
+
+TTL policies are project-level Firestore Admin settings and are **not** stored in
+`firebase.json`; run the three `gcloud firestore fields ttls update ...` commands
+above once per project (staging/production) and record that operational step in
+release evidence. They cannot be verified from the repository alone.
