@@ -6,6 +6,8 @@ use soroban_sdk::{
 const TTL_THRESHOLD: u32 = 50_000;
 const TTL_EXTEND: u32 = 100_000;
 const PAID_TTL_EXTEND: u32 = 200_000;
+const CONTRACT_NAME: &str = "proposal_registry";
+const CONTRACT_VERSION: &str = "1.0.0";
 
 #[contracttype]
 enum DataKey {
@@ -13,12 +15,70 @@ enum DataKey {
     Proposal(String),
 }
 
+/// Constrained proposal lifecycle status stored on-chain.
+#[contracttype]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProposalStatus {
+    Pending,
+    Accepted,
+    Rejected,
+    Paid,
+    Completed,
+}
+
+impl ProposalStatus {
+    /// Parse the legacy lowercase public API status string into a constrained enum.
+    fn from_string(value: &String) -> Option<Self> {
+        let len = value.len() as usize;
+        if len == 0 || len > 9 {
+            return None;
+        }
+        let mut buf = [0u8; 9];
+        value.copy_into_slice(&mut buf[..len]);
+        match &buf[..len] {
+            b"pending" => Some(Self::Pending),
+            b"accepted" => Some(Self::Accepted),
+            b"rejected" => Some(Self::Rejected),
+            b"paid" => Some(Self::Paid),
+            b"completed" => Some(Self::Completed),
+            _ => None,
+        }
+    }
+
+    fn as_string(self, env: &Env) -> String {
+        let value = match self {
+            Self::Pending => "pending",
+            Self::Accepted => "accepted",
+            Self::Rejected => "rejected",
+            Self::Paid => "paid",
+            Self::Completed => "completed",
+        };
+        String::from_str(env, value)
+    }
+
+    fn can_transition_to(self, next: Self) -> bool {
+        matches!(
+            (self, next),
+            (Self::Pending, Self::Accepted | Self::Rejected)
+                | (Self::Accepted, Self::Paid | Self::Rejected)
+                | (Self::Paid, Self::Completed)
+        )
+    }
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ContractMetadata {
+    pub name: String,
+    pub version: String,
+}
+
 #[contracttype]
 pub struct Proposal {
     pub client_ref: String,
     pub pdf_hash: Bytes,
     pub amount: i128,
-    pub status: String,
+    pub status: ProposalStatus,
     pub created_at: u64,
 }
 
@@ -29,7 +89,7 @@ pub struct ProposalStored {
 }
 
 #[contractevent(topics = ["proposal", "status"], data_format = "vec")]
-pub struct ProposalStatus {
+pub struct ProposalStatusEvent {
     pub id: String,
     pub status: String,
 }
@@ -88,7 +148,7 @@ impl ProposalRegistry {
             client_ref,
             pdf_hash: pdf_hash.clone(),
             amount,
-            status: String::from_str(&env, "pending"),
+            status: ProposalStatus::Pending,
             created_at: env.ledger().timestamp(),
         };
         storage.set(&key, &proposal);
@@ -102,35 +162,33 @@ impl ProposalRegistry {
 
     pub fn update_status(env: Env, admin: Address, id: String, new_status: String) {
         require_admin(&env, &admin);
+        // Backward-compatible string API: only exact known lowercase statuses
+        // are accepted and immediately converted to the constrained enum.
+        let next_status =
+            ProposalStatus::from_string(&new_status).expect("Invalid status value");
 
         let key = DataKey::Proposal(id.clone());
         let storage = env.storage().persistent();
         let Some(mut proposal) = storage.get::<_, Proposal>(&key) else {
             return;
         };
-        let pending = String::from_str(&env, "pending");
-        let accepted = String::from_str(&env, "accepted");
-        let rejected = String::from_str(&env, "rejected");
-        let paid = String::from_str(&env, "paid");
-        let completed = String::from_str(&env, "completed");
 
-        let valid_transition = (proposal.status == pending
-            && (new_status == accepted || new_status == rejected))
-            || (proposal.status == accepted && (new_status == paid || new_status == rejected))
-            || (proposal.status == paid && new_status == completed);
-        assert!(valid_transition, "Invalid status transition");
+        assert!(
+            proposal.status.can_transition_to(next_status),
+            "Invalid status transition"
+        );
 
-        proposal.status = new_status.clone();
+        proposal.status = next_status;
         storage.set(&key, &proposal);
-        let target = if new_status == paid || new_status == completed {
+        let target = if matches!(next_status, ProposalStatus::Paid | ProposalStatus::Completed) {
             PAID_TTL_EXTEND
         } else {
             TTL_EXTEND
         };
         extend_ttl(&env, &key, target);
-        ProposalStatus {
+        ProposalStatusEvent {
             id,
-            status: new_status,
+            status: next_status.as_string(&env),
         }
         .publish(&env);
     }
@@ -145,7 +203,13 @@ impl ProposalRegistry {
         extend_ttl(&env, &DataKey::Proposal(id), TTL_EXTEND);
     }
 
+    /// Compatibility string accessor returning the lowercase status name.
     pub fn get_status(env: Env, id: String) -> Option<String> {
+        Self::get_proposal(env.clone(), id).map(|proposal| proposal.status.as_string(&env))
+    }
+
+    /// Typed status accessor returning the constrained status enum.
+    pub fn get_proposal_status(env: Env, id: String) -> Option<ProposalStatus> {
         Self::get_proposal(env, id).map(|proposal| proposal.status)
     }
 
@@ -155,6 +219,17 @@ impl ProposalRegistry {
 
     pub fn proposal_exists(env: Env, id: String) -> bool {
         env.storage().persistent().has(&DataKey::Proposal(id))
+    }
+
+    pub fn contract_version(env: Env) -> String {
+        String::from_str(&env, CONTRACT_VERSION)
+    }
+
+    pub fn contract_info(env: Env) -> ContractMetadata {
+        ContractMetadata {
+            name: String::from_str(&env, CONTRACT_NAME),
+            version: Self::contract_version(env),
+        }
     }
 }
 
@@ -196,7 +271,15 @@ mod test {
         assert!(proposal.is_some());
         let p = proposal.unwrap();
         assert_eq!(p.client_ref, String::from_str(&env, "proposal-client-ref"));
-        assert_eq!(p.status, String::from_str(&env, "pending"));
+        assert_eq!(p.status, ProposalStatus::Pending);
+        assert_eq!(
+            client.get_status(&String::from_str(&env, "prop-001")),
+            Some(String::from_str(&env, "pending"))
+        );
+        assert_eq!(
+            client.get_proposal_status(&String::from_str(&env, "prop-001")),
+            Some(ProposalStatus::Pending)
+        );
     }
 
     #[test]
@@ -232,7 +315,25 @@ mod test {
         let proposal = client
             .get_proposal(&String::from_str(&env, "prop-002"))
             .unwrap();
-        assert_eq!(proposal.status, String::from_str(&env, "paid"));
+        assert_eq!(proposal.status, ProposalStatus::Paid);
+        assert_eq!(
+            client.get_status(&String::from_str(&env, "prop-002")),
+            Some(String::from_str(&env, "paid"))
+        );
+
+        client.update_status(
+            &admin,
+            &String::from_str(&env, "prop-002"),
+            &String::from_str(&env, "completed"),
+        );
+        let completed = client
+            .get_proposal(&String::from_str(&env, "prop-002"))
+            .unwrap();
+        assert_eq!(completed.status, ProposalStatus::Completed);
+        assert_eq!(
+            client.get_proposal_status(&String::from_str(&env, "prop-002")),
+            Some(ProposalStatus::Completed)
+        );
     }
 
     #[test]
@@ -319,6 +420,175 @@ mod test {
             .is_err());
         let saved = client.get_proposal(&id).unwrap();
         assert_eq!(saved.amount, 1);
-        assert_eq!(saved.status, String::from_str(&env, "pending"));
+        assert_eq!(saved.status, ProposalStatus::Pending);
+    }
+
+    fn setup_proposal<'a>(
+        env: &'a Env,
+        admin: &Address,
+        id: &str,
+    ) -> ProposalRegistryClient<'a> {
+        let contract_id = env.register(ProposalRegistry, (admin,));
+        let client = ProposalRegistryClient::new(env, &contract_id);
+        client.store_proposal(
+            admin,
+            &String::from_str(env, id),
+            &String::from_str(env, "proposal-client-ref"),
+            &Bytes::from_slice(env, &[1; 32]),
+            &1,
+        );
+        client
+    }
+
+    #[test]
+    fn valid_transitions_and_rejected_path() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let admin = Address::generate(&env);
+
+        let accepted = setup_proposal(&env, &admin, "lifecycle-accepted");
+        accepted.update_status(
+            &admin,
+            &String::from_str(&env, "lifecycle-accepted"),
+            &String::from_str(&env, "accepted"),
+        );
+        accepted.update_status(
+            &admin,
+            &String::from_str(&env, "lifecycle-accepted"),
+            &String::from_str(&env, "rejected"),
+        );
+        assert_eq!(
+            accepted.get_proposal_status(&String::from_str(&env, "lifecycle-accepted")),
+            Some(ProposalStatus::Rejected)
+        );
+
+        let rejected_from_pending = setup_proposal(&env, &admin, "lifecycle-rejected");
+        rejected_from_pending.update_status(
+            &admin,
+            &String::from_str(&env, "lifecycle-rejected"),
+            &String::from_str(&env, "rejected"),
+        );
+        assert_eq!(
+            rejected_from_pending.get_status(&String::from_str(&env, "lifecycle-rejected")),
+            Some(String::from_str(&env, "rejected"))
+        );
+    }
+
+    #[test]
+    fn invalid_status_transitions_are_rejected() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let admin = Address::generate(&env);
+
+        // pending -> paid / completed / pending are invalid.
+        for (name, target) in [
+            ("pending-to-paid", "paid"),
+            ("pending-to-completed", "completed"),
+            ("pending-to-pending", "pending"),
+        ] {
+            let id = String::from_str(&env, name);
+            let client = setup_proposal(&env, &admin, name);
+            assert!(client
+                .try_update_status(&admin, &id, &String::from_str(&env, target))
+                .is_err());
+            assert_eq!(client.get_proposal_status(&id), Some(ProposalStatus::Pending));
+        }
+
+        // accepted -> completed / accepted are invalid; accepted -> paid is valid.
+        let accepted_id = String::from_str(&env, "accepted-invalid");
+        let accepted = setup_proposal(&env, &admin, "accepted-invalid");
+        accepted.update_status(
+            &admin,
+            &accepted_id,
+            &String::from_str(&env, "accepted"),
+        );
+        for target in ["completed", "pending", "accepted"] {
+            assert!(accepted
+                .try_update_status(&admin, &accepted_id, &String::from_str(&env, target))
+                .is_err());
+            assert_eq!(
+                accepted.get_proposal_status(&accepted_id),
+                Some(ProposalStatus::Accepted)
+            );
+        }
+
+        // paid -> accepted / rejected / paid are invalid.
+        let paid_id = String::from_str(&env, "paid-invalid");
+        let paid = setup_proposal(&env, &admin, "paid-invalid");
+        paid.update_status(&admin, &paid_id, &String::from_str(&env, "accepted"));
+        paid.update_status(&admin, &paid_id, &String::from_str(&env, "paid"));
+        for target in ["accepted", "rejected", "pending", "paid"] {
+            assert!(paid
+                .try_update_status(&admin, &paid_id, &String::from_str(&env, target))
+                .is_err());
+            assert_eq!(
+                paid.get_proposal_status(&paid_id),
+                Some(ProposalStatus::Paid)
+            );
+        }
+
+        // rejected -> accepted is invalid.
+        let rejected_id = String::from_str(&env, "rejected-invalid");
+        let rejected = setup_proposal(&env, &admin, "rejected-invalid");
+        rejected.update_status(&admin, &rejected_id, &String::from_str(&env, "rejected"));
+        assert!(rejected
+            .try_update_status(&admin, &rejected_id, &String::from_str(&env, "accepted"))
+            .is_err());
+        assert_eq!(
+            rejected.get_proposal_status(&rejected_id),
+            Some(ProposalStatus::Rejected)
+        );
+
+        // completed -> accepted / paid / completed are invalid.
+        let completed_id = String::from_str(&env, "completed-invalid");
+        let completed = setup_proposal(&env, &admin, "completed-invalid");
+        completed.update_status(&admin, &completed_id, &String::from_str(&env, "accepted"));
+        completed.update_status(&admin, &completed_id, &String::from_str(&env, "paid"));
+        completed.update_status(
+            &admin,
+            &completed_id,
+            &String::from_str(&env, "completed"),
+        );
+        for target in ["accepted", "paid", "pending", "rejected"] {
+            assert!(completed
+                .try_update_status(&admin, &completed_id, &String::from_str(&env, target))
+                .is_err());
+            assert_eq!(
+                completed.get_proposal_status(&completed_id),
+                Some(ProposalStatus::Completed)
+            );
+        }
+    }
+
+    #[test]
+    fn unknown_status_values_are_rejected() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let admin = Address::generate(&env);
+        let id = String::from_str(&env, "unknown-status");
+        let client = setup_proposal(&env, &admin, "unknown-status");
+
+        for value in ["", "bogus", "PENDING", "Accepted", "in progress"] {
+            assert!(client
+                .try_update_status(&admin, &id, &String::from_str(&env, value))
+                .is_err());
+            assert_eq!(client.get_proposal_status(&id), Some(ProposalStatus::Pending));
+        }
+    }
+
+    #[test]
+    fn contract_metadata_reports_name_and_semver() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let admin = Address::generate(&env);
+        let client = setup_proposal(&env, &admin, "meta-proposal");
+
+        assert_eq!(
+            client.contract_version(),
+            String::from_str(&env, "1.0.0")
+        );
+        let info = client.contract_info();
+        assert_eq!(info.name, String::from_str(&env, "proposal_registry"));
+        assert_eq!(info.version, String::from_str(&env, "1.0.0"));
     }
 }

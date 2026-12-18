@@ -17,22 +17,65 @@ registerHooks({
 
 const { readProposalHash, storeProposalOperation } = await import('./api/_lib/proposalContract.ts');
 
-test('decodes a SHA-256 hash from the SDK simulation return value', () => {
-  const bytes = Buffer.alloc(32, 0x7f);
-  const response: StellarSdk.rpc.Api.SimulateTransactionSuccessResponse = {
+function simulationResponse(retval: StellarSdk.xdr.ScVal): StellarSdk.rpc.Api.SimulateTransactionSuccessResponse {
+  return {
     id: 'fixture',
     latestLedger: 1,
     events: [],
     _parsed: true,
     minResourceFee: '0',
     transactionData: new StellarSdk.SorobanDataBuilder(),
-    result: {
-      auth: [],
-      retval: StellarSdk.nativeToScVal({ pdf_hash: bytes, status: 'pending' }),
-    },
+    result: { auth: [], retval },
   };
+}
+
+function proposalScVal(bytes: Buffer, status: StellarSdk.xdr.ScVal): StellarSdk.xdr.ScVal {
+  return StellarSdk.xdr.ScVal.scvMap([
+    new StellarSdk.xdr.ScMapEntry({
+      key: StellarSdk.xdr.ScVal.scvSymbol('pdf_hash'),
+      val: StellarSdk.nativeToScVal(bytes, { type: 'bytes' }),
+    }),
+    new StellarSdk.xdr.ScMapEntry({
+      key: StellarSdk.xdr.ScVal.scvSymbol('status'),
+      val: status,
+    }),
+  ]);
+}
+
+test('decodes a SHA-256 hash and legacy string status from the SDK simulation return value', () => {
+  const bytes = Buffer.alloc(32, 0x7f);
+  const response = simulationResponse(StellarSdk.nativeToScVal({ pdf_hash: bytes, status: 'pending' }));
 
   assert.deepEqual(readProposalHash(response), { hash: bytes.toString('hex'), status: 'pending' });
+});
+
+test('decodes a contracttype enum status variant from the SDK simulation return value', () => {
+  const bytes = Buffer.alloc(32, 0x7f);
+  const pending = simulationResponse(
+    proposalScVal(bytes, StellarSdk.xdr.ScVal.scvVec([StellarSdk.xdr.ScVal.scvSymbol('Pending')])),
+  );
+  assert.deepEqual(readProposalHash(pending), { hash: bytes.toString('hex'), status: 'pending' });
+
+  const accepted = simulationResponse(
+    proposalScVal(bytes, StellarSdk.xdr.ScVal.scvVec([StellarSdk.xdr.ScVal.scvSymbol('Accepted')])),
+  );
+  assert.deepEqual(readProposalHash(accepted), { hash: bytes.toString('hex'), status: 'accepted' });
+});
+
+test('ignores malformed proposal status encodings', () => {
+  const bytes = Buffer.alloc(32, 0x7f);
+  for (const status of [
+    StellarSdk.xdr.ScVal.scvU32(1),
+    StellarSdk.xdr.ScVal.scvVec([
+      StellarSdk.xdr.ScVal.scvSymbol('Pending'),
+      StellarSdk.xdr.ScVal.scvSymbol('Accepted'),
+    ]),
+  ]) {
+    assert.deepEqual(readProposalHash(simulationResponse(proposalScVal(bytes, status))), {
+      hash: bytes.toString('hex'),
+      status: null,
+    });
+  }
 });
 
 test('anchors a hash and an opaque reference with the deployed admin signature', () => {

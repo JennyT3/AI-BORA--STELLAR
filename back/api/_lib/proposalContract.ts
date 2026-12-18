@@ -34,6 +34,18 @@ export function storeProposalOperation(
   );
 }
 
+// Legacy registries stored status as a lowercase String ("pending"). Newer
+// registries store a `#[contracttype]` enum, which decodes through
+// scValToNative as a one-element array containing the variant symbol
+// ("Pending"). Normalize both representations to the lowercase API status.
+function decodeProposalStatus(value: unknown): string | null {
+  if (typeof value === 'string') return value.toLowerCase();
+  if (Array.isArray(value) && value.length === 1 && typeof value[0] === 'string') {
+    return value[0].toLowerCase();
+  }
+  return null;
+}
+
 export function readProposalHash(result: StellarSdk.rpc.Api.SimulateTransactionResponse) {
   if (!StellarSdk.rpc.Api.isSimulationSuccess(result) || !result.result) return null;
   const proposal = StellarSdk.scValToNative(result.result.retval) as {
@@ -43,6 +55,6 @@ export function readProposalHash(result: StellarSdk.rpc.Api.SimulateTransactionR
   if (!(proposal?.pdf_hash instanceof Uint8Array) || proposal.pdf_hash.length !== 32) return null;
   return {
     hash: Buffer.from(proposal.pdf_hash).toString('hex'),
-    status: typeof proposal.status === 'string' ? proposal.status : null,
+    status: decodeProposalStatus(proposal.status),
   };
 }

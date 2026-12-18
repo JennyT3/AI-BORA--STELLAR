@@ -1,0 +1,360 @@
+{
+  "schemaVersion": 1,
+  "contracts": {
+    "proposal_registry": {
+      "wasm": "target/deploy/proposal_registry.wasm",
+      "functions": {
+        "__constructor": {
+          "inputs": [["admin", "Address"]],
+          "outputs": []
+        },
+        "store_proposal": {
+          "inputs": [
+            ["admin", "Address"],
+            ["id", "String"],
+            ["client_ref", "String"],
+            ["pdf_hash", "Bytes"],
+            ["amount", "I128"]
+          ],
+          "outputs": []
+        },
+        "get_proposal": {
+          "inputs": [["id", "String"]],
+          "outputs": ["Option<Proposal>"]
+        },
+        "update_status": {
+          "inputs": [
+            ["admin", "Address"],
+            ["id", "String"],
+            ["new_status", "String"]
+          ],
+          "outputs": []
+        },
+        "verify_hash": {
+          "inputs": [
+            ["id", "String"],
+            ["expected_hash", "Bytes"]
+          ],
+          "outputs": ["Bool"]
+        },
+        "extend_proposal_ttl": {
+          "inputs": [
+            ["admin", "Address"],
+            ["id", "String"]
+          ],
+          "outputs": []
+        },
+        "get_status": {
+          "inputs": [["id", "String"]],
+          "outputs": ["Option<String>"]
+        },
+        "get_proposal_status": {
+          "inputs": [["id", "String"]],
+          "outputs": ["Option<ProposalStatus>"]
+        },
+        "get_created_at": {
+          "inputs": [["id", "String"]],
+          "outputs": ["Option<U64>"]
+        },
+        "proposal_exists": {
+          "inputs": [["id", "String"]],
+          "outputs": ["Bool"]
+        },
+        "contract_version": {
+          "inputs": [],
+          "outputs": ["String"]
+        },
+        "contract_info": {
+          "inputs": [],
+          "outputs": ["ContractMetadata"]
+        }
+      },
+      "types": {
+        "ProposalStatus": {
+          "kind": "union",
+          "cases": ["Pending", "Accepted", "Rejected", "Paid", "Completed"]
+        },
+        "Proposal": {
+          "kind": "struct",
+          "fields": {
+            "client_ref": "String",
+            "pdf_hash": "Bytes",
+            "amount": "I128",
+            "status": "ProposalStatus",
+            "created_at": "U64"
+          }
+        },
+        "ContractMetadata": {
+          "kind": "struct",
+          "fields": {
+            "name": "String",
+            "version": "String"
+          }
+        }
+      },
+      "events": {
+        "ProposalStored": {
+          "topics": ["proposal", "stored"],
+          "params": [
+            ["id", "String", "data"],
+            ["pdf_hash", "Bytes", "data"]
+          ],
+          "dataFormat": "vec"
+        },
+        "ProposalStatusEvent": {
+          "topics": ["proposal", "status"],
+          "params": [
+            ["id", "String", "data"],
+            ["status", "String", "data"]
+          ],
+          "dataFormat": "vec"
+        }
+      }
+    },
+    "payment_splitter": {
+      "wasm": "target/deploy/payment_splitter.wasm",
+      "functions": {
+        "__constructor": {
+          "inputs": [
+            ["admin", "Address"],
+            ["split_bps", "U32"]
+          ],
+          "outputs": []
+        },
+        "create_payment": {
+          "inputs": [
+            ["admin", "Address"],
+            ["id", "String"],
+            ["total_amount", "I128"],
+            ["token_contract", "Address"],
+            ["admin_address", "Address"],
+            ["collaborator_address", "Address"]
+          ],
+          "outputs": ["String"]
+        },
+        "create_payment_with_bps": {
+          "inputs": [
+            ["admin", "Address"],
+            ["id", "String"],
+            ["total_amount", "I128"],
+            ["token_contract", "Address"],
+            ["admin_address", "Address"],
+            ["collaborator_address", "Address"],
+            ["split_bps", "U32"]
+          ],
+          "outputs": ["String"]
+        },
+        "execute_split": {
+          "inputs": [
+            ["admin", "Address"],
+            ["id", "String"]
+          ],
+          "outputs": ["Tuple<I128, I128>"]
+        },
+        "cancel_payment": {
+          "inputs": [
+            ["admin", "Address"],
+            ["id", "String"]
+          ],
+          "outputs": []
+        },
+        "create_and_execute_split": {
+          "inputs": [
+            ["admin", "Address"],
+            ["id", "String"],
+            ["total_amount", "I128"],
+            ["token_contract", "Address"],
+            ["admin_address", "Address"],
+            ["collaborator_address", "Address"]
+          ],
+          "outputs": ["Tuple<I128, I128>"]
+        },
+        "create_and_execute_with_bps": {
+          "inputs": [
+            ["admin", "Address"],
+            ["id", "String"],
+            ["total_amount", "I128"],
+            ["token_contract", "Address"],
+            ["admin_address", "Address"],
+            ["collaborator_address", "Address"],
+            ["split_bps", "U32"]
+          ],
+          "outputs": ["Tuple<I128, I128>"]
+        },
+        "record_received_payment": {
+          "inputs": [
+            ["admin", "Address"],
+            ["id", "String"],
+            ["total_amount", "I128"],
+            ["token_contract", "Address"],
+            ["admin_address", "Address"],
+            ["collaborator_address", "Address"],
+            ["payer_address", "Address"]
+          ],
+          "outputs": ["String"]
+        },
+        "record_received_and_split": {
+          "inputs": [
+            ["admin", "Address"],
+            ["id", "String"],
+            ["total_amount", "I128"],
+            ["token_contract", "Address"],
+            ["admin_address", "Address"],
+            ["collaborator_address", "Address"],
+            ["payer_address", "Address"]
+          ],
+          "outputs": ["Tuple<I128, I128>"]
+        },
+        "get_payment": {
+          "inputs": [["id", "String"]],
+          "outputs": ["Option<Payment>"]
+        },
+        "get_status": {
+          "inputs": [["id", "String"]],
+          "outputs": ["Option<String>"]
+        },
+        "get_payment_status": {
+          "inputs": [["id", "String"]],
+          "outputs": ["Option<PaymentStatus>"]
+        },
+        "extend_payment_ttl": {
+          "inputs": [
+            ["admin", "Address"],
+            ["id", "String"]
+          ],
+          "outputs": []
+        },
+        "payment_exists": {
+          "inputs": [["id", "String"]],
+          "outputs": ["Bool"]
+        },
+        "get_payment_history": {
+          "inputs": [["admin", "Address"]],
+          "outputs": ["Vec<PaymentRecord>"]
+        },
+        "update_split_ratio": {
+          "inputs": [
+            ["admin", "Address"],
+            ["company_bps", "U32"],
+            ["collaborator_bps", "U32"]
+          ],
+          "outputs": []
+        },
+        "set_default_split_bps": {
+          "inputs": [
+            ["admin", "Address"],
+            ["bps", "U32"]
+          ],
+          "outputs": []
+        },
+        "get_default_split_bps": {
+          "inputs": [],
+          "outputs": ["U32"]
+        },
+        "get_split_ratio": {
+          "inputs": [],
+          "outputs": ["Tuple<U32, U32>"]
+        },
+        "calculate_split": {
+          "inputs": [
+            ["total_amount", "I128"],
+            ["split_bps", "U32"]
+          ],
+          "outputs": ["Tuple<I128, I128>"]
+        },
+        "contract_version": {
+          "inputs": [],
+          "outputs": ["String"]
+        },
+        "contract_info": {
+          "inputs": [],
+          "outputs": ["ContractMetadata"]
+        }
+      },
+      "types": {
+        "PaymentStatus": {
+          "kind": "union",
+          "cases": ["Pending", "Completed", "Cancelled"]
+        },
+        "Payment": {
+          "kind": "struct",
+          "fields": {
+            "total_amount": "I128",
+            "admin_amount": "I128",
+            "collaborator_amount": "I128",
+            "split_bps": "U32",
+            "status": "PaymentStatus",
+            "token_contract": "Address",
+            "admin_address": "Address",
+            "collaborator_address": "Address",
+            "payer_address": "Address",
+            "created_at": "U64"
+          }
+        },
+        "PaymentRecord": {
+          "kind": "struct",
+          "fields": {
+            "id": "String",
+            "total_amount": "I128",
+            "admin_amount": "I128",
+            "collaborator_amount": "I128",
+            "split_bps": "U32",
+            "status": "PaymentStatus",
+            "token_contract": "Address",
+            "admin_address": "Address",
+            "collaborator_address": "Address",
+            "payer_address": "Address",
+            "created_at": "U64"
+          }
+        },
+        "ContractMetadata": {
+          "kind": "struct",
+          "fields": {
+            "name": "String",
+            "version": "String"
+          }
+        }
+      },
+      "events": {
+        "PaymentCreated": {
+          "topics": ["payment", "created"],
+          "params": [
+            ["id", "String", "data"],
+            ["total_amount", "I128", "data"]
+          ],
+          "dataFormat": "vec"
+        },
+        "PaymentSplit": {
+          "topics": ["payment", "split"],
+          "params": [
+            ["id", "String", "data"],
+            ["admin_amount", "I128", "data"],
+            ["collaborator_amount", "I128", "data"]
+          ],
+          "dataFormat": "vec"
+        },
+        "PaymentCancelled": {
+          "topics": ["payment", "cancelled"],
+          "params": [
+            ["id", "String", "data"],
+            ["refund_amount", "I128", "data"]
+          ],
+          "dataFormat": "vec"
+        },
+        "DefaultSplitUpdated": {
+          "topics": ["split", "default"],
+          "params": [["split_bps", "U32", "data"]],
+          "dataFormat": "vec"
+        },
+        "SplitRatioUpdated": {
+          "topics": ["split", "ratio"],
+          "params": [
+            ["company_bps", "U32", "data"],
+            ["collaborator_bps", "U32", "data"]
+          ],
+          "dataFormat": "vec"
+        }
+      }
+    }
+  }
+}

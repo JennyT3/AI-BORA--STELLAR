@@ -8,6 +8,8 @@ const TTL_EXTEND: u32 = 100_000;
 const COMPLETED_TTL_EXTEND: u32 = 200_000;
 const DEFAULT_SPLIT_BPS: u32 = 7000;
 const BPS_DENOMINATOR: u32 = 10_000;
+const CONTRACT_NAME: &str = "payment_splitter";
+const CONTRACT_VERSION: &str = "1.0.0";
 
 #[contracttype]
 enum DataKey {
@@ -19,12 +21,37 @@ enum DataKey {
 }
 
 #[contracttype]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PaymentStatus {
+    Pending,
+    Completed,
+    Cancelled,
+}
+
+impl PaymentStatus {
+    fn as_string(self, env: &Env) -> String {
+        match self {
+            Self::Pending => String::from_str(env, "pending"),
+            Self::Completed => String::from_str(env, "completed"),
+            Self::Cancelled => String::from_str(env, "cancelled"),
+        }
+    }
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ContractMetadata {
+    pub name: String,
+    pub version: String,
+}
+
+#[contracttype]
 pub struct Payment {
     pub total_amount: i128,
     pub admin_amount: i128,
     pub collaborator_amount: i128,
     pub split_bps: u32,
-    pub status: String,
+    pub status: PaymentStatus,
     pub token_contract: Address,
     pub admin_address: Address,
     pub collaborator_address: Address,
@@ -39,7 +66,7 @@ pub struct PaymentRecord {
     pub admin_amount: i128,
     pub collaborator_amount: i128,
     pub split_bps: u32,
-    pub status: String,
+    pub status: PaymentStatus,
     pub token_contract: Address,
     pub admin_address: Address,
     pub collaborator_address: Address,
@@ -180,7 +207,7 @@ fn write_record(
         admin_amount,
         collaborator_amount,
         split_bps,
-        status: String::from_str(env, "pending"),
+        status: PaymentStatus::Pending,
         token_contract,
         admin_address,
         collaborator_address,
@@ -288,13 +315,13 @@ fn split_record(env: &Env, id: String) -> (i128, i128) {
     let key = DataKey::Payment(id.clone());
     let storage = env.storage().persistent();
     let mut payment: Payment = storage.get(&key).expect("Payment not found");
-    let completed = String::from_str(env, "completed");
-    assert!(payment.status != completed, "Payment already executed");
+    match payment.status {
+        PaymentStatus::Pending => {}
+        PaymentStatus::Completed => panic!("Payment already executed"),
+        PaymentStatus::Cancelled => panic!("Payment was cancelled"),
+    }
 
-    let cancelled = String::from_str(env, "cancelled");
-    assert!(payment.status != cancelled, "Payment was cancelled");
-
-    payment.status = completed;
+    payment.status = PaymentStatus::Completed;
     storage.set(&key, &payment);
     extend_ttl(env, &key, COMPLETED_TTL_EXTEND);
     subtract_pending_total(env, payment.total_amount);
@@ -395,12 +422,13 @@ impl PaymentSplitter {
         let storage = env.storage().persistent();
         let mut payment: Payment = storage.get(&key).expect("Payment not found");
 
-        let completed = String::from_str(&env, "completed");
-        assert!(payment.status != completed, "Payment already executed");
-        let cancelled = String::from_str(&env, "cancelled");
-        assert!(payment.status != cancelled, "Payment already cancelled");
+        match payment.status {
+            PaymentStatus::Pending => {}
+            PaymentStatus::Completed => panic!("Payment already executed"),
+            PaymentStatus::Cancelled => panic!("Payment already cancelled"),
+        }
 
-        payment.status = cancelled;
+        payment.status = PaymentStatus::Cancelled;
         storage.set(&key, &payment);
         extend_ttl(&env, &key, COMPLETED_TTL_EXTEND);
         subtract_pending_total(&env, payment.total_amount);
@@ -534,7 +562,13 @@ impl PaymentSplitter {
         env.storage().persistent().get(&DataKey::Payment(id))
     }
 
+    /// Compatibility string accessor returning the lowercase status name.
     pub fn get_status(env: Env, id: String) -> Option<String> {
+        Self::get_payment(env.clone(), id).map(|payment| payment.status.as_string(&env))
+    }
+
+    /// Typed status accessor returning the constrained status enum.
+    pub fn get_payment_status(env: Env, id: String) -> Option<PaymentStatus> {
         Self::get_payment(env, id).map(|payment| payment.status)
     }
 
@@ -637,6 +671,17 @@ impl PaymentSplitter {
         let admin_amount = total_amount / BPS_DENOMINATOR as i128 * bps
             + total_amount % BPS_DENOMINATOR as i128 * bps / BPS_DENOMINATOR as i128;
         (admin_amount, total_amount - admin_amount)
+    }
+
+    pub fn contract_version(env: Env) -> String {
+        String::from_str(&env, CONTRACT_VERSION)
+    }
+
+    pub fn contract_info(env: Env) -> ContractMetadata {
+        ContractMetadata {
+            name: String::from_str(&env, CONTRACT_NAME),
+            version: Self::contract_version(env),
+        }
     }
 }
 
@@ -813,7 +858,11 @@ mod test {
         assert_eq!(payment.total_amount, 1000000000);
         assert_eq!(payment.admin_amount, 700000000);
         assert_eq!(payment.collaborator_amount, 300000000);
-        assert_eq!(payment.status, String::from_str(&s.env, "pending"));
+        assert_eq!(payment.status, PaymentStatus::Pending);
+        assert_eq!(
+            s.client.get_payment_status(&String::from_str(&s.env, "pay-001")),
+            Some(PaymentStatus::Pending)
+        );
     }
 
     #[test]
@@ -924,7 +973,7 @@ mod test {
         assert_eq!(newest.admin_amount, 210);
         assert_eq!(newest.collaborator_amount, 90);
         assert_eq!(newest.split_bps, 7000);
-        assert_eq!(newest.status, String::from_str(&s.env, "pending"));
+        assert_eq!(newest.status, PaymentStatus::Pending);
 
         let middle = history.get(1).unwrap();
         assert_eq!(middle.id, id2);
@@ -932,7 +981,7 @@ mod test {
 
         let oldest = history.get(2).unwrap();
         assert_eq!(oldest.id, id1);
-        assert_eq!(oldest.status, String::from_str(&s.env, "completed"));
+        assert_eq!(oldest.status, PaymentStatus::Completed);
 
         let other_admin = Address::generate(&s.env);
         assert_eq!(s.client.get_payment_history(&other_admin).len(), 0);
@@ -1166,7 +1215,7 @@ mod test {
         assert_eq!(s.balance.balance(&s.collaborator), 300);
         let payment = s.client.get_payment(&id).unwrap();
         assert_eq!(payment.payer_address, payer);
-        assert_eq!(payment.status, String::from_str(&s.env, "completed"));
+        assert_eq!(payment.status, PaymentStatus::Completed);
         assert!(s.client.try_cancel_payment(&s.admin, &id).is_err());
     }
 
@@ -1185,7 +1234,7 @@ mod test {
         assert_eq!(s.balance.balance(&payer), 0);
         let payment = s.client.get_payment(&id).unwrap();
         assert_eq!(payment.payer_address, payer);
-        assert_eq!(payment.status, String::from_str(&s.env, "pending"));
+        assert_eq!(payment.status, PaymentStatus::Pending);
 
         s.client.cancel_payment(&s.admin, &id);
 
@@ -1336,7 +1385,7 @@ mod test {
         let history = s.client.get_payment_history(&s.admin);
         assert_eq!(history.len(), 1);
         assert_eq!(history.get(0).unwrap().id, id);
-        assert_eq!(history.get(0).unwrap().status, String::from_str(&s.env, "completed"));
+        assert_eq!(history.get(0).unwrap().status, PaymentStatus::Completed);
     }
 
     #[test]
@@ -1442,5 +1491,123 @@ mod test {
             &s.recipient,
             &s.collaborator,
         );
+    }
+
+    #[test]
+    fn invalid_transitions_are_rejected_and_state_is_unchanged() {
+        let s = setup();
+        s.token_admin.mint(&s.admin, &3000);
+
+        // Completed payment: execute and cancel are both invalid.
+        let completed_id = String::from_str(&s.env, "invalid-from-completed");
+        s.client.create_and_execute_split(
+            &s.admin,
+            &completed_id,
+            &1000,
+            &s.token,
+            &s.recipient,
+            &s.collaborator,
+        );
+        assert!(s.client.try_execute_split(&s.admin, &completed_id).is_err());
+        assert!(s.client.try_cancel_payment(&s.admin, &completed_id).is_err());
+        let completed = s.client.get_payment(&completed_id).unwrap();
+        assert_eq!(completed.status, PaymentStatus::Completed);
+        assert_eq!(
+            s.client.get_payment_status(&completed_id),
+            Some(PaymentStatus::Completed)
+        );
+        assert_eq!(s.balance.balance(&s.collaborator), 300);
+        assert_eq!(s.balance.balance(&s.recipient), 700);
+
+        // Cancelled payment: execute and cancel are both invalid.
+        let cancelled_id = String::from_str(&s.env, "invalid-from-cancelled");
+        s.client.create_payment(
+            &s.admin,
+            &cancelled_id,
+            &1000,
+            &s.token,
+            &s.recipient,
+            &s.collaborator,
+        );
+        s.client.cancel_payment(&s.admin, &cancelled_id);
+        assert!(s.client.try_execute_split(&s.admin, &cancelled_id).is_err());
+        assert!(s.client.try_cancel_payment(&s.admin, &cancelled_id).is_err());
+        let cancelled = s.client.get_payment(&cancelled_id).unwrap();
+        assert_eq!(cancelled.status, PaymentStatus::Cancelled);
+        assert_eq!(
+            s.client.get_payment_status(&cancelled_id),
+            Some(PaymentStatus::Cancelled)
+        );
+        assert_eq!(
+            s.client.get_status(&cancelled_id),
+            Some(String::from_str(&s.env, "cancelled"))
+        );
+        assert_eq!(s.balance.balance(&s.admin), 2000);
+        assert_eq!(s.balance.balance(&s.client.address), 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "Payment already executed")]
+    fn cancel_completed_payment_panics_with_expected_message() {
+        let s = setup();
+        let id = String::from_str(&s.env, "cancel-completed");
+        s.token_admin.mint(&s.admin, &100);
+        s.client.create_and_execute_split(
+            &s.admin,
+            &id,
+            &100,
+            &s.token,
+            &s.recipient,
+            &s.collaborator,
+        );
+        s.client.cancel_payment(&s.admin, &id);
+    }
+
+    #[test]
+    #[should_panic(expected = "Payment was cancelled")]
+    fn execute_cancelled_payment_panics_with_expected_message() {
+        let s = setup();
+        let id = String::from_str(&s.env, "execute-cancelled");
+        s.token_admin.mint(&s.admin, &100);
+        s.client.create_payment(
+            &s.admin,
+            &id,
+            &100,
+            &s.token,
+            &s.recipient,
+            &s.collaborator,
+        );
+        s.client.cancel_payment(&s.admin, &id);
+        s.client.execute_split(&s.admin, &id);
+    }
+
+    #[test]
+    #[should_panic(expected = "Payment already cancelled")]
+    fn cancel_cancelled_payment_panics_with_expected_message() {
+        let s = setup();
+        let id = String::from_str(&s.env, "cancel-cancelled");
+        s.token_admin.mint(&s.admin, &100);
+        s.client.create_payment(
+            &s.admin,
+            &id,
+            &100,
+            &s.token,
+            &s.recipient,
+            &s.collaborator,
+        );
+        s.client.cancel_payment(&s.admin, &id);
+        s.client.cancel_payment(&s.admin, &id);
+    }
+
+    #[test]
+    fn contract_metadata_reports_name_and_semver() {
+        let s = setup();
+        assert_eq!(
+            s.client.contract_version(),
+            String::from_str(&s.env, "1.0.0")
+        );
+        let info = s.client.contract_info();
+        assert_eq!(info.name, String::from_str(&s.env, "payment_splitter"));
+        assert_eq!(info.version, String::from_str(&s.env, "1.0.0"));
     }
 }
