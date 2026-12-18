@@ -100,6 +100,9 @@ jobs:
         working-directory: back
         run: npm ci
 
+      - name: Validate Firestore indexes & config
+        run: node scripts/validate-firestore-config.mjs
+
       - name: Firestore emulator tests
         run: npx firebase emulators:exec --only firestore --project demo-ai-bora "npm --prefix back run test:rules"
 
