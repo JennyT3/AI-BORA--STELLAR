@@ -12,7 +12,7 @@
     "verify:contract-specs": "node contracts/check-deployment.mjs"
   },
   "devDependencies": {
-    "@firebase/rules-unit-testing": "^5.0.2",
+    "@firebase/rules-unit-testing": "^6.0.0",
     "@types/jest": "^30.0.0",
     "firebase-tools": "^15.31.0",
     "ts-jest": "^29.4.14"
