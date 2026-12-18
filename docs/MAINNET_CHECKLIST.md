@@ -10,7 +10,7 @@
 >
 > Do not check the boxes below until the corresponding action has actually been executed and verified on mainnet. Record transaction hashes, addresses, operators, and dates as evidence.
 
-Related: [Architecture](ARCHITECTURE.md) · [Threat model](THREAT_MODEL.md) · [Network config](NETWORK_CONFIG.md) · [Escrow/refund](ESCROW_REFUND.md) · [Exchange rate](EXCHANGE_RATE.md) · [Bóveda migration](BOVEDA_MIGRATION.md) · [CI deploy](CI_DEPLOY.md) · [Milestones](MILESTONES.md) · [../README.md](../README.md) · issues **#131**, **#125**, **#120**, **#121**
+Related: [Architecture](ARCHITECTURE.md) · [Threat model](THREAT_MODEL.md) · [Network config](NETWORK_CONFIG.md) · [Escrow/refund](ESCROW_REFUND.md) · [Exchange rate](EXCHANGE_RATE.md) · [Bóveda migration](BOVEDA_MIGRATION.md) · [CI deploy](CI_DEPLOY.md) · [Milestones](MILESTONES.md) · [Roadmap](ROADMAP.md) · [Release checklist](RELEASE_CHECKLIST.md) · [Rust toolchain](RUST_TOOLCHAIN.md) · [../README.md](../README.md) · issues **#131**, **#125**, **#120**, **#121**
 
 ## 1. Prerequisites (code, security, and environment gates)
 
@@ -36,8 +36,9 @@ Related: [Architecture](ARCHITECTURE.md) · [Threat model](THREAT_MODEL.md) · [
   - #139/#143 x402 provider + browser exchange log/content + CLI implemented ([X402_PROTOCOL.md](X402_PROTOCOL.md)); manual browser/CLI verification still pending.
   - No Critical/High issue may remain open/unaccepted in writing by Jenny; document risk acceptance for any residual (e.g., admin key attestation T25, monitoring not yet configured).
 - [ ] **Contract release build verified.**
-  - `cargo test --locked --workspace --manifest-path contracts/Cargo.toml` passes (currently 56 tests: 24 `payment_splitter`, 18 `agent_registry`, 9 `boveda`, 5 `proposal_registry`; re-run on release commit).
-  - `stellar contract build` succeeds with `overflow-checks = true`, optimization, reproducible lockfile; inspect generated WASM hashes and record them (`contracts/target/deploy/*.wasm`).
+  - Rust toolchain and target are pinned in `contracts/rust-toolchain.toml` (Rust **1.95.0**, `wasm32v1-none`; `wasm32-unknown-unknown` is rejected by `soroban-sdk` v30); Stellar CLI **v30+** is required for WASM builds. See [RUST_TOOLCHAIN.md](RUST_TOOLCHAIN.md).
+  - `(cd contracts && cargo test --locked --workspace)` passes (currently 56 tests: 24 `payment_splitter`, 18 `agent_registry`, 9 `boveda`, 5 `proposal_registry`; re-run on release commit with the pinned toolchain).
+  - `(cd contracts && stellar contract build --locked --out-dir target/deploy)` succeeds with `overflow-checks = true`, optimization, reproducible lockfile; inspect generated WASM hashes and record them (`contracts/target/deploy/*.wasm`; Bóveda output is `aibora_boveda.wasm`).
   - `node contracts/check-deployment.mjs` honors `STELLAR_NETWORK=mainnet`, validates configured contract IDs (`^C[A-Z2-7]{55}$`), and compares local WASM interfaces for the three core contracts plus optional Bóveda via `BOVEDA_CONTRACT_ID` (alias `BOVEDA_CONTRACT`). Confirm it passes on mainnet after deployment; if Bóveda is not part of the active deployment, leave `BOVEDA_CONTRACT_ID` unset and the script explicitly reports Bóveda verification skipped without failing core checks, or run the explicit `stellar contract info interface` checks in section 2. Missing WASM, invalid IDs, schema/interface mismatches, or network lookup failures exit non-zero.
 - [ ] **CI green on the release commit** — gitleaks, front lint/build, back lint + unit/stellar/local tests and Firestore emulator rules tests, AI lint, contract tests; commit-quality workflow; Vercel CLI pinned and GitHub secrets configured (#129). Note local last counts: contracts 56, backend 47 unit + 30 stellar + 6 local + 39 emulator; re-run in CI.
 - [ ] **Security review sign-off by Jenny** on this checklist, [THREAT_MODEL.md](THREAT_MODEL.md), and [ARCHITECTURE.md](ARCHITECTURE.md) completed (pending).
@@ -63,13 +64,17 @@ Related: [Architecture](ARCHITECTURE.md) · [Threat model](THREAT_MODEL.md) · [
 Run from repository root with `stellar` CLI configured. **Never paste secrets into shell history on shared machines**; use secure key storage/environment injection. The current source constructors are `ProposalRegistry(admin)`, `PaymentSplitter(admin, split_bps)`, `AgentRegistry(admin)`. Use an approved `SPLIT_BPS` (default 7000 = 70/30).
 
 ```bash
-# 1. Build and test (from repo root)
-rustup target add wasm32v1-none
-cargo test --locked --workspace --manifest-path contracts/Cargo.toml
+# 1. Build and test (from repo root). Rust 1.95.0 + wasm32v1-none are pinned in
+#    contracts/rust-toolchain.toml; run Cargo/Stellar inside contracts/ so rustup
+#    selects the pinned toolchain. Stellar CLI v30+ is required for soroban-sdk v30
+#    WASM builds (raw Cargo wasm builds fail the SDK CLI-version check).
+cd contracts
+cargo test --locked --workspace
 
-# Build release WASMs (verify output names in contracts/target/deploy)
-stellar contract build --locked --manifest-path contracts/Cargo.toml \
-  --out-dir contracts/target/deploy
+# Build release WASMs (verify output names in contracts/target/deploy;
+# Bóveda is emitted as aibora_boveda.wasm)
+stellar contract build --locked --out-dir target/deploy
+cd ..
 
 # 2. Confirm mainnet configuration / public identities in secure shell
 #    DEPLOYER=<mainnet-deployer-key-or-secret-store-ref>

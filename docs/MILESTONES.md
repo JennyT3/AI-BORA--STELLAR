@@ -51,7 +51,7 @@
   - Verification: renders on GitHub with no broken local image/link; fresh-clone quick-start timed by someone other than the author (<10 min); reviewer checklist signed by Jenny (pending). README now documents implemented x402/escrow/EUR/Bóveda/security/CI behavior and links the supporting docs.
 
 - [ ] **1.5 Five passing tests per contract**
-  - `cargo test --workspace --manifest-path contracts/Cargo.toml` passes with **0 failures**, and each of the three core contracts has **≥5 tests** covering its critical paths (PaymentSplitter: escrow/atomic split/cancel/auth/double-execute/H1 guard; ProposalRegistry: store/update transitions/verify/auth/TTL; AgentRegistry: register/rates/payment/admin checks/deactivate/service prices).
+  - `(cd contracts && cargo test --locked --workspace)` passes with **0 failures**, and each of the three core contracts has **≥5 tests** covering its critical paths (PaymentSplitter: escrow/atomic split/cancel/auth/double-execute/H1 guard; ProposalRegistry: store/update transitions/verify/auth/TTL; AgentRegistry: register/rates/payment/admin checks/deactivate/service prices).
   - Current workspace inventory: 52 tests — PaymentSplitter 24 (incl. 70/30 precision, configurable bps/update future-only, escrow/atomic split/cancel/refund-to-payer/received-deposit solvency/concurrency, H1 create-only guard), ProposalRegistry 5, AgentRegistry 14 (legacy profile plus id-based register/verify/owner-only deactivate), Bóveda 9 (32-byte min/errors/claim/cancel/init). Verification: command output + CI `contracts` job green on the release commit (re-run/recheck on merged main).
 
 ### Tranche #1 acceptance criteria

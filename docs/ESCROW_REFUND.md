@@ -191,6 +191,6 @@ link, and refreshes the list. Sales reps do not see the card.
   `refundTxHash`, and `refundedAt` as backend-owned invoice fields and deny
   browser access to `used_payment_txs`.
 - Run validation with:
-  - `CARGO_TARGET_DIR=/home/rob/dev/hackathon/AI-BORA--STELLAR/contracts/target cargo test --workspace --manifest-path contracts/Cargo.toml`
+  - `cd contracts && cargo test --locked --workspace` (Rust 1.95.0 + `wasm32v1-none` pinned in `contracts/rust-toolchain.toml`; see [RUST_TOOLCHAIN.md](RUST_TOOLCHAIN.md))
   - `npm --prefix back run lint && npm --prefix back test`
   - `npm --prefix front run lint && npm --prefix front run build`

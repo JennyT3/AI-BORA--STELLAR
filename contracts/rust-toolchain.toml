@@ -1,0 +1,8 @@
+# Pinned Rust toolchain for reproducible Soroban contract builds (issue #149).
+# soroban-sdk v30 requires the wasm32v1-none target (not wasm32-unknown-unknown).
+# Keep this in sync with the contracts job in .github/workflows/ci.yml and
+# docs/RUST_TOOLCHAIN.md.
+[toolchain]
+channel = "1.95.0"
+profile = "minimal"
+targets = ["wasm32v1-none"]

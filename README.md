@@ -105,7 +105,7 @@ docs/        Architecture, threat model, milestones, checklists, demo script, ru
 
 ## Quick start (under 10 minutes)
 
-**Prerequisites:** Node.js **22.12+** (Node 22+), npm, git. Rust stable + `wasm32v1-none` target and the Stellar CLI are only needed for contract tests/deployments; Java 21 is only needed for Firestore emulator tests.
+**Prerequisites:** Node.js **22.12+** (Node 22+), npm, git. Rust **1.95.0** with the `wasm32v1-none` target (pinned in [`contracts/rust-toolchain.toml`](contracts/rust-toolchain.toml); run Cargo inside `contracts/` so rustup selects it automatically) and Stellar CLI **v30+** (required to build WASM with Soroban SDK v30) are only needed for contract tests/deployments; Java 21 is only needed for Firestore emulator tests. See [docs/RUST_TOOLCHAIN.md](docs/RUST_TOOLCHAIN.md).
 
 ```bash
 git clone https://github.com/JennyT3/AI-BORA--STELLAR.git
@@ -309,9 +309,11 @@ Contract IDs and explorer links are in [Deployed contracts](#deployed-contracts-
 
 ```bash
 # Soroban contracts (workspace: payment_splitter, proposal_registry, agent_registry, boveda)
-cargo test --workspace --manifest-path contracts/Cargo.toml
+# Run from contracts/ so rustup selects the pinned Rust 1.95.0 toolchain
+# (contracts/rust-toolchain.toml) and installs the wasm32v1-none target.
+cd contracts && cargo test --locked --workspace
 # or a single contract, e.g.:
-# cd contracts/payment_splitter && cargo test
+# cd contracts/payment_splitter && cargo test --locked
 
 # Backend: typecheck + unit/stellar/local test suites
 npm --prefix back run lint
@@ -335,16 +337,23 @@ npm run lint
 - Backend unit/API: x402 402 headers/retries/replay/outputs, EUR exchange-rate fetch/caching/rounding/drift, `/api/stellar-pay` GET/POST auth and escrow flow, admin refund eligibility/idempotency/unrecorded-deposit recovery, `set-admin-claim` two-factor/rate-limit/audit/self-demotion, Bóveda claim validation/rate-limit/audit-safe, quote-request success/validation/rate limit, local API dispatch.
 - Firestore emulator: cross-rep client/invoice isolation, server-only invoice fields, commissions admin-only/paid approval metadata, payment `payerId == auth.uid`, magic-link 5-minute fragment token single-use/401, proposal/task/passkey/audit collection restrictions.
 
-GitHub Actions (`.github/workflows/ci.yml`) runs gitleaks secret scanning, front lint/build, back lint + tests, Firestore emulator rules tests, AI lint, and contract workspace tests on pushes/PRs. The deploy job runs on pushes to `main` with pinned Vercel CLI `69.5.0` (root devDependency, `npx --no-install`), validates `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_FRONT_PROJECT_ID`, `VERCEL_BACK_PROJECT_ID`, deploys front/back, and runs HTTP 200 smoke tests (`/` and `/api/ping`); see [docs/CI_DEPLOY.md](docs/CI_DEPLOY.md). Commit quality is enforced by `.githooks/` + `scripts/commit-quality.sh` and `.github/workflows/commit-quality.yml`; the daily 5-quality-commit goal is a manual process with no automation creating commits — see [docs/COMMIT_QUALITY.md](docs/COMMIT_QUALITY.md).
+GitHub Actions (`.github/workflows/ci.yml`) runs gitleaks secret scanning, front lint/build, back lint + tests, Firestore emulator rules tests, AI lint, and contract workspace tests with the pinned Rust 1.95.0 / `wasm32v1-none` toolchain plus a Stellar CLI v30.1.0 release WASM build on pushes/PRs; the final `summary` job links [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) and prints each job result. The deploy job runs on pushes to `main` with pinned Vercel CLI `69.5.0` (root devDependency, `npx --no-install`), validates `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_FRONT_PROJECT_ID`, `VERCEL_BACK_PROJECT_ID`, deploys front/back, and runs HTTP 200 smoke tests (`/` and `/api/ping`); see [docs/CI_DEPLOY.md](docs/CI_DEPLOY.md). Commit quality is enforced by `.githooks/` + `scripts/commit-quality.sh` and `.github/workflows/commit-quality.yml`; the daily 5-quality-commit goal is a manual process with no automation creating commits — see [docs/COMMIT_QUALITY.md](docs/COMMIT_QUALITY.md).
 
 Manual frontend smoke checks are in [docs/TEST_CHECKLIST.md](docs/TEST_CHECKLIST.md). **They have not been manually verified in a browser yet.** Note that the current frontend source still renders `/services` cards without USDC prices, a detail modal without a price, a sidebar count (“Total: N”) rather than a USDC total, and the single “Request sent!” quote success view rather than a 3-step timeline; x402 demo exchange log/content and the magic-link fragment flow are implemented in source but still require manual verification.
 
 ## Deploy contracts (testnet)
 
 ```bash
-rustup target add wasm32v1-none
-cargo test --locked --workspace --manifest-path contracts/Cargo.toml
-stellar contract build --locked --manifest-path contracts/Cargo.toml --out-dir contracts/target/deploy
+# Rust 1.95.0 + wasm32v1-none are pinned in contracts/rust-toolchain.toml.
+# Run Cargo/Stellar from contracts/ so rustup selects the pinned toolchain;
+# rustup installs the toolchain and target automatically on first use. Manual
+# equivalent: rustup toolchain install 1.95.0 --profile minimal --target wasm32v1-none
+cd contracts
+cargo test --locked --workspace
+# Stellar CLI v30+ is required for soroban-sdk v30 WASM builds (raw Cargo builds
+# fail the SDK CLI-version check; see docs/RUST_TOOLCHAIN.md).
+stellar contract build --locked --out-dir target/deploy
+cd ..
 
 # Testnet (export STELLAR_NETWORK=testnet for check-deployment; default is testnet)
 PROPOSAL_REGISTRY_CONTRACT=$(stellar contract deploy --network testnet \
@@ -413,6 +422,9 @@ Security documentation: **[docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)** (assets
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System overview, exact contract ABIs/events/storage, money flows (escrow/split/refund, x402, Pollar), Why Stellar, security model, deployment topology, API routes |
 | [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) | Assets, threat actors, threat matrix (#120–#129, #139/#143), implemented mitigations vs remaining deployment/manual verification, monitoring rules, incident response & key rotation |
 | [docs/MILESTONES.md](docs/MILESTONES.md) | Internal planning: 3 tranches, measurable deliverables, budget allocation, team, acceptance criteria (not public submission; Jenny review pending) |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Public three-phase release roadmap (Core, Testnet hardening, Mainnet launch): measurable deliverables, verification commands, honest status, issue links (#144; Jenny review pending) |
+| [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) | Final pre-release verification checklist: required checks, commands, evidence fields, verified vs blocked items, blockers/owners (#154; linked from CI summary) |
+| [docs/RUST_TOOLCHAIN.md](docs/RUST_TOOLCHAIN.md) | Pinned Rust 1.95.0 toolchain + `wasm32v1-none` target in `contracts/rust-toolchain.toml`, Stellar CLI v30+ WASM build requirement, reproducible build commands, upgrade procedure (#149) |
 | [docs/TEST_CHECKLIST.md](docs/TEST_CHECKLIST.md) | Manual frontend smoke checklist for `/services`, quote flow, `/agent-x402-demo`, Stellar Expert, magic links (automated counts summarized; **not yet manually verified**; some `/services` UI items not yet implemented) |
 | [docs/MAINNET_CHECKLIST.md](docs/MAINNET_CHECKLIST.md) | Mainnet prerequisites, exact deploy commands for new ABI, verification, post-deploy env (incl. Bóveda), real payment steps (**not performed/blocked**) |
 | [docs/NETWORK_CONFIG.md](docs/NETWORK_CONFIG.md) | `STELLAR_NETWORK` / `VITE_STELLAR_NETWORK` resolution, per-network values, mainnet requirements, Friendbot mainnet guard |

@@ -129,10 +129,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install Rust toolchain
+      - name: Install Rust toolchain (pinned to 1.95.0)
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: wasm32-unknown-unknown
+          toolchain: "1.95.0"
+          targets: wasm32v1-none
+
+      - name: Verify pinned Rust toolchain
+        working-directory: contracts
+        run: |
+          set -euo pipefail
+          rustup show active-toolchain
+          test "$(rustc --version | awk '{print $2}')" = "1.95.0"
+          rustup target list --installed --toolchain 1.95.0 | grep -qx wasm32v1-none
 
       - name: Cache cargo registry & target
         uses: actions/cache@v6
@@ -141,12 +150,34 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             contracts/target
-          key: cargo-${{ runner.os }}-${{ hashFiles('contracts/Cargo.lock') }}
+          key: cargo-${{ runner.os }}-${{ hashFiles('contracts/Cargo.lock', 'contracts/rust-toolchain.toml') }}
           restore-keys: cargo-${{ runner.os }}-
 
-      - name: Run contract tests (workspace + boveda)
+      - name: Run contract tests (workspace)
         working-directory: contracts
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
+
+      - name: Install Stellar CLI v30.1.0 (required by soroban-sdk v30 WASM builds)
+        run: |
+          set -euo pipefail
+          archive="stellar-cli-30.1.0-x86_64-unknown-linux-gnu.tar.gz"
+          url="https://github.com/stellar/stellar-cli/releases/download/v30.1.0/${archive}"
+          curl -fsSL --retry 3 --retry-delay 2 "$url" -o "$RUNNER_TEMP/$archive"
+          echo "3b63e324c205273d06bced9a629b8b797b39bd160c75badfc261cebf0fcba67b  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/stellar" --version
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - name: Build release WASM (wasm32v1-none)
+        working-directory: contracts
+        run: |
+          set -euo pipefail
+          stellar --version
+          stellar contract build --locked --out-dir target/deploy
+          test -f target/deploy/payment_splitter.wasm
+          test -f target/deploy/proposal_registry.wasm
+          test -f target/deploy/agent_registry.wasm
+          test -f target/deploy/aibora_boveda.wasm
 
   deploy:
     name: Deploy to production
@@ -221,3 +252,31 @@ jobs:
       - name: Smoke test back deployment (/api/ping)
         run: |
           "$GITHUB_WORKSPACE/scripts/vercel-smoke-test.sh" "$(cat "$RUNNER_TEMP/back-url.txt")" /api/ping
+
+  summary:
+    name: CI summary & release checklist
+    if: always()
+    needs: [gitleaks, lint-front, lint-back, firestore-rules, lint-ai, contracts, deploy]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Write summary
+        run: |
+          {
+            echo "## CI results"
+            echo ""
+            echo "| Job | Result |"
+            echo "|---|---|"
+            echo "| gitleaks | ${{ needs.gitleaks.result }} |"
+            echo "| lint-front | ${{ needs['lint-front'].result }} |"
+            echo "| lint-back | ${{ needs['lint-back'].result }} |"
+            echo "| firestore-rules | ${{ needs['firestore-rules'].result }} |"
+            echo "| lint-ai | ${{ needs['lint-ai'].result }} |"
+            echo "| contracts | ${{ needs.contracts.result }} |"
+            echo "| deploy | ${{ needs.deploy.result }} |"
+            echo ""
+            echo "Release verification checklist: [docs/RELEASE_CHECKLIST.md](${{ github.server_url }}/${{ github.repository }}/blob/${{ github.sha }}/docs/RELEASE_CHECKLIST.md)"
+            echo ""
+            echo "Release roadmap: [docs/ROADMAP.md](${{ github.server_url }}/${{ github.repository }}/blob/${{ github.sha }}/docs/ROADMAP.md)"
+            echo ""
+            echo "Rust toolchain pin: [contracts/rust-toolchain.toml](${{ github.server_url }}/${{ github.repository }}/blob/${{ github.sha }}/contracts/rust-toolchain.toml)"
+          } >> "$GITHUB_STEP_SUMMARY"

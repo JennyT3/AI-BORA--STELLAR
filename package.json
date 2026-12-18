@@ -8,7 +8,7 @@
     "build": "npm --prefix front run build",
     "preview": "npm --prefix front run preview",
     "lint": "npm --prefix front run lint && npm --prefix back run lint && npm --prefix ai run lint",
-    "test:contracts": "cargo test --workspace --manifest-path contracts/Cargo.toml",
+    "test:contracts": "cd contracts && cargo test --locked --workspace",
     "verify:contract-specs": "node contracts/check-deployment.mjs",
     "hooks:install": "bash scripts/install-git-hooks.sh",
     "commits:daily-report": "node scripts/daily-commit-report.mjs"
