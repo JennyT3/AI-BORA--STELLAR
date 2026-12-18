@@ -25,7 +25,7 @@ import * as StellarSdk from '@stellar/stellar-sdk';
 import { getFirebaseAdminDb } from '../api/_lib/firebaseAdmin.js';
 import { storeProposalOperation, writableProposalRegistry } from '../api/_lib/proposalContract.js';
 import { applyCors, verifyFirebaseIdToken, requireInternalApiKey, PRIVILEGED_ROLES, checkSharedRateLimit, requireJsonBody } from '../api/_lib/security.js';
-import { isTestnet, NETWORK, NETWORK_PASSPHRASE, SOROBAN_RPC_URL, explorerTxUrl } from '../api/_lib/stellarNetwork.js';
+import { isTestnet, NETWORK, NETWORK_PASSPHRASE, SOROBAN_RPC_URL, explorerTxUrl, validateStellarNetworkConfig } from '../api/_lib/stellarNetwork.js';
 
 const SERVER_SECRET = process.env.VENDOR_SECRET || process.env.STELLAR_ADMIN_SECRET;
 
@@ -41,7 +41,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   applyCors(req, res);
-  if (!requireJsonBody(req, res) || !await checkSharedRateLimit(req, res, RATE_LIMIT)) return;
+  if (!requireJsonBody(req, res)) return;
+
+  try {
+    validateStellarNetworkConfig(process.env);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Invalid Stellar network configuration';
+    console.error('[AnchorProposal] Invalid Stellar network configuration:', message);
+    return res.status(503).json({ success: false, error: 'Server configuration error', message });
+  }
+  if (!await checkSharedRateLimit(req, res, RATE_LIMIT)) return;
 
   // H8 fix: anchoring writes permanent on-chain data and burns the server
   // account's XLM. Require a privileged role (admin/salesRep, server-assigned

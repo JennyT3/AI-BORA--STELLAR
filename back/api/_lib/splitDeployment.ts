@@ -45,6 +45,11 @@ async function readDeployment({ vendor, contractId, tokenContractId }: SplitDepl
 }
 
 export function verifySplitDeployment(deployment: SplitDeployment): Promise<boolean> {
+  if (!StellarSdk.StrKey.isValidEd25519PublicKey(deployment.issuer) ||
+      !StellarSdk.StrKey.isValidContract(deployment.contractId) ||
+      !StellarSdk.StrKey.isValidContract(deployment.tokenContractId)) {
+    return Promise.resolve(false);
+  }
   const expectedToken = new StellarSdk.Asset('USDC', deployment.issuer).contractId(NETWORK_PASSPHRASE);
   if (expectedToken !== deployment.tokenContractId) return Promise.resolve(false);
 

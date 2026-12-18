@@ -4,7 +4,7 @@ import * as StellarSdk from '@stellar/stellar-sdk';
 import { getFirebaseAdminDb } from '../api/_lib/firebaseAdmin.js';
 import { LEGACY_PROPOSAL_REGISTRY, PROPOSAL_REGISTRY, readProposalHash } from '../api/_lib/proposalContract.js';
 import { applyCors, checkSharedRateLimit, requireJsonBody } from '../api/_lib/security.js';
-import { NETWORK_PASSPHRASE, SOROBAN_RPC_URL, explorerTxUrl } from '../api/_lib/stellarNetwork.js';
+import { NETWORK_PASSPHRASE, SOROBAN_RPC_URL, explorerTxUrl, validateStellarNetworkConfig } from '../api/_lib/stellarNetwork.js';
 
 const RATE_LIMIT = { name: 'verify-proposal', limit: 30, windowMs: 60_000 } as const;
 const REGISTRIES = [...new Set([PROPOSAL_REGISTRY, LEGACY_PROPOSAL_REGISTRY])].filter((id): id is string => !!id);
@@ -36,6 +36,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
   if (req.method === 'POST' && !requireJsonBody(req, res)) return;
+  try {
+    validateStellarNetworkConfig(process.env);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Invalid Stellar network configuration';
+    console.error('[VerifyProposal] Invalid Stellar network configuration:', message);
+    return res.status(503).json({ error: 'Server configuration error', message });
+  }
   if (!await checkSharedRateLimit(req, res, RATE_LIMIT)) return;
 
   const rawHash = req.method === 'GET' ? req.query.hash : req.body.hash;

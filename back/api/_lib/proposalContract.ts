@@ -1,12 +1,16 @@
 import { createHash } from 'node:crypto';
 import * as StellarSdk from '@stellar/stellar-sdk';
-import { isMainnet } from './stellarNetwork.js';
+import { isMainnet, resolveStellarConfig } from './stellarNetwork.js';
+
+// Environment overrides are validated in resolveStellarConfig() so a malformed
+// PROPOSAL_REGISTRY_CONTRACT fails before any signing or RPC call.
+const STELLAR_CONFIG = resolveStellarConfig(process.env, { requireMainnetReady: false });
 
 // The legacy registry only exists on testnet; mainnet must configure its own.
 export const LEGACY_PROPOSAL_REGISTRY = isMainnet
   ? ''
   : 'CBUTZRV7YSJAYQTVSP3NSEDW3URRVCH3WDJQOXYASYQRNZFSLSIGROU5';
-export const PROPOSAL_REGISTRY = process.env.PROPOSAL_REGISTRY_CONTRACT?.trim();
+export const PROPOSAL_REGISTRY = STELLAR_CONFIG.proposalRegistryContract;
 
 export function writableProposalRegistry() {
   return PROPOSAL_REGISTRY && (!LEGACY_PROPOSAL_REGISTRY || PROPOSAL_REGISTRY !== LEGACY_PROPOSAL_REGISTRY)

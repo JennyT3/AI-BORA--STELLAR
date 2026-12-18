@@ -25,6 +25,29 @@ layers.
 | Default USDC issuer | `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5` | `GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN` |
 | Friendbot | Available | **Disabled — throws before any network call** |
 
+### Backend explicit overrides and validation
+
+`back/api/_lib/stellarNetwork.ts` resolves `resolveStellarConfig(env)` and
+`validateStellarNetworkConfig(env)` from `STELLAR_NETWORK` plus optional
+overrides:
+
+- `STELLAR_HORIZON_URL`, `STELLAR_SOROBAN_RPC_URL`,
+  `STELLAR_EXPLORER_BASE` — must be http(s) URLs without embedded credentials
+  and must not point at the opposite network's known Stellar host/explorer path.
+- `STELLAR_NETWORK_PASSPHRASE` — must match the selected network's passphrase.
+- `USDC_ISSUER` — optional valid `G...` account public key (defaults above).
+- `USDC_CONTRACT_ID`, `PROPOSAL_REGISTRY_CONTRACT`, `PAYMENT_SPLITTER_CONTRACT`,
+  `AGENT_REGISTRY_CONTRACT` — validated as `C...` contract IDs whenever present.
+- Strict `validateStellarNetworkConfig()` (used by handlers before network
+  calls) additionally requires all four contract IDs, `VENDOR_PUBLIC`/
+  `VENDOR_SECRET`, and `STELLAR_ADMIN_PUBLIC`/`STELLAR_ADMIN_SECRET` with
+  matching keypairs on mainnet. Invalid/conflicting config throws a clear
+  operator message before any RPC/Horizon request.
+
+The module-level constants (`NETWORK`, `NETWORK_PASSPHRASE`, `HORIZON_URL`,
+`SOROBAN_RPC_URL`, `EXPLORER_BASE`, `USDC_ISSUER`, etc.) are derived from the
+same resolver so existing imports stay consistent across the backend.
+
 ## Frontend
 
 `front/src/config/network.ts` exports `network`, `isMainnet`, `isTestnet`,
@@ -68,7 +91,16 @@ is `testnet` in code, and staging/production Vercel projects set
 `NETWORK_PASSPHRASE`, `HORIZON_URL`, `SOROBAN_RPC_URL`, `EXPLORER_BASE`,
 `EXPLORER_URLS`, `explorerTxUrl`, `DEFAULT_USDC_ISSUER`,
 `DEFAULT_USDC_ISSUERS`, `USDC_ISSUER`, `FRIENDBOT_URL`, `assertTestnet()`,
-`getFriendbotUrl()`, and `fundWithFriendbot()`.
+`getFriendbotUrl()`, `fundWithFriendbot()`, `resolveStellarNetwork()`,
+`resolveStellarConfig()`, `validateStellarNetworkConfig()`,
+`STELLAR_NETWORK_DEFAULTS`, `DEFAULT_USDC_ISSUERS` and their types. Contract
+IDs used by `stellar-pay.ts`/`proposalContract.ts` also flow through
+`resolveStellarConfig()` so invalid overrides fail at import/request time.
+See [SIGNING_ENDPOINT.md](SIGNING_ENDPOINT.md) for the hardened
+`/api/sign-and-submit` network guard, mainnet opt-in (`ALLOW_MAINNET_SIGNING`),
+rate limits, and audit fields, and
+[SPLIT_RECONCILIATION_RUNBOOK.md](SPLIT_RECONCILIATION_RUNBOOK.md) for the
+scheduled `/api/reconcile-splits` job (`CRON_SECRET`, metrics/alerts).
 
 Refactored consumers:
 
@@ -95,6 +127,10 @@ Mainnet backend requirements:
   inputs and `(i128, i128)` output). The stale testnet PaymentSplitter ID fails
   `verifySplitDeployment`, making checkout return `503 split_unavailable`.
 - `STELLAR_ADMIN_SECRET` / `STELLAR_ADMIN_PUBLIC`
+- `ALLOW_MAINNET_SIGNING=true` if `/api/sign-and-submit` must be usable on
+  mainnet; otherwise it refuses mainnet signing (403 safe-by-default).
+  `INTERNAL_API_KEY` is required for that endpoint, and `CRON_SECRET` (or
+  `INTERNAL_API_KEY`) is required for `/api/reconcile-splits` (see runbook).
 - If Bóveda is deployed on mainnet: fresh hardened vault initialized from
   `node scripts/boveda-setup.mjs` output (`CODE_HASH = sha256(UTF-8 voucher)`)
   plus server-only `BOVEDA_CODE_SALT`, `BOVEDA_CODE_SCRYPT_HASH`,
@@ -142,7 +178,11 @@ environment variables or `back/.env.local`, never in `VITE_*`.
 2. Set backend env: `STELLAR_NETWORK=mainnet`, `VENDOR_PUBLIC/SECRET`,
    `STELLAR_ADMIN_PUBLIC/SECRET`, `USDC_ISSUER` (optional; Circle default),
    `PROPOSAL_REGISTRY_CONTRACT`, `PAYMENT_SPLITTER_CONTRACT`,
-   `USDC_CONTRACT_ID`, `AGENT_REGISTRY_CONTRACT`, Firebase/Resend/Pollar keys.
+   `USDC_CONTRACT_ID`, `AGENT_REGISTRY_CONTRACT`, `INTERNAL_API_KEY`,
+   `CRON_SECRET` (for scheduled reconciliation), Firebase/Resend/Pollar keys.
+   Set `ALLOW_MAINNET_SIGNING=true` only if `/api/sign-and-submit` is required
+   on mainnet; leave it unset/false otherwise. Optional network overrides must
+   be consistent with mainnet (see validation above).
 3. Fund vendor/admin mainnet accounts externally. Do not rely on Friendbot; it
    throws on mainnet.
 4. Set frontend env: `VITE_STELLAR_NETWORK=mainnet`,

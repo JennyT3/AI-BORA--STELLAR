@@ -184,9 +184,13 @@ link, and refreshes the list. Sales reps do not see the card.
   are held by the contract; the vendor cannot move already-recorded pending
   escrow to an arbitrary address. `PendingTotal` solvency accounting prevents
   over-recording, and `cancel_payment` always refunds the on-chain stored payer.
-- Split jobs are retried by `reconcileSplit`; if an envelope is uncertain it is
-  persisted and resubmitted only after RPC history bounds prove expiry. A split
-  that succeeded on-chain cannot be refunded.
+- Split jobs are retried by `reconcileSplit` during payment checks and by the
+  scheduled authenticated `GET/POST /api/reconcile-splits` job (Vercel Cron
+  every 10 minutes, `CRON_SECRET` or `INTERNAL_API_KEY` auth; see
+  [SPLIT_RECONCILIATION_RUNBOOK.md](SPLIT_RECONCILIATION_RUNBOOK.md)). If an
+  envelope is uncertain it is persisted and resubmitted only after RPC history
+  bounds prove expiry. A split that succeeded on-chain cannot be refunded
+  (`409`).
 - Firestore rules now treat `paymentEscrow`, `payerAddress`, `paymentLinkId`,
   `refundTxHash`, and `refundedAt` as backend-owned invoice fields and deny
   browser access to `used_payment_txs`.

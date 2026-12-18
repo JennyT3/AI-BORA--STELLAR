@@ -14,6 +14,7 @@ const endpoints = new Map<string, () => Promise<HandlerModule>>([
   ['pollar-verify', () => import('../handlers/pollar-verify.js')],
   ['public-proposal', () => import('../handlers/public-proposal.js')],
   ['quote-request', () => import('../handlers/quote-request.js')],
+  ['reconcile-splits', () => import('../handlers/reconcile-splits.js')],
   ['send-email', () => import('../handlers/send-email.js')],
   ['set-admin-claim', () => import('../handlers/set-admin-claim.js')],
   ['sign-and-submit', () => import('../handlers/sign-and-submit.js')],

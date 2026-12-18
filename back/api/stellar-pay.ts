@@ -13,7 +13,16 @@ import {
   fetchEurUsdRate,
   type ExchangeRateQuote,
 } from './_lib/exchangeRate.js';
-import { NETWORK, NETWORK_PASSPHRASE, HORIZON_URL, SOROBAN_RPC_URL as RPC_URL, USDC_ISSUER, explorerTxUrl } from './_lib/stellarNetwork.js';
+import {
+  NETWORK,
+  NETWORK_PASSPHRASE,
+  HORIZON_URL,
+  SOROBAN_RPC_URL as RPC_URL,
+  USDC_ISSUER,
+  explorerTxUrl,
+  resolveStellarConfig,
+  validateStellarNetworkConfig,
+} from './_lib/stellarNetwork.js';
 
 // Rate limit: payments move real funds. 10/min per IP is generous for
 // legitimate clients and caps abuse of the endpoint.
@@ -21,8 +30,12 @@ const RATE_LIMIT = { name: 'stellar-pay', limit: 10, windowMs: 60_000 } as const
 
 const VENDOR_SECRET = process.env.VENDOR_SECRET;
 const VENDOR_PUBLIC = process.env.VENDOR_PUBLIC;
-const PAYMENT_SPLITTER_CONTRACT = process.env.PAYMENT_SPLITTER_CONTRACT;
-const USDC_CONTRACT_ID = process.env.USDC_CONTRACT_ID;
+// Read contract IDs through the shared resolver so malformed environment
+// overrides fail before any RPC/Horizon call (and so tests can swap env before
+// importing a fresh handler instance).
+const STELLAR_CONFIG = resolveStellarConfig(process.env, { requireMainnetReady: false });
+const PAYMENT_SPLITTER_CONTRACT = STELLAR_CONFIG.paymentSplitterContract;
+const USDC_CONTRACT_ID = STELLAR_CONFIG.usdcContractId;
 
 const SPLIT_JOBS = 'invoice_split_jobs';
 const SPLIT_LEASE_MS = 30_000;
@@ -569,7 +582,7 @@ async function reconcileLegacySplit(db: Database, snapshot: DocumentSnapshot, se
   });
 }
 
-async function reconcileSplit(db: Database, snapshot: DocumentSnapshot) {
+export async function reconcileSplit(db: Database, snapshot: DocumentSnapshot) {
   const jobRef = db.collection(SPLIT_JOBS).doc(snapshot.id);
   const leaseId = randomUUID();
   const job = await db.runTransaction(async transaction => {
@@ -681,6 +694,182 @@ async function reconcileSplit(db: Database, snapshot: DocumentSnapshot) {
       console.error('[StellarPay] Split lease will expire without release', { invoiceId: snapshot.id, error });
     });
   }
+}
+
+export interface ReconcileInvoiceOutcome {
+  invoiceId: string;
+  attempted: boolean;
+  splitStatus: string | null;
+  txHash: string | null;
+  error: string | null;
+}
+
+function safeErrorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message.slice(0, 200);
+  try {
+    return String(error).slice(0, 200);
+  } catch {
+    return 'unknown error';
+  }
+}
+
+function snapshotString(snapshot: DocumentSnapshot, key: string): string | null {
+  const value = snapshot.get(key);
+  return typeof value === 'string' ? value : null;
+}
+
+/**
+ * Reconcile one invoice by ID using the same persisted-envelope, lease and
+ * contract-status guards as the interactive payment flow. Safe to call from
+ * scheduled jobs: when the invoice is already terminal, no RPC call is made.
+ */
+export async function reconcileInvoiceById(
+  db: Database,
+  invoiceId: string,
+): Promise<ReconcileInvoiceOutcome> {
+  let snapshot: DocumentSnapshot;
+  try {
+    snapshot = await db.collection('invoices').doc(invoiceId).get();
+  } catch (error) {
+    return {
+      invoiceId,
+      attempted: false,
+      splitStatus: null,
+      txHash: null,
+      error: safeErrorMessage(error),
+    };
+  }
+  if (!snapshot.exists) {
+    return { invoiceId, attempted: false, splitStatus: null, txHash: null, error: null };
+  }
+
+  const initialSplitStatus = snapshotString(snapshot, 'splitStatus');
+  if (snapshot.get('status') !== 'paid' || initialSplitStatus !== 'pending') {
+    return {
+      invoiceId,
+      attempted: false,
+      splitStatus: initialSplitStatus,
+      txHash: snapshotString(snapshot, 'splitTxHash'),
+      error: null,
+    };
+  }
+
+  let result: Awaited<ReturnType<typeof reconcileSplit>> = null;
+  let error: string | null = null;
+  try {
+    result = await reconcileSplit(db, snapshot);
+  } catch (caught) {
+    error = safeErrorMessage(caught);
+    console.error('[StellarPay] Split reconciliation failed', { invoiceId, error });
+  }
+
+  let splitStatus = initialSplitStatus;
+  let splitTxHash = snapshotString(snapshot, 'splitTxHash');
+  try {
+    const latest = await snapshot.ref.get();
+    if (latest?.exists) {
+      const latestStatus = latest.get('splitStatus');
+      if (typeof latestStatus === 'string') splitStatus = latestStatus;
+      const latestHash = latest.get('splitTxHash') ?? latest.get('splitAttemptTxHash');
+      if (typeof latestHash === 'string') splitTxHash = latestHash;
+    }
+  } catch (caught) {
+    if (!error) error = safeErrorMessage(caught);
+  }
+
+  return {
+    invoiceId,
+    attempted: true,
+    splitStatus,
+    txHash: typeof result?.txHash === 'string' ? result.txHash : splitTxHash,
+    error,
+  };
+}
+
+/**
+ * Explicit admin/cron opt-in retry for a failed split. Only transitions
+ * `failed -> pending` when the matching split job still exists, its deposit
+ * hash matches the invoice payment and no active lease is held. The contract's
+ * create-only payment ID guard (plus persisted-envelope reconciliation) still
+ * prevents any double payout if a retry races with an earlier transaction.
+ */
+export async function retryFailedSplit(
+  db: Database,
+  invoiceId: string,
+): Promise<ReconcileInvoiceOutcome> {
+  let snapshot: DocumentSnapshot;
+  try {
+    snapshot = await db.collection('invoices').doc(invoiceId).get();
+  } catch (error) {
+    return {
+      invoiceId,
+      attempted: false,
+      splitStatus: null,
+      txHash: null,
+      error: safeErrorMessage(error),
+    };
+  }
+  if (!snapshot.exists) {
+    return { invoiceId, attempted: false, splitStatus: null, txHash: null, error: null };
+  }
+
+  const initialSplitStatus = snapshotString(snapshot, 'splitStatus');
+  if (snapshot.get('status') !== 'paid' || initialSplitStatus !== 'failed') {
+    return {
+      invoiceId,
+      attempted: false,
+      splitStatus: initialSplitStatus,
+      txHash: snapshotString(snapshot, 'splitTxHash'),
+      error: null,
+    };
+  }
+
+  const jobRef = db.collection(SPLIT_JOBS).doc(invoiceId);
+  let reset = false;
+  try {
+    reset = await db.runTransaction(async transaction => {
+      const [current, jobDoc] = await Promise.all([
+        transaction.get(snapshot.ref),
+        transaction.get(jobRef),
+      ]);
+      if (current.get('status') !== 'paid' || current.get('splitStatus') !== 'failed') return false;
+      const job = jobDoc.data() as SplitJob | undefined;
+      if (!job || typeof job.depositHash !== 'string' ||
+          current.get('paymentTxHash') !== job.depositHash) return false;
+      if (!isContractId(job.contractId) || !isContractId(job.tokenContractId) ||
+          !isAccountId(job.vendor)) return false;
+      if (job.lease && job.lease.expiresAt > Date.now()) return false;
+      transaction.update(snapshot.ref, { splitStatus: 'pending' });
+      // Clear the failed/expired attempt so reconciliation builds a fresh
+      // signed envelope; attempts are reset only for this explicit manual path.
+      transaction.update(jobRef, {
+        lease: FieldValue.delete(),
+        attempt: FieldValue.delete(),
+        attempts: 0,
+      });
+      return true;
+    });
+  } catch (error) {
+    return {
+      invoiceId,
+      attempted: false,
+      splitStatus: initialSplitStatus,
+      txHash: snapshotString(snapshot, 'splitTxHash'),
+      error: safeErrorMessage(error),
+    };
+  }
+
+  if (!reset) {
+    return {
+      invoiceId,
+      attempted: false,
+      splitStatus: initialSplitStatus,
+      txHash: snapshotString(snapshot, 'splitTxHash'),
+      error: null,
+    };
+  }
+
+  return reconcileInvoiceById(db, invoiceId);
 }
 
 async function finishPayment(
@@ -897,6 +1086,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+  try {
+    validateStellarNetworkConfig(process.env);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Invalid Stellar network configuration';
+    console.error('[StellarPay] Invalid Stellar network configuration:', message);
+    return res.status(503).json({ error: 'Server configuration error', message });
+  }
   if (!checkRateLimit(req, res, RATE_LIMIT)) return;
   if (req.method === 'POST' && !requireJsonBody(req, res)) return;
 
