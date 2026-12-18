@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { Link } from 'wouter';
 import {
   ArrowRight, Bot, Store, Wallet, Split, ExternalLink, Play, KeyRound, Send, CheckCircle2, Users, ScrollText, Boxes,
@@ -10,10 +10,12 @@ import { ActivityOnchainMetrics, HeroOnchainMetrics, useOnchainMetrics } from '.
 import WhyStellar from '../components/WhyStellar';
 import ProductMarketFit from '../components/ProductMarketFit';
 import { CONTRACT_IDS, EXPLORER_URLS } from '../config/contracts';
-import { VENDOR_PUBLIC, fetchVendorPayments, type VendorPayment } from '../lib/agentPayments';
+import { VENDOR_PUBLIC } from '../lib/agentPayments';
+
+const integerFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 
 const STEPS = [
-  { icon: KeyRound, title: 'Agent wallet', text: 'The AI agent pays from its own Stellar testnet account.' },
+  { icon: KeyRound, title: 'Agent wallet', text: 'The AI agent pays from its own Stellar testnet account — no browser wallet extension needed.' },
   { icon: Store, title: 'Pick a service', text: 'Marketing plan 0.05, sales script 0.03, contract draft 0.10 XLM.' },
   { icon: Send, title: 'Pay the provider', text: 'Signed XLM payment with a hash memo, AI-BORA:<service>.' },
   { icon: CheckCircle2, title: 'Confirmed', text: 'Settled in seconds and verifiable on Stellar Expert.' },
@@ -64,20 +66,10 @@ function SplitBar() {
 }
 
 export default function Landing() {
-  const [payments, setPayments] = useState<VendorPayment[] | null>(null);
-  const [loadError, setLoadError] = useState(false);
   const reduce = useReducedMotion();
   const metrics = useOnchainMetrics();
 
   useEffect(() => { document.title = 'AI BORA · x402 Agent Payments on Stellar'; }, []);
-
-  useEffect(() => {
-    let alive = true;
-    fetchVendorPayments(16)
-      .then(p => { if (alive) setPayments(p.filter(x => x.serviceId !== null).slice(0, 8)); })
-      .catch(() => { if (alive) setLoadError(true); });
-    return () => { alive = false; };
-  }, []);
 
   const heroIn = (delay: number) => ({
     initial: reduce ? false : { opacity: 0, y: 24 },
@@ -131,6 +123,12 @@ export default function Landing() {
               </Item>
             ))}
           </Stagger>
+          <Reveal>
+            <p className="ab-muted ab-small ab-business-note">
+              <strong>Business model (planned):</strong> a platform fee on processed invoices plus an agent-tier subscription.
+              The testnet demo is free, AI BORA generates no revenue today, and client USDC invoicing is not live until the hardened PaymentSplitter is redeployed.
+            </p>
+          </Reveal>
         </div>
       </section>
 
@@ -141,19 +139,27 @@ export default function Landing() {
           <Stagger className="ab-grid ab-grid-2">
             <Item>
               <div className="ab-card ab-flow-card">
-                <span className="ab-badge ab-badge-brand"><Bot size={12} /> AI agent → provider</span>
+                <div className="ab-badges">
+                  <span className="ab-badge ab-badge-brand"><Bot size={12} /> AI agent → provider</span>
+                  <span className="ab-badge ab-badge-ok">Live on testnet</span>
+                </div>
                 <h3>Agent payments · XLM</h3>
                 <FlowLine coins={3} speed={3} />
                 <div className="ab-kv">
                   <span className="k">Provider</span>
                   <span className="v"><a href={EXPLORER_URLS.account(VENDOR_PUBLIC)} target="_blank" rel="noopener noreferrer">{shortAddr(VENDOR_PUBLIC, 8)} <ExternalLink size={12} /></a></span>
                 </div>
-                <Link href="/agent-x402-demo" className="ab-btn ab-btn-ghost ab-btn-sm">Open live demo <ArrowRight size={14} /></Link>
+                <p className="ab-muted ab-small">
+                  No wallet extension needed — the demo creates a temporary in-browser testnet wallet funded by Friendbot and pays real testnet XLM via x402.
+                </p>
               </div>
             </Item>
             <Item>
               <div className="ab-card ab-flow-card">
-                <span className="ab-badge"><Users size={12} /> Client → company</span>
+                <div className="ab-badges">
+                  <span className="ab-badge"><Users size={12} /> Client → company</span>
+                  <span className="ab-badge ab-badge-warn">Redeploy pending — not yet available on testnet</span>
+                </div>
                 <h3>Client invoices · USDC</h3>
                 <div className="ab-badges">
                   <span className="ab-badge"><Wallet size={12} /> Freighter</span>
@@ -163,6 +169,14 @@ export default function Landing() {
                   <span className="ab-badge"><Split size={12} /> PaymentSplitter</span>
                 </div>
                 <SplitBar />
+                <p className="ab-muted ab-small">
+                  Requires Freighter wallet (client USDC invoices only).
+                </p>
+                <p className="ab-muted ab-small">
+                  Pending hardened escrow redeploy: <code>/api/stellar-pay</code> returns{' '}
+                  <code>503 split_unavailable</code> until a PaymentSplitter with{' '}
+                  <code>record_received_and_split</code> is deployed. Not available on testnet yet.
+                </p>
               </div>
             </Item>
           </Stagger>
@@ -188,10 +202,26 @@ export default function Landing() {
             <ActivityOnchainMetrics state={metrics} />
           </Reveal>
           <Reveal className="ab-card ab-table-card">
-            {loadError && <div className="ab-alert ab-alert-warn">Could not load payments from Horizon. <a href={EXPLORER_URLS.account(VENDOR_PUBLIC)} target="_blank" rel="noopener noreferrer">Open Stellar Expert</a></div>}
-            {!loadError && payments === null && <PaymentsTableSkeleton rows={5} />}
-            {payments && payments.length === 0 && <p className="ab-muted">No payments yet.</p>}
-            {payments && payments.length > 0 && <PaymentsTable payments={payments} />}
+            {metrics.status === 'loading' && <PaymentsTableSkeleton rows={5} />}
+            {metrics.status === 'error' && (
+              <p className="ab-muted">Payment history is unavailable while Horizon cannot be reached.</p>
+            )}
+            {metrics.status === 'ready' && metrics.data && metrics.data.recentPayments.length === 0 && (
+              <p className="ab-muted">No confirmed incoming payments yet.</p>
+            )}
+            {metrics.status === 'ready' && metrics.data && metrics.data.recentPayments.length > 0 && (
+              <>
+                <p className="ab-muted ab-small">
+                  {metrics.data.confirmedPayments > metrics.data.recentPayments.length
+                    ? `Latest ${integerFormat.format(metrics.data.recentPayments.length)} shown of ${integerFormat.format(metrics.data.confirmedPayments)} confirmed incoming payments`
+                    : `Showing all ${integerFormat.format(metrics.data.confirmedPayments)} confirmed incoming payment${metrics.data.confirmedPayments === 1 ? '' : 's'}`}
+                  {metrics.data.truncated
+                    ? ` (latest ${integerFormat.format(metrics.data.scannedOperations)} Horizon operations scanned).`
+                    : '.'}
+                </p>
+                <PaymentsTable payments={metrics.data.recentPayments} />
+              </>
+            )}
           </Reveal>
         </div>
       </section>
@@ -214,6 +244,11 @@ export default function Landing() {
               </Item>
             ))}
           </Stagger>
+          <Reveal>
+            <p className="ab-muted ab-small ab-center ab-contracts-note">
+              Last-deployed testnet IDs. The hardened PaymentSplitter (escrow + <code>record_received_and_split</code>) is pending redeploy before client USDC invoices are enabled.
+            </p>
+          </Reveal>
         </div>
       </section>
 
@@ -222,8 +257,8 @@ export default function Landing() {
         <div className="ab-container">
           <Reveal>
             <div className="ab-cta">
-              <h2>See an agent <span className="ab-pill">pay</span> in real time</h2>
-              <Link href="/agent-x402-demo" className="ab-btn ab-btn-primary"><Play size={16} /> Run the live demo</Link>
+              <h2>Verify the contracts <span className="ab-pill">on-chain</span></h2>
+              <a href="#contracts" className="ab-btn ab-btn-primary">View contracts <ArrowRight size={16} /></a>
             </div>
           </Reveal>
         </div>

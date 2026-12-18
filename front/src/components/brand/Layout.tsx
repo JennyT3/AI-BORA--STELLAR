@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
 import { AlertTriangle, LogOut, Menu, X, ExternalLink, RefreshCw, Wallet } from 'lucide-react';
 import { CONTRACT_IDS, EXPLORER_URLS } from '../../config/contracts';
-import { EXPLORER_BASE, network, networkLabel } from '../../config/network';
+import { EXPLORER_BASE, networkLabel } from '../../config/network';
 import { useFreighter } from '../../hooks/useFreighter';
 import '../../styles/brand.css';
 
@@ -158,18 +158,25 @@ export function Nav() {
   return (
     <header className="ab-nav">
       <div className="ab-container ab-nav-inner">
-        <BrandLogo />
+        <div className="ab-brand-group">
+          <BrandLogo />
+          <span className="ab-net" title={`All activity runs on ${networkLabel}`}>{networkLabel}</span>
+        </div>
         <nav ref={navRef} className={'ab-nav-links' + (open ? ' open' : '')} aria-label="Main">
           <a className="ab-nav-link" href="/#how-it-works" onClick={e => { e.preventDefault(); scrollToHash('#how-it-works'); }}>How it works</a>
           <a className="ab-nav-link" href="/#payments" onClick={e => { e.preventDefault(); scrollToHash('#payments'); }}>Payments</a>
           <a className="ab-nav-link" href="/#contracts" onClick={e => { e.preventDefault(); scrollToHash('#contracts'); }}>Contracts</a>
           <Link className="ab-nav-link" href="/agent-x402-demo" aria-current={isDemo ? 'page' : undefined}>Live demo</Link>
           <Link className="ab-nav-link" href="/boveda" aria-current={location.startsWith('/boveda') || location.startsWith('/vault') ? 'page' : undefined}>Bóveda</Link>
-          {!walletConnected && (
-            <span className="ab-net" title={`All activity runs on the Stellar ${network} network`}>{networkLabel}</span>
+          {isDemo && (
+            <span
+              className="ab-nav-demo-note"
+              title="The XLM agent demo uses a temporary in-browser testnet wallet — no Freighter extension is required."
+            >
+              XLM demo · no wallet extension needed
+            </span>
           )}
-          <Link className="ab-btn ab-btn-primary ab-btn-sm" href="/agent-x402-demo">Try the demo</Link>
-          {walletConnected && freighter.publicKey ? (
+          {!isDemo && (walletConnected && freighter.publicKey ? (
             <div className="ab-wallet" role="group" aria-label="Connected Freighter wallet">
               <div className="ab-wallet-row">
                 <span
@@ -219,11 +226,11 @@ export function Nav() {
               href="https://www.freighter.app"
               target="_blank"
               rel="noopener noreferrer"
-              title="Install Freighter to connect a Stellar wallet"
-              aria-label="Install Freighter wallet extension (opens in new tab)"
+              title="Install Freighter — only needed for client USDC invoice payments (not the XLM agent demo)"
+              aria-label="Install Freighter wallet extension for client USDC invoices (not needed for XLM agent demo; opens in new tab)"
             >
               <Wallet size={13} aria-hidden="true" />
-              Install wallet
+              Install Freighter
             </a>
           ) : (
             <button
@@ -237,14 +244,14 @@ export function Nav() {
                   ? 'Connecting to Freighter wallet'
                   : freighter.error
                     ? `Connect Freighter wallet (last error: ${freighter.error})`
-                    : 'Connect Freighter wallet'
+                    : 'Connect Freighter wallet for client USDC invoices (not needed for XLM agent demo)'
               }
-              title={freighter.error || 'Connect Freighter wallet'}
+              title={freighter.error || 'Connect Freighter — only needed for client USDC invoice payments (not the XLM agent demo)'}
             >
               <Wallet size={13} aria-hidden="true" />
-              {freighter.loading ? 'Connecting…' : 'Connect wallet'}
+              {freighter.loading ? 'Connecting…' : 'Connect Freighter'}
             </button>
-          )}
+          ))}
         </nav>
         <button
           type="button"
@@ -269,10 +276,8 @@ export function Footer() {
         </div>
         <div>
           <div className="ab-footer-links">
-            <Link href="/agent-x402-demo">Live demo</Link>
             <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer">GitHub <ExternalLink size={11} style={{ display: 'inline', verticalAlign: 'middle' }} /></a>
             <a href={EXPLORER_BASE} target="_blank" rel="noopener noreferrer">Stellar Expert</a>
-            <Link href="/admin">Admin</Link>
           </div>
           <p>
             PaymentSplitter{' '}

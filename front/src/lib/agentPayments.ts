@@ -34,6 +34,12 @@ export const AGENT_DEMO_SERVICES = [
 
 export type AgentDemoServiceId = typeof AGENT_DEMO_SERVICES[number]['id'];
 
+export const PAYMENT_OPERATION_TYPES: ReadonlySet<string> = new Set([
+  'payment',
+  'path_payment_strict_receive',
+  'path_payment_strict_send',
+]);
+
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function toBase64(bytes: Uint8Array): string {
@@ -52,6 +58,43 @@ export interface VendorPayment {
   serviceId: AgentDemoServiceId | null;
 }
 
+export interface AgentServiceMatchers {
+  byMemo: Map<string, AgentDemoServiceId>;
+  byPrice: Map<number, AgentDemoServiceId>;
+}
+
+export async function createAgentServiceMatchers(): Promise<AgentServiceMatchers> {
+  const encoder = new TextEncoder();
+  const byMemo = new Map(await Promise.all(AGENT_DEMO_SERVICES.map(async service => {
+    const digest = await crypto.subtle.digest('SHA-256', encoder.encode('AI-BORA:' + service.id));
+    return [toBase64(new Uint8Array(digest)), service.id] as const;
+  })));
+  // x402 memos include the order id, so their hash cannot be matched without
+  // the preimage. Demo service prices are fixed in XLM, so amount identifies
+  // them for native XLM payments.
+  const byPrice = new Map<number, AgentDemoServiceId>(
+    AGENT_DEMO_SERVICES.map(service => [Number(service.price), service.id] as [number, AgentDemoServiceId]),
+  );
+  return { byMemo, byPrice };
+}
+
+export function resolveAgentServiceId(
+  amount: string,
+  assetType: string | null | undefined,
+  memoType: string | null | undefined,
+  memo: string | null | undefined,
+  matchers: AgentServiceMatchers,
+): AgentDemoServiceId | null {
+  if (memoType === 'hash' && memo) {
+    const legacyServiceId = matchers.byMemo.get(memo);
+    if (legacyServiceId) return legacyServiceId;
+  }
+  if (assetType !== 'native') return null;
+  const numericAmount = Number.parseFloat(amount);
+  if (!Number.isFinite(numericAmount)) return null;
+  return matchers.byPrice.get(numericAmount) ?? null;
+}
+
 export async function fetchVendorPayments(limit = 8): Promise<VendorPayment[]> {
   if (!VENDOR_PUBLIC) throw new Error('Set VITE_VENDOR_PUBLIC to load vendor payments.');
   const url = HORIZON_URL + '/accounts/' + VENDOR_PUBLIC + '/payments?order=desc&limit=' + (limit * 2) + '&join=transactions';
@@ -59,22 +102,16 @@ export async function fetchVendorPayments(limit = 8): Promise<VendorPayment[]> {
   if (!res.ok) throw new Error('Horizon returned ' + res.status);
   const data = await res.json();
   const records: any[] = data?._embedded?.records ?? [];
-  const encoder = new TextEncoder();
-  const servicesByMemo = new Map(await Promise.all(AGENT_DEMO_SERVICES.map(async service => {
-    const digest = await crypto.subtle.digest('SHA-256', encoder.encode('AI-BORA:' + service.id));
-    return [toBase64(new Uint8Array(digest)), service.id] as const;
-  })));
-  // x402 memos include the order id, so their hash cannot be matched without
-  // the preimage. Prices are fixed per service, so amount identifies them.
-  const servicesByPrice = new Map<number, AgentDemoServiceId>(
-    AGENT_DEMO_SERVICES.map(service => [Number(service.price), service.id] as [number, AgentDemoServiceId]),
-  );
+  const matchers = await createAgentServiceMatchers();
   return records
-    .filter(r => r.type === 'payment' && r.to === VENDOR_PUBLIC)
+    .filter(r =>
+      PAYMENT_OPERATION_TYPES.has(r.type)
+      && r.to === VENDOR_PUBLIC
+      && r.transaction_successful !== false,
+    )
     .slice(0, limit)
     .map(r => {
       const amount = String(parseFloat(r.amount));
-      const legacyServiceId = r.transaction?.memo_type === 'hash' ? servicesByMemo.get(r.transaction.memo) : undefined;
       return {
         id: r.id,
         from: r.from,
@@ -82,7 +119,13 @@ export async function fetchVendorPayments(limit = 8): Promise<VendorPayment[]> {
         asset: r.asset_type === 'native' ? 'XLM' : r.asset_code,
         createdAt: r.created_at,
         txHash: r.transaction_hash,
-        serviceId: legacyServiceId ?? servicesByPrice.get(Number(amount)) ?? null,
+        serviceId: resolveAgentServiceId(
+          String(r.amount),
+          r.asset_type,
+          r.transaction?.memo_type,
+          r.transaction?.memo,
+          matchers,
+        ),
       };
     });
 }

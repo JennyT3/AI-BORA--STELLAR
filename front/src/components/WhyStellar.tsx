@@ -168,8 +168,9 @@ export default function WhyStellar() {
           </div>
           <p className="ab-muted ab-small">
             This demo runs on Stellar testnet; bank, generic crypto and Stellar mainnet figures above
-            refer to each network&apos;s public parameters. Verify live activity on the vendor account
-            and deployed Soroban contracts on Stellar Expert.
+            refer to each network&apos;s public parameters. Verify live x402 activity on the vendor account
+            and deployed Soroban contracts on Stellar Expert. Client USDC invoice flows are pending a
+            hardened PaymentSplitter redeploy.
           </p>
         </Reveal>
       </div>

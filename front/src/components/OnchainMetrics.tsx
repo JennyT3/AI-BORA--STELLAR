@@ -67,10 +67,10 @@ function buildMetricViews(state: OnchainMetricsState): MetricView[] {
   const placeholder = state.status === 'error' ? 'Horizon unavailable' : 'Loading from Horizon…';
   if (state.status !== 'ready' || !state.data) {
     return [
-      { key: 'usdc', label: 'USDC processed', value: '—', sub: placeholder },
-      { key: 'xlm', label: 'XLM agent volume', value: '—', sub: placeholder },
-      { key: 'agents', label: 'Unique paying agents', value: '—', sub: placeholder },
-      { key: 'payments', label: 'Confirmed payments', value: '—', sub: placeholder },
+      { key: 'usdc', label: 'USDC received', value: '—', sub: placeholder },
+      { key: 'xlm', label: 'XLM received', value: '—', sub: placeholder },
+      { key: 'wallets', label: 'Unique paying wallets', value: '—', sub: placeholder },
+      { key: 'payments', label: 'Confirmed incoming payments', value: '—', sub: placeholder },
     ];
   }
 
@@ -82,25 +82,25 @@ function buildMetricViews(state: OnchainMetricsState): MetricView[] {
   return [
     {
       key: 'usdc',
-      label: 'USDC processed',
+      label: 'USDC received',
       value: `${usdcFormat.format(d.usdcProcessed)} USDC`,
       sub: `${integerFormat.format(d.usdcPayments)} incoming USDC payment${d.usdcPayments === 1 ? '' : 's'}`,
     },
     {
       key: 'xlm',
-      label: 'XLM agent volume',
+      label: 'XLM received',
       value: `${xlmFormat.format(d.xlmVolume)} XLM`,
       sub: `${integerFormat.format(d.xlmPayments)} incoming XLM payment${d.xlmPayments === 1 ? '' : 's'}`,
     },
     {
-      key: 'agents',
-      label: 'Unique paying agents',
-      value: integerFormat.format(d.uniquePayingAgents),
-      sub: 'distinct sending wallets',
+      key: 'wallets',
+      label: 'Unique paying wallets',
+      value: integerFormat.format(d.uniquePayingWallets),
+      sub: 'distinct sender addresses (incl. demo wallets)',
     },
     {
       key: 'payments',
-      label: 'Confirmed payments',
+      label: 'Confirmed incoming payments',
       value: integerFormat.format(d.confirmedPayments),
       sub: coverage,
     },
@@ -169,7 +169,7 @@ export function HeroOnchainMetrics({ state }: { state: OnchainMetricsState }) {
     <div
       className="ab-hero-metrics"
       aria-busy={state.status === 'loading'}
-      aria-label="Live on-chain metrics from Stellar testnet Horizon"
+      aria-label={`Live on-chain metrics from ${networkLabel} Horizon`}
     >
       <MetricsHead state={state} />
       <MetricCards state={state} />
@@ -180,7 +180,7 @@ export function HeroOnchainMetrics({ state }: { state: OnchainMetricsState }) {
       )}
       {state.status === 'ready' && (
         <p className="ab-metrics-foot ab-muted">
-          Source: Stellar testnet Horizon · incoming payments to provider {VENDOR_PUBLIC.slice(0, 4)}…{VENDOR_PUBLIC.slice(-4)}. Click any metric to verify on Stellar Expert.
+          Source: {networkLabel} Horizon · incoming payments to provider {VENDOR_PUBLIC.slice(0, 4)}…{VENDOR_PUBLIC.slice(-4)}. Click any metric to verify on Stellar Expert.
         </p>
       )}
     </div>
@@ -193,7 +193,7 @@ export function ActivityOnchainMetrics({ state }: { state: OnchainMetricsState }
     <div
       className="ab-activity-metrics"
       aria-busy={state.status === 'loading'}
-      aria-label="Live on-chain activity metrics from Stellar testnet Horizon"
+      aria-label={`Live on-chain activity metrics from ${networkLabel} Horizon`}
     >
       <MetricsHead state={state} />
       {state.status === 'error' && (

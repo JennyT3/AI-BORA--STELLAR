@@ -1,4 +1,3 @@
-import { Link } from 'wouter';
 import {
   ArrowRight, Bot, Boxes, Briefcase, CircleDollarSign, ExternalLink, Globe, RefreshCw,
   ShieldCheck, Smartphone, Terminal, Wallet, Zap,
@@ -17,6 +16,8 @@ interface Persona {
   icon: typeof Briefcase;
   tag: string;
   region: string;
+  status: 'live' | 'planned';
+  statusLabel: string;
   title: string;
   highlight: string;
   steps: string[];
@@ -29,42 +30,48 @@ const PERSONAS: Persona[] = [
     icon: Briefcase,
     tag: 'Freelance agency',
     region: 'Argentina → Spain',
+    status: 'planned',
+    statusLabel: 'Planned · USDC invoices pending redeploy',
     title: 'A Buenos Aires design agency bills a client in Madrid',
     highlight: '299 USDC',
     steps: [
-      'Client in Spain pays 299 USDC from Freighter.',
-      'PaymentSplitter routes 209.30 USDC to the agency and 89.70 USDC to the designer.',
-      'Settled in ~5 seconds — no Spanish bank account, no international wire.',
+      'Client in Spain will pay 299 USDC from Freighter once the hardened PaymentSplitter is deployed.',
+      'PaymentSplitter will route 209.30 USDC to the agency and 89.70 USDC to the designer.',
+      'Target: ~5 second settlement — no Spanish bank account, no international wire.',
     ],
-    body: '70/30 split enforced on-chain: 209.30 USDC (70%) for the agency, 89.70 USDC (30%) for the designer, in one atomic settlement.',
+    body: 'Planned 70/30 on-chain split: 209.30 USDC (70%) for the agency, 89.70 USDC (30%) for the designer, in one atomic settlement. Not available on testnet yet.',
   },
   {
     key: 'x402',
     icon: Bot,
     tag: 'Autonomous AI agent',
     region: 'x402 · machine-to-machine',
+    status: 'live',
+    statusLabel: 'Live · XLM demo on testnet',
     title: 'An AI pipeline buys a marketing brief mid-task',
-    highlight: '1 USDC / XLM',
+    highlight: '0.05 XLM',
     steps: [
       'Pipeline calls GET /api/x402/marketing-brief.',
-      'Receives HTTP 402 Payment Required with the price.',
-      'Pays 1 USDC or XLM on Stellar and gets the brief back in the same request.',
+      'Receives HTTP 402 Payment Required with the price and memo requirements.',
+      'Pays 0.05 XLM on Stellar and gets the brief back in the same request.',
     ],
-    body: 'Zero human involvement. Our live browser demo runs the same x402 pattern in XLM (0.05 XLM for a marketing plan) with autonomous wallet creation, payment and verification.',
+    body: 'Zero human involvement. The live browser demo runs this x402 pattern in XLM with an autonomous temporary wallet funded by Friendbot and no browser wallet extension.',
   },
   {
     key: 'pollar',
     icon: Smartphone,
     tag: 'LatAm / Africa freelancer',
     region: 'Nigeria collaborator',
+    status: 'planned',
+    statusLabel: 'Planned · payout flow pending',
     title: 'A Nigerian collaborator takes their 30% share locally',
     highlight: '30% split',
     steps: [
-      'Invoice settles in USDC on Stellar.',
-      'PaymentSplitter sends the collaborator 30% directly in USDC.',
-      'Pollar SEP-24 off-ramp cashes out to Mobile Money NGN — no bank account needed.',
+      'Invoice will settle in USDC on Stellar once the hardened splitter is live.',
+      'PaymentSplitter will send the collaborator 30% directly in USDC.',
+      'Pollar SEP-24 off-ramp will cash out to Mobile Money NGN — no bank account needed.',
     ],
-    body: 'Global work paid in stablecoins, local cash-out via Pollar SEP-24 in 30+ countries for collaborators without a bank account.',
+    body: 'Planned: global work paid in stablecoins, local cash-out via Pollar SEP-24 in 30+ countries for collaborators without a bank account.',
   },
 ];
 
@@ -72,21 +79,21 @@ const INTEGRATIONS = [
   {
     icon: Boxes,
     title: 'Soroban smart contracts',
-    text: '3 contracts deployed on Stellar testnet: PaymentSplitter, ProposalRegistry and AgentRegistry.',
+    text: '3 contracts on Stellar testnet: PaymentSplitter, ProposalRegistry and AgentRegistry. These are last-deployed IDs; the hardened PaymentSplitter ABI is pending redeploy.',
     href: EXPLORER_URLS.contract(CONTRACT_IDS.PAYMENT_SPLITTER),
     linkLabel: 'PaymentSplitter on Stellar Expert',
   },
   {
     icon: CircleDollarSign,
     title: 'Native USDC via Circle trustline',
-    text: 'Clients hold and pay USDC issued by Circle on Stellar through a trustline — no wrapped token or bridge.',
+    text: 'USDC issued by Circle on Stellar through a trustline — no wrapped token or bridge. Client USDC invoice payments are pending the hardened PaymentSplitter redeploy.',
     href: `${EXPLORER_BASE}/asset/USDC-${USDC_ASSET.issuer}`,
     linkLabel: 'USDC asset on Stellar Expert',
   },
   {
     icon: Globe,
     title: 'SEP-24 off-ramps via Pollar',
-    text: 'Collaborators cash out USDC to Mobile Money, PIX, SPEI, PSE, ACH or bank accounts in 30+ countries.',
+    text: 'Planned for collaborators: cash out USDC to Mobile Money, PIX, SPEI, PSE, ACH or bank accounts in 30+ countries.',
     href: 'https://www.pollar.xyz/',
     linkLabel: 'pollar.xyz',
   },
@@ -100,14 +107,14 @@ const INTEGRATIONS = [
   {
     icon: Zap,
     title: 'x402 payment protocol',
-    text: 'Agents receive HTTP 402 Payment Required, pay on Stellar, and get the service response in the same request.',
+    text: 'Agents receive HTTP 402 Payment Required, pay XLM on Stellar, and get the service response in the same request.',
     href: 'https://www.x402.org/',
     linkLabel: 'x402.org',
   },
   {
     icon: Wallet,
     title: 'Freighter wallet SDK',
-    text: 'Clients sign USDC invoice payments in the browser with the Freighter wallet SDK.',
+    text: 'Freighter is required for client USDC invoice payments once live — not for the XLM agent demo, which uses a temporary in-browser wallet.',
     href: 'https://www.freighter.app/',
     linkLabel: 'freighter.app',
   },
@@ -124,7 +131,7 @@ export default function ProductMarketFit({ metrics }: { metrics: OnchainMetricsS
   const accountUrl = EXPLORER_URLS.account(VENDOR_PUBLIC);
   const accountLabel = shortAddr(VENDOR_PUBLIC, 6);
   const data = metrics.status === 'ready' ? metrics.data : null;
-  const txCount = data ? integerFormat.format(data.confirmedTransactions) : '—';
+  const paymentCount = data ? integerFormat.format(data.confirmedPayments) : '—';
 
   return (
     <>
@@ -133,8 +140,16 @@ export default function ProductMarketFit({ metrics }: { metrics: OnchainMetricsS
           <Reveal className="ab-section-head ab-center">
             <h2>Who is this for?</h2>
             <p className="ab-lead ab-mx-auto">
-              Cross-border teams, autonomous agents and global freelancers settle in stablecoins on
+              Cross-border teams, autonomous agents and global freelancers can settle in stablecoins on
               Stellar — with on-chain splits and local cash-out.
+            </p>
+            <p className="ab-alert ab-alert-warn ab-small" style={{ maxWidth: 780, margin: '16px auto 0', justifyContent: 'center', textAlign: 'center' }}>
+              <span>
+                <strong>Live today:</strong> the XLM agent payment demo on Stellar testnet.{' '}
+                <strong>Not yet live:</strong> client USDC invoice payments — <code>/api/stellar-pay</code>{' '}
+                returns <code>503 split_unavailable</code> until the hardened PaymentSplitter
+                (<code>record_received_and_split</code>) is redeployed.
+              </span>
             </p>
           </Reveal>
 
@@ -150,6 +165,9 @@ export default function ProductMarketFit({ metrics }: { metrics: OnchainMetricsS
                       </span>
                       <span className="ab-badge">{persona.tag}</span>
                     </div>
+                    <span className={'ab-badge ' + (persona.status === 'live' ? 'ab-badge-ok' : 'ab-badge-warn')}>
+                      {persona.statusLabel}
+                    </span>
                     <p className="ab-persona-region">{persona.region}</p>
                     <h3>{persona.title}</h3>
                     <div className="ab-persona-highlight">{persona.highlight}</div>
@@ -173,7 +191,7 @@ export default function ProductMarketFit({ metrics }: { metrics: OnchainMetricsS
                     className={'ab-live-dot' + (metrics.status === 'error' ? ' err' : '')}
                     aria-hidden="true"
                   />
-                  Live social proof · {networkLabel}
+                  Live on-chain activity · {networkLabel}
                 </span>
                 {metrics.status === 'loading' && (
                   <span className="ab-metrics-status" role="status">Loading from Horizon…</span>
@@ -187,20 +205,24 @@ export default function ProductMarketFit({ metrics }: { metrics: OnchainMetricsS
                   </span>
                 )}
               </div>
-              <div className="ab-social-count" aria-label="Confirmed testnet transactions">{txCount}</div>
-              <p className="ab-social-label">confirmed testnet transactions</p>
+              <div className="ab-social-count" aria-label="Confirmed incoming testnet payments">{paymentCount}</div>
+              <p className="ab-social-label">confirmed incoming testnet payments</p>
               {data && (
                 <p className="ab-muted ab-small">
                   Incoming payments to vendor account <code>{accountLabel}</code>:{' '}
-                  {integerFormat.format(data.confirmedPayments)} confirmed payments from{' '}
-                  {integerFormat.format(data.uniquePayingAgents)} paying wallets ·{' '}
+                  {integerFormat.format(data.confirmedPayments)} confirmed payment
+                  {data.confirmedPayments === 1 ? '' : 's'} across{' '}
+                  {integerFormat.format(data.confirmedTransactions)} transaction hash
+                  {data.confirmedTransactions === 1 ? '' : 'es'} from{' '}
+                  {integerFormat.format(data.uniquePayingWallets)} unique paying wallet
+                  {data.uniquePayingWallets === 1 ? '' : 's'} (includes temporary demo wallets) ·{' '}
                   {usdcFormat.format(data.usdcProcessed)} USDC and{' '}
-                  {xlmFormat.format(data.xlmVolume)} XLM settled.
+                  {xlmFormat.format(data.xlmVolume)} XLM received.
                   {data.truncated && ' Latest Horizon operations scanned.'}
                 </p>
               )}
               {metrics.status === 'loading' && (
-                <p className="ab-muted ab-small">Fetching live transaction count from Stellar Horizon…</p>
+                <p className="ab-muted ab-small">Fetching live payment counts from Stellar Horizon…</p>
               )}
               {metrics.status === 'error' && (
                 <p className="ab-muted ab-small">
@@ -226,9 +248,9 @@ export default function ProductMarketFit({ metrics }: { metrics: OnchainMetricsS
                 are the proof.
               </p>
               <div className="ab-early-actions">
-                <Link href="/agent-x402-demo" className="ab-btn ab-btn-ghost ab-btn-sm">
-                  Run the live demo <ArrowRight size={13} aria-hidden="true" />
-                </Link>
+                <a className="ab-btn ab-btn-ghost ab-btn-sm" href="#activity">
+                  See live activity <ArrowRight size={13} aria-hidden="true" />
+                </a>
                 <a className="ab-text-link" href={GITHUB_URL} target="_blank" rel="noopener noreferrer">
                   Review the code <ExternalLink size={12} aria-hidden="true" />
                 </a>

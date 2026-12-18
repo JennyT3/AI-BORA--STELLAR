@@ -1,19 +1,21 @@
 import { HORIZON_URL } from '../config/network';
-import { VENDOR_PUBLIC } from './agentPayments';
+import {
+  PAYMENT_OPERATION_TYPES,
+  VENDOR_PUBLIC,
+  createAgentServiceMatchers,
+  resolveAgentServiceId,
+  type VendorPayment,
+} from './agentPayments';
 
 /**
  * Live on-chain metrics for the AI BORA provider account.
  * Read directly from the active network's Horizon — no hardcoded fallbacks.
- * Kept separate from agentPayments.ts so the payment demo module can evolve
- * independently while both read the same vendor account.
+ * The same paginated scan powers both the counters and the recent-payments
+ * table so the landing page never mixes data from two different queries.
  */
 const PAGE_LIMIT = 200;
 const MAX_PAGES = 5;
-const PAYMENT_TYPES = new Set([
-  'payment',
-  'path_payment_strict_receive',
-  'path_payment_strict_send',
-]);
+export const RECENT_PAYMENT_LIMIT = 8;
 
 export interface OnchainMetrics {
   /** Sum of incoming USDC payments to the vendor account. */
@@ -26,8 +28,10 @@ export interface OnchainMetrics {
   confirmedPayments: number;
   /** Distinct transaction hashes among those confirmed payments. */
   confirmedTransactions: number;
-  /** Distinct sending accounts that paid the vendor account. */
-  uniquePayingAgents: number;
+  /** Distinct sending wallets that paid the vendor account (includes demo wallets). */
+  uniquePayingWallets: number;
+  /** Latest confirmed incoming payments from the same Horizon scan. */
+  recentPayments: VendorPayment[];
   latestPaymentAt: string | null;
   scannedOperations: number;
   pagesFetched: number;
@@ -48,6 +52,7 @@ function asString(value: unknown): string | null {
 }
 
 export async function fetchVendorOnchainMetrics(signal?: AbortSignal): Promise<OnchainMetrics> {
+  if (!VENDOR_PUBLIC) throw new Error('Set VITE_VENDOR_PUBLIC to load vendor metrics.');
   const firstUrl = HORIZON_URL
     + '/accounts/' + encodeURIComponent(VENDOR_PUBLIC)
     + '/payments?order=desc&limit=' + PAGE_LIMIT + '&join=transactions';
@@ -57,6 +62,8 @@ export async function fetchVendorOnchainMetrics(signal?: AbortSignal): Promise<O
   const seenRecords = new Set<string>();
   const payers = new Set<string>();
   const transactions = new Set<string>();
+  const serviceMatchers = await createAgentServiceMatchers();
+  const recentPayments: VendorPayment[] = [];
 
   let usdcProcessed = 0;
   let usdcPayments = 0;
@@ -97,7 +104,7 @@ export async function fetchVendorOnchainMetrics(signal?: AbortSignal): Promise<O
       }
 
       const type = asString(record.type);
-      if (!type || !PAYMENT_TYPES.has(type)) continue;
+      if (!type || !PAYMENT_OPERATION_TYPES.has(type)) continue;
       if (asString(record.to) !== VENDOR_PUBLIC) continue;
       if (record.transaction_successful === false) continue;
 
@@ -112,10 +119,11 @@ export async function fetchVendorOnchainMetrics(signal?: AbortSignal): Promise<O
       if (from) payers.add(from);
 
       const assetType = asString(record.asset_type);
+      const assetCode = asString(record.asset_code);
       if (assetType === 'native') {
         xlmVolume += amount;
         xlmPayments += 1;
-      } else if (asString(record.asset_code) === 'USDC') {
+      } else if (assetCode === 'USDC') {
         usdcProcessed += amount;
         usdcPayments += 1;
       }
@@ -123,6 +131,25 @@ export async function fetchVendorOnchainMetrics(signal?: AbortSignal): Promise<O
       const createdAt = asString(record.created_at);
       if (createdAt && (!latestPaymentAt || createdAt > latestPaymentAt)) {
         latestPaymentAt = createdAt;
+      }
+
+      if (recentPayments.length < RECENT_PAYMENT_LIMIT) {
+        const transaction = asRecord(record.transaction);
+        recentPayments.push({
+          id: id ?? `${txHash ?? 'op'}-${confirmedPayments}`,
+          from: from ?? '',
+          amount: String(amount),
+          asset: assetType === 'native' ? 'XLM' : assetCode ?? assetType ?? 'UNKNOWN',
+          createdAt: createdAt ?? '',
+          txHash: txHash ?? '',
+          serviceId: resolveAgentServiceId(
+            amountRaw ?? '',
+            assetType,
+            asString(transaction?.memo_type),
+            asString(transaction?.memo),
+            serviceMatchers,
+          ),
+        });
       }
     }
 
@@ -146,7 +173,8 @@ export async function fetchVendorOnchainMetrics(signal?: AbortSignal): Promise<O
     xlmPayments,
     confirmedPayments,
     confirmedTransactions: transactions.size,
-    uniquePayingAgents: payers.size,
+    uniquePayingWallets: payers.size,
+    recentPayments,
     latestPaymentAt,
     scannedOperations,
     pagesFetched,

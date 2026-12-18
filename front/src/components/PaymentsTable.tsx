@@ -8,7 +8,7 @@ export function PaymentsTableSkeleton({ rows = 4 }: { rows?: number }) {
     <div className="ab-table-wrap">
       <table className="ab-table">
         <thead>
-          <tr><th>Date (UTC)</th><th>From agent</th><th>Amount</th><th>Service</th><th>Status</th><th>Transaction</th></tr>
+          <tr><th>Date (UTC)</th><th>From wallet</th><th>Amount</th><th>Service</th><th>Status</th><th>Transaction</th></tr>
         </thead>
         <tbody>
           {Array.from({ length: rows }).map((_, i) => (
@@ -30,7 +30,7 @@ export function PaymentsTable({ payments }: { payments: VendorPayment[] }) {
     <div className="ab-table-wrap">
       <table className="ab-table">
         <thead>
-          <tr><th>Date (UTC)</th><th>From agent</th><th>Amount</th><th>Service</th><th>Status</th><th>Transaction</th></tr>
+          <tr><th>Date (UTC)</th><th>From wallet</th><th>Amount</th><th>Service</th><th>Status</th><th>Transaction</th></tr>
         </thead>
         <tbody>
           {payments.map((p, i) => {
