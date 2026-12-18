@@ -5,6 +5,8 @@ arbitrary XDR and never sees a secret: the handler validates parameters and
 builds the single `store_proposal` contract call itself, then submits it to the
 selected Stellar network.
 
+Related: [Network config](NETWORK_CONFIG.md) · [Threat model](THREAT_MODEL.md) · [Split reconciliation runbook](SPLIT_RECONCILIATION_RUNBOOK.md) · [Release checklist](RELEASE_CHECKLIST.md) · [Architecture](ARCHITECTURE.md#api-routes-merged-tree)
+
 ## Minimum environment variables
 
 | Variable | Testnet | Mainnet | Notes |

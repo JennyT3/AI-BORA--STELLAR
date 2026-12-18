@@ -6,9 +6,9 @@ function signatures, constrained status enums, metadata accessors, events, stora
 encoding, and how to verify a compiled Wasm or deployed contract against
 [`contracts/expected-interfaces.json`](../contracts/expected-interfaces.json).
 
-`docs/ARCHITECTURE.md` contains narrative summaries that predate #152; the signatures
-below supersede its `status: String` descriptions until the architecture docs are
-synced. A link to this file can be added to `README.md` by the docs pass.
+`docs/ARCHITECTURE.md` summarizes these contracts and is kept in sync with the
+typed signatures below. `README.md` links this document from its docs index.
+`docs/AGENT_ACCOUNTING.md` covers the current AgentRegistry payment-accounting ABI.
 
 ## ABI conventions
 
@@ -331,14 +331,20 @@ node contracts/verify-expected-interface.mjs --contract proposal_registry \
   --network testnet --contract-id "$PROPOSAL_REGISTRY_CONTRACT"
 ```
 
-CI usage: run the local Wasm command after building contracts; no `package.json`
-script is added to avoid workspace merge conflicts with other contract work.
+CI runs the same local check after the release WASM build:
+`node contracts/verify-expected-interface.mjs --all --wasm-dir contracts/target/deploy`.
+The manifest currently covers `proposal_registry` and `payment_splitter`; no
+`package.json` script is added to avoid workspace merge conflicts.
+
 `contracts/check-deployment.mjs` remains the separate deployed-vs-local check
-(tracked by #151 for Bóveda coverage).
+for all three core contracts plus optional Bóveda via `BOVEDA_CONTRACT_ID`
+(alias `BOVEDA_CONTRACT`), honoring `STELLAR_NETWORK`. Its Bóveda comparison
+uses the actual build output `aibora_boveda.wasm` (with `boveda.wasm` accepted as
+a fallback) and explicitly skips Bóveda when neither env var is set.
 
 ## Other contracts (current signatures; not changed by #152)
 
-`AgentRegistry` and `Bóveda` do not yet expose version/metadata accessors (issue #152
+`AgentRegistry` and `Bóveda` do not expose version/metadata accessors (issue #152
 scope is the two contracts above). Current public functions:
 
 - **AgentRegistry** (`contracts/agent_registry`): `__constructor(admin: Address)`,
@@ -349,10 +355,19 @@ scope is the two contracts above). Current public functions:
   `register_agent_profile(agent: Address, name: String, services: Map<AgentService, i128>)`,
   `get_agent(agent: Address) -> Option<Agent>`,
   `update_rates(agent: Address, services: Map<AgentService, i128>)`,
-  `record_payment(admin: Address, agent: Address, amount: i128)`,
+  `record_payment(admin: Address, agent: Address, amount: i128, reference: String, tx_hash: String)`,
+  `payment_exists(reference: String) -> bool`,
+  `get_payment_by_reference(reference: String) -> Option<PaymentRecord>`,
   `deactivate_agent(agent: Address)`,
   `get_service_price(agent: Address, service: AgentService) -> i128`,
   `get_total_earned(agent: Address) -> i128`.
+  `PaymentRecord` is `{ agent: Address, amount: i128, tx_hash: String }` stored
+  under `DataKey::PaymentReference(reference)`; `AgentPaid` topics
+  `["agent", "paid"]` carry a `vec` data value `{ agent, amount, reference, tx_hash }`.
+  `reference` must be unique and 1–128 bytes; `tx_hash` must be exactly 64
+  lowercase hex characters; `amount > 0`; only the stored admin may call it and
+  the agent must have a legacy address-keyed profile. See
+  [AGENT_ACCOUNTING.md](AGENT_ACCOUNTING.md).
 - **Bóveda** (`contracts/boveda`): `init(admin: Address, token: Address, code_hash: BytesN<32>, amount: i128)`,
   `claim(recipient: Address, code: Bytes) -> i128`,
   `cancel(admin: Address) -> i128`,
@@ -360,3 +375,8 @@ scope is the two contracts above). Current public functions:
   `balance() -> i128`,
   `is_claimed() -> bool`,
   `vault_amount() -> i128`.
+  `claim` requires `code.len() >= MIN_CODE_LEN` (32 bytes; `CodeTooShort` error
+  #6), `AlreadyClaimed` (#4), and SHA-256 preimage match (`WrongCode` #5);
+  `VaultError` variants are `AlreadyInitialized(1)`, `NotInitialized(2)`,
+  `InvalidAmount(3)`, `AlreadyClaimed(4)`, `WrongCode(5)`, `CodeTooShort(6)`.
+  No events are emitted.

@@ -5,6 +5,8 @@ reuses the exact lease, persisted-envelope, and contract-status checks from the
 interactive payment flow in `back/api/stellar-pay.ts`, so scheduled retries
 cannot pay a split twice.
 
+Related: [Architecture](ARCHITECTURE.md) · [Threat model](THREAT_MODEL.md) · [Signing endpoint](SIGNING_ENDPOINT.md) · [Network config](NETWORK_CONFIG.md) · [Escrow/refund](ESCROW_REFUND.md) · [Mainnet checklist](MAINNET_CHECKLIST.md)
+
 ## Endpoint and schedule
 
 - Path: `GET` or `POST /api/reconcile-splits` (dispatched by
@@ -41,8 +43,8 @@ is enough.
 | `INTERNAL_API_KEY` | unset | Internal API key gate (also used by `/api/sign-and-submit`) |
 | `SPLIT_STALE_MS` | `300000` (5 min) | Paid invoices with `splitStatus=pending` older than this (by `paidAt`/`paymentDate`) are retried. Missing timestamps are treated as stale (legacy records) |
 | `SPLIT_PENDING_ALERT_MS` | `900000` (15 min) | Worst-case pending age threshold for `[ALERT]` |
-| `SPLIT_RECONCILE_LIMIT` | `25` | Max stale pending + failed invoices retried per run (clamped 1–200); also limits Firestore scan to `min(500, max(4*limit, 100))` |
-| `SPLIT_ALERT_WEBHOOK_URL` | unset | Optional HTTPS(S) webhook; POSTs JSON on alerts. Non-2xx/timeout/errors swallowed and URL/secret never logged |
+| `SPLIT_RECONCILE_LIMIT` | `25` | Max stale pending + failed invoices retried per run (values below 1 fall back to 25, above 200 clamp to 200); also limits Firestore scan to `min(500, max(4*limit, 100))` |
+| `SPLIT_ALERT_WEBHOOK_URL` | unset | Optional HTTP(S) webhook; POSTs JSON on alerts. Non-2xx/timeout/errors swallowed and URL/secret never logged |
 | `STELLAR_NETWORK` + contract/key envs | testnet defaults | Validated with `validateStellarNetworkConfig()` before DB/RPC work; mainnet requires full documented contract/key configuration |
 
 `retryFailed` is optional:

@@ -2,7 +2,7 @@
 
 > **Status:** Toolchain pin added in `contracts/rust-toolchain.toml` and mirrored in the `contracts` job of `.github/workflows/ci.yml`. Verified locally on 2026-12-18 with `rustc 1.95.0` and Stellar CLI `30.1.0`.
 >
-> Related: [Roadmap](ROADMAP.md) · [Release checklist](RELEASE_CHECKLIST.md) · [Mainnet checklist](MAINNET_CHECKLIST.md) · [Architecture](ARCHITECTURE.md) · issue **#149** · issue **#131**
+> Related: [Roadmap](ROADMAP.md) · [Release checklist](RELEASE_CHECKLIST.md) · [Mainnet checklist](MAINNET_CHECKLIST.md) · [Architecture](ARCHITECTURE.md) · [Contract interfaces](CONTRACT_INTERFACES.md) · issue **#149** · issue **#131**
 
 ## 1. The pin
 
@@ -55,7 +55,7 @@ cd contracts
 cargo test --locked --workspace
 ```
 
-Verified 2026-12-18 with the pinned toolchain: **52 passed, 0 failed** — 24 `payment_splitter`, 14 `agent_registry`, 9 `boveda`, 5 `proposal_registry`. `--locked` keeps `contracts/Cargo.lock` unchanged.
+Verified 2026-12-18 with the pinned toolchain: **65 passed, 0 failed** — 29 `payment_splitter`, 18 `agent_registry`, 9 `boveda`, 9 `proposal_registry`. `--locked` keeps `contracts/Cargo.lock` unchanged.
 
 ## 4. Reproducible WASM build (Stellar CLI v30+)
 
@@ -90,7 +90,7 @@ Real WASM build output (verified locally, Rust 1.95.0 + Stellar CLI 30.1.0, opti
 | AgentRegistry | `agent_registry.wasm` |
 | Bóveda (auxiliary) | `aibora_boveda.wasm` |
 
-`stellar contract build` prints each WASM hash and exported function list; record the release-commit hashes in issue #131 / release evidence. `contracts/check-deployment.mjs` compares the local `contracts/target/deploy/*.wasm` interfaces against deployed contracts for the three core contracts and honors `STELLAR_NETWORK` (`testnet`/`mainnet`).
+`stellar contract build` prints each WASM hash and exported function list; record the release-commit hashes in issue #131 / release evidence. CI then runs `node contracts/verify-expected-interface.mjs --all --wasm-dir contracts/target/deploy` to check the compiled ProposalRegistry/PaymentSplitter Wasm specs (typed signatures, status enums, structs, events) against `contracts/expected-interfaces.json`; see [CONTRACT_INTERFACES.md](CONTRACT_INTERFACES.md). `contracts/check-deployment.mjs` compares the local `contracts/target/deploy/*.wasm` interfaces against deployed contracts for the three core contracts plus optional Bóveda (`BOVEDA_CONTRACT_ID`/`BOVEDA_CONTRACT`, actual Bóveda output `aibora_boveda.wasm` with `boveda.wasm` fallback) and honors `STELLAR_NETWORK` (`testnet`/`mainnet`).
 
 ### Reproducibility checklist
 
@@ -99,6 +99,7 @@ Real WASM build output (verified locally, Rust 1.95.0 + Stellar CLI 30.1.0, opti
 - [x] `contracts/Cargo.lock` committed and builds/tests run with `--locked`.
 - [x] Release profile (`opt-level = "z"`, `overflow-checks = true`, `lto = true`, `strip = "symbols"`, `panic = "abort"`) in `contracts/Cargo.toml`.
 - [x] Stellar CLI version pinned in CI (`v30.1.0` with SHA-256 verification); local `stellar contract build` verified.
+- [x] Expected-interface manifest (`contracts/expected-interfaces.json` + `contracts/verify-expected-interface.mjs`) wired into CI after the release WASM build (`--all --wasm-dir contracts/target/deploy`).
 - [ ] CI green run on the release commit and deployed-interface checks recorded in issue #131 (external/CI verification pending).
 
 ## 5. Upgrading the toolchain

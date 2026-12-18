@@ -12,7 +12,7 @@
   explicitly skips Bóveda verification without failing the core contracts.
   When Bóveda is deployed, set `BOVEDA_CONTRACT_ID` (alias `BOVEDA_CONTRACT`)
   so the script validates its ID and compares the deployed interface against
-  `boveda.wasm`. See [BOVEDA_DEPLOYMENT.md](BOVEDA_DEPLOYMENT.md) for the full
+  `aibora_boveda.wasm` (fallback `boveda.wasm`). See [BOVEDA_DEPLOYMENT.md](BOVEDA_DEPLOYMENT.md) for the full
   status, ID locations, command, and expected output.
 
 ## Why migrate
@@ -84,7 +84,8 @@ follows:
    `VITE_BOVEDA_CONTRACT` override) and set backend `BOVEDA_CONTRACT_ID` for
    deployment verification (`contracts/check-deployment.mjs`), then redeploy
    the frontend/backend. Verify with `node contracts/check-deployment.mjs` that
-   `BOVEDA_CONTRACT_ID` matches `boveda.wasm`; see
+   `BOVEDA_CONTRACT_ID` matches the current Bóveda Wasm (`aibora_boveda.wasm`,
+   fallback `boveda.wasm`); see
    [BOVEDA_DEPLOYMENT.md](BOVEDA_DEPLOYMENT.md).
 5. **Deliver the new access code** to the recipient out-of-band. They claim from
    `/boveda`: the page exchanges the code at `/api/boveda-claim` and submits the

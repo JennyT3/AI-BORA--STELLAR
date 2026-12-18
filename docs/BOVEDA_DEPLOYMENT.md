@@ -45,7 +45,9 @@ contract checks.
 ## Deployment verification
 
 Build the contracts first so local WASM exists at
-`contracts/target/deploy/boveda.wasm`:
+`contracts/target/deploy/aibora_boveda.wasm` (the actual `stellar contract build`
+package output; `contracts/check-deployment.mjs` also accepts `boveda.wasm` as a
+fallback from older local builds):
 
 ```bash
 stellar contract build --locked --manifest-path contracts/Cargo.toml \
@@ -75,6 +77,8 @@ Behavior of `contracts/check-deployment.mjs`:
    (`stellar contract info interface --wasm contracts/target/deploy/<name>.wasm`)
    with the deployed interface
    (`stellar contract info interface --network <STELLAR_NETWORK> --contract-id <ID>`).
+   For Bóveda the local candidate lookup is `aibora_boveda.wasm` first, then
+   `boveda.wasm`; the status/error messages use the logical name `boveda.wasm`.
    - Matching interfaces print
      `<ENV_NAME> (<ID>) matches <name>.wasm on <network>.`
    - Schema/interface mismatch, missing local WASM, invalid ID, conflicting
@@ -82,15 +86,17 @@ Behavior of `contracts/check-deployment.mjs`:
      failure prints a clear error and exits non-zero.
 4. For Bóveda:
    - If `BOVEDA_CONTRACT_ID` (or alias `BOVEDA_CONTRACT`) is set, validates the
-     ID and compares `boveda.wasm` against the deployed vault on
-     `STELLAR_NETWORK`. **A legacy vault (including the testnet ID above) will
-     fail the interface comparison against the hardened `boveda.wasm`.**
+     ID and compares the local `aibora_boveda.wasm` (fallback `boveda.wasm`)
+     against the deployed vault on `STELLAR_NETWORK`. **A legacy vault
+     (including the testnet ID above) will fail the interface comparison against
+     the hardened Bóveda Wasm.**
    - If neither variable is set, prints an explicit message such as
      `Bóveda is not configured for this deployment (BOVEDA_CONTRACT_ID / BOVEDA_CONTRACT unset); skipping Bóveda verification.`
      and does **not** fail Bóveda verification (core contracts are still
      verified).
 
-Expected Bóveda line when deployed and matching:
+Expected Bóveda line when deployed and matching (script prints the logical
+`boveda.wasm` label even when it loaded `aibora_boveda.wasm`):
 
 ```text
 BOVEDA_CONTRACT_ID (C...) matches boveda.wasm on testnet.
@@ -115,7 +121,7 @@ verification error.
 
 1. Generate fresh credentials with `node scripts/boveda-setup.mjs`; keep the
    `USER_ACCESS_CODE` private and store only `BOVEDA_*` values in server env.
-2. Deploy `contracts/target/deploy/boveda.wasm` on the target network and call
+2. Deploy `contracts/target/deploy/aibora_boveda.wasm` on the target network and call
    `init(admin, token, code_hash, amount)` once with the emitted `CODE_HASH`
    (and cancel/recover any legacy vault first via `cancel(admin)`).
 3. Set frontend `VITE_BOVEDA_CONTRACT` (and the default in
@@ -124,4 +130,8 @@ verification error.
 4. Set backend `BOVEDA_CONTRACT_ID` to the new ID so deployment verification
    covers it.
 5. Run `node contracts/check-deployment.mjs` and confirm the Bóveda interface
-   matches `boveda.wasm`.
+   matches the local `aibora_boveda.wasm` (script prints `boveda.wasm` label).
+
+Also run `node contracts/verify-expected-interface.mjs --all --wasm-dir contracts/target/deploy`
+to verify the ProposalRegistry/PaymentSplitter Wasm specs (Bóveda is covered by
+`check-deployment.mjs` when configured).

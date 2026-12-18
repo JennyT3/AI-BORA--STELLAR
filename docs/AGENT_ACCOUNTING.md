@@ -157,3 +157,8 @@ logical payment through `record_payment`.
   event above. Rebuild/redeploy `AgentRegistry` and update any integration that
   invokes `record_payment` or decodes `AgentPaid` (no backend callers exist in
   this repository at the time of the change).
+- **Interface verification.** `contracts/expected-interfaces.json` currently
+  covers `ProposalRegistry` and `PaymentSplitter` (#152);
+  `contracts/check-deployment.mjs` compares the deployed AgentRegistry interface
+  against local `agent_registry.wasm` (with `AGENT_REGISTRY_CONTRACT` set), and
+  the contract tests assert the `record_payment`/`AgentPaid` signatures.

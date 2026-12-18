@@ -2,7 +2,7 @@
 
 `front/vercel.json` is the **single source of truth** for the production CSP. The policy is sent on every frontend deployment (production and Vercel previews) as the `Content-Security-Policy` response header.
 
-`front/index.html` intentionally has **no CSP `<meta>` tag**. Previously the meta tag and `front/vercel.json` shipped two divergent policies; the meta policy allowed `'unsafe-eval'` and stale third-party origins (Clerk, Cloudflare Turnstile, jsDelivr/unpkg, YouTube/Vimeo/Google Docs, etc.). Keeping only the Vercel header ensures there is exactly one enforced policy. Local `vite dev` and `vite preview` do not apply `vercel.json` headers, so CSP is verified on a deployed Vercel preview/production URL (see [Verification](#verification)).
+`front/index.html` intentionally has **no CSP `<meta>` tag**. Previously the meta tag and `front/vercel.json` shipped two divergent policies; the meta policy allowed `'unsafe-eval'` and stale third-party origins (Clerk, Cloudflare Turnstile, jsDelivr/unpkg, YouTube/Vimeo/Google Docs, etc.). Keeping only the Vercel header ensures there is exactly one enforced policy (issue #145). Local `vite dev` and `vite preview` do not apply `vercel.json` headers, so CSP is verified on a deployed Vercel preview/production URL (see [Verification](#verification)).
 
 ## Policy
 
@@ -153,7 +153,7 @@ grep -o '<script[^>]*>' front/dist/index.html
    The value must match `front/vercel.json` (single policy, no `unsafe-eval`, no Clerk/Cloudflare/CDN origins). Also check a deep link such as `/boveda` because headers apply to `/(.*)`.
 2. **Confirm no meta CSP is present:** in DevTools Elements, inspect `<head>` — only the Vercel response header should define CSP.
 3. **Wallet / Stellar checks (testnet build):**
-   - Open `/` with Freighter installed, connect, switch Freighter account/network, and refocus the tab: no CSP errors; balance and network indicators update.
+   - Open `/` with Freighter installed, connect, switch Freighter account/network, and refocus the tab: no CSP errors; balance and network indicators update. Verify **Disconnect** clears the address/network/balance and returns to the Connect button **without a page reload**, and switching to a mismatched Freighter network shows the warning with the expected network label. Verify an unfunded/404 or failing Horizon balance shows `Balance unavailable`/loading states instead of a stale value. The hook only reads public address/network/balance and requests signatures; it never handles seed phrases or secret keys.
    - Open `/boveda`, connect Freighter or Albedo (popup), and read vault state: Soroban RPC requests succeed with no CSP violation.
    - Run `/agent-x402-demo`: Horizon, Friendbot, and Soroban RPC requests succeed.
 4. **Firebase checks:**

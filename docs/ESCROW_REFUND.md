@@ -94,11 +94,18 @@ pub fn record_received_and_split(
 Existing functions remain for legacy/admin-funded flows:
 `create_payment`, `create_payment_with_bps`, `create_and_execute_split`,
 `create_and_execute_with_bps`, `execute_split`, `get_payment`, `get_status`,
-`payment_exists`, `extend_payment_ttl`, `get_payment_history`,
-`update_split_ratio`, `set_default_split_bps`, `get_default_split_bps`,
-`get_split_ratio`, `calculate_split`.
+`get_payment_status`, `payment_exists`, `extend_payment_ttl`,
+`get_payment_history`, `update_split_ratio`, `set_default_split_bps`,
+`get_default_split_bps`, `get_split_ratio`, `calculate_split`,
+`contract_version`, `contract_info`.
 
-`Payment` and `PaymentRecord` now include `payer_address`.
+`Payment` and `PaymentRecord` include `payer_address` and store `status` as the
+typed `PaymentStatus` enum (`Pending`/`Completed`/`Cancelled`); `get_status`
+stays the lowercase-string compatibility accessor while `get_payment_status`
+returns the typed enum. `contract_version()`/`contract_info()` return
+`ContractMetadata { name: "payment_splitter", version: "1.0.0" }`. The changed
+enum storage encoding requires a fresh deployment (legacy `status: String`
+records are not reused); see [CONTRACT_INTERFACES.md](CONTRACT_INTERFACES.md).
 
 `cancel_payment(admin, id)` still requires the contract admin and only works on a
 pending payment, deleting/reverting nothing else. The full `total_amount` is
@@ -196,5 +203,7 @@ link, and refreshes the list. Sales reps do not see the card.
   browser access to `used_payment_txs`.
 - Run validation with:
   - `cd contracts && cargo test --locked --workspace` (Rust 1.95.0 + `wasm32v1-none` pinned in `contracts/rust-toolchain.toml`; see [RUST_TOOLCHAIN.md](RUST_TOOLCHAIN.md))
+  - `node contracts/verify-expected-interface.mjs --all --wasm-dir contracts/target/deploy` after `stellar contract build --locked --out-dir target/deploy` (checks typed signatures/enums/metadata/events against `contracts/expected-interfaces.json`; see [CONTRACT_INTERFACES.md](CONTRACT_INTERFACES.md))
+  - `node contracts/check-deployment.mjs` with the deployed contract IDs (plus `BOVEDA_CONTRACT_ID`/`BOVEDA_CONTRACT` if Bóveda is part of the deployment; Bóveda uses `aibora_boveda.wasm`)
   - `npm --prefix back run lint && npm --prefix back test`
   - `npm --prefix front run lint && npm --prefix front run build`
