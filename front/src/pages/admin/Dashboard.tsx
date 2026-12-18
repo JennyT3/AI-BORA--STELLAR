@@ -1,5 +1,5 @@
 import { FileText, Users, Check, TrendingUp, Download } from "lucide-react";
-import { getStatusColorDashboard, getStatusLabelDashboard, getProposalStatusBadge } from "../../utils/labels";
+import { getStatusColorDashboard, getStatusLabelDashboard, getProposalStatusBadge } from "../../lib/labels";
 import { NewStatsCard } from "../../components/admin/NewStatsCard";
 import { WelcomeHero } from "../../components/admin/WelcomeHero";
 
@@ -24,23 +24,23 @@ export function Dashboard({ stats, proposals, requests, clients, onExport, onNew
       {/* Welcome Hero & Export */}
       <div style={{ position: 'relative', marginBottom: 40 }}>
         <WelcomeHero isMobile={isMobile} />
-        <button 
+        <button
           onClick={onExport}
-          style={{ 
-            position: 'absolute', 
-            top: 24, 
-            right: 24, 
-            padding: '12px 24px', 
-            borderRadius: 16, 
-            backgroundColor: '#fff', 
-            color: '#1b1c1b', 
-            border: '1px solid rgba(0,0,0,0.05)', 
-            fontWeight: 800, 
-            fontSize: 13, 
-            cursor: 'pointer', 
-            display: 'flex', 
-            alignItems: 'center', 
-            gap: 8, 
+          style={{
+            position: 'absolute',
+            top: 24,
+            right: 24,
+            padding: '12px 24px',
+            borderRadius: 16,
+            backgroundColor: '#fff',
+            color: '#1b1c1b',
+            border: '1px solid rgba(0,0,0,0.05)',
+            fontWeight: 800,
+            fontSize: 13,
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
             boxShadow: '0 4px 12px rgba(0,0,0,0.05)',
             zIndex: 20
           }}
@@ -50,42 +50,42 @@ export function Dashboard({ stats, proposals, requests, clients, onExport, onNew
       </div>
 
       {/* Stats Grid */}
-      <div style={{ 
-        display: "grid", 
-        gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, 1fr)", 
-        gap: isMobile ? 16 : 24, 
-        marginBottom: 40 
+      <div style={{
+        display: "grid",
+        gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, 1fr)",
+        gap: isMobile ? 16 : 24,
+        marginBottom: 40
       }}>
-        <NewStatsCard 
-          label="Proposals" 
-          value={stats.total.toLocaleString()} 
+        <NewStatsCard
+          label="Proposals"
+          value={stats.total.toLocaleString()}
           percentage={12.5}
           percentageColor="green"
           icon={<FileText size={20} />}
           iconColor="#F25C05"
           iconBg="rgba(242, 92, 5, 0.05)"
         />
-        <NewStatsCard 
-          label="Answered" 
-          value={stats.respondidas.toLocaleString()} 
+        <NewStatsCard
+          label="Answered"
+          value={stats.respondidas.toLocaleString()}
           percentage={8.2}
           percentageColor="green"
           icon={<TrendingUp size={20} />}
           iconColor="#3498DB"
           iconBg="rgba(52, 152, 219, 0.05)"
         />
-        <NewStatsCard 
-          label="Accepted" 
-          value={stats.aceitas.toLocaleString()} 
+        <NewStatsCard
+          label="Accepted"
+          value={stats.aceitas.toLocaleString()}
           percentage={-2.1}
           percentageColor="orange"
           icon={<Check size={20} />}
           iconColor="#10B981"
           iconBg="rgba(16, 185, 129, 0.05)"
         />
-        <NewStatsCard 
-          label="Clients" 
-          value={clientsActive.toLocaleString()} 
+        <NewStatsCard
+          label="Clients"
+          value={clientsActive.toLocaleString()}
           percentage={14.2}
           percentageColor="green"
           icon={<Users size={20} />}
@@ -95,14 +95,14 @@ export function Dashboard({ stats, proposals, requests, clients, onExport, onNew
       </div>
 
       {/* Quick actions - BIG BUTTONS */}
-      <div style={{ 
-        display: "grid", 
-        gridTemplateColumns: isMobile ? "1fr" : "repeat(2, 1fr)", 
-        gap: 20, 
-        marginBottom: 48 
+      <div style={{
+        display: "grid",
+        gridTemplateColumns: isMobile ? "1fr" : "repeat(2, 1fr)",
+        gap: 20,
+        marginBottom: 48
       }}>
-        <button 
-          onClick={onNewQuote} 
+        <button
+          onClick={onNewQuote}
           style={{ padding: "28px 32px", borderRadius: 20, background: "linear-gradient(135deg, #F25C05 0%, #F22283 100%)", color: "#fff", border: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: 20, fontSize: 18, fontWeight: 800, boxShadow: "0 8px 24px rgba(242,92,5,0.35)", transition: 'all 0.2s' }}
           onMouseEnter={e => e.currentTarget.style.transform = 'translateY(-4px)'}
           onMouseLeave={e => e.currentTarget.style.transform = 'translateY(0)'}
@@ -113,8 +113,8 @@ export function Dashboard({ stats, proposals, requests, clients, onExport, onNew
             <div style={{ fontSize: 13, opacity: 0.85 }}>Create PDF with Stellar hash</div>
           </div>
         </button>
-        <button 
-          onClick={onNewClient} 
+        <button
+          onClick={onNewClient}
           style={{ padding: "28px 32px", borderRadius: 20, background: "linear-gradient(135deg, #06b6d4 0%, #8b5cf6 100%)", color: "#fff", border: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: 20, fontSize: 18, fontWeight: 800, boxShadow: "0 8px 24px rgba(6,182,212,0.35)", transition: 'all 0.2s' }}
           onMouseEnter={e => e.currentTarget.style.transform = 'translateY(-4px)'}
           onMouseLeave={e => e.currentTarget.style.transform = 'translateY(0)'}
@@ -128,11 +128,11 @@ export function Dashboard({ stats, proposals, requests, clients, onExport, onNew
       </div>
 
       {/* Conversion Trend Chart */}
-      <div style={{ 
-        backgroundColor: "#ffffff", 
-        borderRadius: 24, 
-        padding: 32, 
-        marginBottom: 48, 
+      <div style={{
+        backgroundColor: "#ffffff",
+        borderRadius: 24,
+        padding: 32,
+        marginBottom: 48,
         boxShadow: "0px 20px 40px rgba(90, 65, 55, 0.04)",
         border: "1px solid rgba(0,0,0,0.02)"
       }}>
@@ -143,7 +143,7 @@ export function Dashboard({ stats, proposals, requests, clients, onExport, onNew
           </div>
           <span style={{ fontSize: 10, fontWeight: 900, color: "#F22283", background: "rgba(242, 34, 131, 0.1)", padding: "4px 10px", borderRadius: 100, letterSpacing: 1 }}>LIVE TRACKING</span>
         </div>
-        
+
         <div style={{ width: "100%", height: 200, position: "relative", marginTop: 40 }}>
           <svg width="100%" height="100%" viewBox="0 0 1000 200" preserveAspectRatio="none">
             <defs>
@@ -152,15 +152,15 @@ export function Dashboard({ stats, proposals, requests, clients, onExport, onNew
                 <stop offset="100%" stopColor="#F25C05" stopOpacity="0" />
               </linearGradient>
             </defs>
-            <path 
-              d="M0,150 Q150,160 250,120 T500,130 T750,110 T1000,80" 
-              fill="none" 
-              stroke="#F25C05" 
-              strokeWidth="3" 
+            <path
+              d="M0,150 Q150,160 250,120 T500,130 T750,110 T1000,80"
+              fill="none"
+              stroke="#F25C05"
+              strokeWidth="3"
             />
-            <path 
-              d="M0,150 Q150,160 250,120 T500,130 T750,110 T1000,80 L1000,200 L0,200 Z" 
-              fill="url(#chartGradient)" 
+            <path
+              d="M0,150 Q150,160 250,120 T500,130 T750,110 T1000,80 L1000,200 L0,200 Z"
+              fill="url(#chartGradient)"
             />
             {[0, 250, 500, 750, 1000].map((x, i) => {
               const y = [150, 120, 130, 110, 80][i];
@@ -182,8 +182,8 @@ export function Dashboard({ stats, proposals, requests, clients, onExport, onNew
           </div>
           <div style={{ display: "grid", gap: 12 }}>
             {requests.slice(0, 3).map(s => (
-              <div 
-                key={s.id} 
+              <div
+                key={s.id}
                 style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px", backgroundColor: "#fcf9f7", borderRadius: 16 }}
               >
                 <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
@@ -215,7 +215,7 @@ export function Dashboard({ stats, proposals, requests, clients, onExport, onNew
               return (
                 <button
                   type="button"
-                  key={p.id} 
+                  key={p.id}
                   aria-label={`View proposals for ${p.client || p.quoteNumber || 'client'}`}
                   onClick={() => onNavigate("proposals")}
                   style={{ display: "flex", justifyContent: "space-between", alignItems: "center", textAlign: "left", padding: "16px", backgroundColor: "#fcf9f7", borderRadius: 16, border: "none", cursor: 'pointer', transition: 'all 0.2s' }}

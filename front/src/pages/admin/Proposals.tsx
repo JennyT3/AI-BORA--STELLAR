@@ -1,4 +1,4 @@
-import { getStatusColor, getStatusLabel } from "../../utils/labels";
+import { getStatusColor, getStatusLabel } from "../../lib/labels";
 import { theme } from "../../styles/theme";
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
 

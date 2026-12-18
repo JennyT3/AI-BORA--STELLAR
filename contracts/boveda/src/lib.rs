@@ -1,10 +1,9 @@
 #![no_std]
-//! Bóveda AI BORA: holds a fixed amount of a token (native XLM) and releases it
-//! once, to whoever presents the code whose SHA-256 matches the stored hash.
 use soroban_sdk::{contract, contracterror, contractimpl, contracttype, panic_with_error, token, Address, Bytes, BytesN, Env};
 
 const TTL_THRESHOLD: u32 = 100_000;
 const TTL_EXTEND: u32 = 500_000;
+const MIN_CODE_LEN: u32 = 16;
 
 #[contracttype]
 #[derive(Clone)]
@@ -25,6 +24,7 @@ pub enum VaultError {
     InvalidAmount = 3,
     AlreadyClaimed = 4,
     WrongCode = 5,
+    CodeTooShort = 6,
 }
 
 #[contract]
@@ -32,6 +32,18 @@ pub struct Boveda;
 
 fn bump(env: &Env) {
     env.storage().instance().extend_ttl(TTL_THRESHOLD, TTL_EXTEND);
+}
+
+fn require_admin(env: &Env, caller: &Address) {
+    let admin: Address = env
+        .storage()
+        .instance()
+        .get(&DataKey::Admin)
+        .unwrap_or_else(|| panic_with_error!(env, VaultError::NotInitialized));
+    if &admin != caller {
+        panic_with_error!(env, VaultError::NotInitialized);
+    }
+    caller.require_auth();
 }
 
 fn get_token(env: &Env) -> Address {
@@ -63,8 +75,12 @@ impl Boveda {
     }
 
     /// Releases the whole vault to `recipient` if sha256(code) matches.
+    /// Code must be at least MIN_CODE_LEN bytes to prevent brute-force.
     pub fn claim(env: Env, recipient: Address, code: Bytes) -> i128 {
         recipient.require_auth();
+        if code.len() < MIN_CODE_LEN {
+            panic_with_error!(&env, VaultError::CodeTooShort);
+        }
         let st = env.storage().instance();
         let token = get_token(&env);
         let claimed: bool = st.get(&DataKey::Claimed).unwrap_or(false);
@@ -81,6 +97,28 @@ impl Boveda {
         token::Client::new(&env, &token).transfer(&env.current_contract_address(), &recipient, &amount);
         bump(&env);
         amount
+    }
+
+    /// Admin can cancel an unclaimed vault and recover the locked tokens.
+    pub fn cancel(env: Env, admin: Address) -> i128 {
+        require_admin(&env, &admin);
+        let st = env.storage().instance();
+        let claimed: bool = st.get(&DataKey::Claimed).unwrap_or(false);
+        if claimed {
+            panic_with_error!(&env, VaultError::AlreadyClaimed);
+        }
+        let token = get_token(&env);
+        let amount: i128 = st.get(&DataKey::Amount).unwrap();
+        st.set(&DataKey::Claimed, &true);
+        token::Client::new(&env, &token).transfer(&env.current_contract_address(), &admin, &amount);
+        bump(&env);
+        amount
+    }
+
+    /// Admin can extend the vault TTL to prevent expiry before it is claimed.
+    pub fn extend_ttl_vault(env: Env, admin: Address) {
+        require_admin(&env, &admin);
+        bump(&env);
     }
 
     pub fn balance(env: Env) -> i128 {

@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useLayoutEffect, useRef } from "react";
 import { Play, Clock, Eye, CheckCircle, Phone, Mail, MapPin, Building, Calendar, FileText, Check, Image, Video, Layout, Send, BarChart3, PenTool, Sparkles, User, ExternalLink, Trash2, Edit, AlignJustify, Grid, Search, Filter, Target, Download } from "lucide-react";
-import { getCategoryLabel } from "../../utils/labels";
+import { getCategoryLabel } from "../../lib/labels";
 import { listActiveSalesReps } from "../../services/salesReps";
 
 interface ClientsProps {
@@ -147,14 +147,14 @@ export function Clients({ clients, proposalLinks, salesReps, search, onSearchCha
       const matchesSource = filterSource === "all" || c.source === filterSource;
       const matchesResponse = filterResponse === "all" || (filterResponse === "pending" ? !c.response : c.response === filterResponse);
       const matchesSalesRep = filterSalesRep === "all" || c.salesRepId === filterSalesRep;
-      
+
       let matchesFecha = true;
       if (c.lastContactDate) {
         const fecha = c.lastContactDate.split('T')[0];
         if (filterDataDesde && fecha < filterDataDesde) matchesFecha = false;
         if (filterDataHasta && fecha > filterDataHasta) matchesFecha = false;
       }
-      
+
       return matchesSearch && matchesCategory && matchesSource && matchesResponse && matchesSalesRep && matchesFecha;
     }).sort((a, b) => {
       let comparison = 0;
@@ -260,10 +260,10 @@ export function Clients({ clients, proposalLinks, salesReps, search, onSearchCha
                   </span>
                   <button
                     aria-label={`Advance client stage. Current stage: ${currentStage.label}`}
-                    onClick={() => { 
-                      const currentIndex = PROCESSOS.findIndex(p => p.id === (selectedClient.stage || "started")); 
-                      const nextIndex = (currentIndex + 1) % PROCESSOS.length; 
-                      onUpdateStage(selectedClient.id, PROCESSOS[nextIndex].id); 
+                    onClick={() => {
+                      const currentIndex = PROCESSOS.findIndex(p => p.id === (selectedClient.stage || "started"));
+                      const nextIndex = (currentIndex + 1) % PROCESSOS.length;
+                      onUpdateStage(selectedClient.id, PROCESSOS[nextIndex].id);
                     }}
                     style={{ fontSize: 10, padding: '4px 12px', borderRadius: 100, fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, backgroundColor: '#f3f4f6', color: '#4b5563', border: 'none' }}
                   >
@@ -501,8 +501,8 @@ export function Clients({ clients, proposalLinks, salesReps, search, onSearchCha
           <p style={{ color: '#5a4137', marginTop: 12, fontSize: 15, fontWeight: 500 }}>{clients.length} contacts in the pipeline.</p>
         </div>
         <div style={{ display: 'flex', gap: 12 }}>
-          <button 
-            onClick={toggleViewMode} 
+          <button
+            onClick={toggleViewMode}
             style={{ padding: '16px', borderRadius: 16, backgroundColor: '#fff', border: '1px solid rgba(0,0,0,0.02)', boxShadow: '0 10px 25px rgba(0,0,0,0.02)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
             title={viewMode === 'cards' ? "Table view" : "Card view"}
           >
@@ -517,13 +517,13 @@ export function Clients({ clients, proposalLinks, salesReps, search, onSearchCha
         <div style={{ flex: '1 1 300px', backgroundColor: '#fff', borderRadius: 20, padding: '4px 16px', display: 'flex', alignItems: 'center', boxShadow: '0 4px 12px rgba(0,0,0,0.02)', border: '1px solid rgba(0,0,0,0.02)' }}>
           <Search size={18} color="#8e7165" />
           <input aria-label="Search clients" className="focus-visible:ring-2 focus-visible:ring-orange-600"
-            placeholder="Search by name, email, company, tax ID or phone…" 
-            value={search} 
-            onChange={(e) => onSearchChange(e.target.value)} 
-            style={{ width: '100%', border: 'none', padding: '14px', fontSize: 14, fontWeight: 600, outline: 'none', color: '#1b1c1b' }} 
+            placeholder="Search by name, email, company, tax ID or phone…"
+            value={search}
+            onChange={(e) => onSearchChange(e.target.value)}
+            style={{ width: '100%', border: 'none', padding: '14px', fontSize: 14, fontWeight: 600, outline: 'none', color: '#1b1c1b' }}
           />
         </div>
-        
+
         {/* Filtro Vendedor */}
         <div style={{ backgroundColor: '#fff', borderRadius: 20, padding: '4px 16px', display: 'flex', alignItems: 'center', boxShadow: '0 4px 12px rgba(0,0,0,0.02)', border: '1px solid rgba(0,0,0,0.02)', minWidth: 200 }}>
           <User size={18} color="#8e7165" />
@@ -532,7 +532,7 @@ export function Clients({ clients, proposalLinks, salesReps, search, onSearchCha
             {salesRepsList.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
           </select>
         </div>
-        
+
         {/* Filtro Categoria */}
         <div style={{ backgroundColor: '#fff', borderRadius: 20, padding: '4px 16px', display: 'flex', alignItems: 'center', boxShadow: '0 4px 12px rgba(0,0,0,0.02)', border: '1px solid rgba(0,0,0,0.02)' }}>
           <Filter size={18} color="#8e7165" />
@@ -543,7 +543,7 @@ export function Clients({ clients, proposalLinks, salesReps, search, onSearchCha
             <option value="curious">Curious</option>
           </select>
         </div>
-        
+
         {/* Filtro Ordenar */}
         <div style={{ backgroundColor: '#fff', borderRadius: 20, padding: '4px 16px', display: 'flex', alignItems: 'center', boxShadow: '0 4px 12px rgba(0,0,0,0.02)', border: '1px solid rgba(0,0,0,0.02)' }}>
           <BarChart3 size={18} color="#8e7165" />
@@ -552,15 +552,15 @@ export function Clients({ clients, proposalLinks, salesReps, search, onSearchCha
             <option value="name">Sort: Name</option>
           </select>
         </div>
-        
+
         <button aria-label={sortOrder === "asc" ? "Change ascending order to descending" : "Change descending order to ascending"}
-          onClick={() => onSortOrderChange(sortOrder === "asc" ? "desc" : "asc")} 
+          onClick={() => onSortOrderChange(sortOrder === "asc" ? "desc" : "asc")}
           style={{ padding: '14px 20px', borderRadius: 20, border: '1px solid rgba(0,0,0,0.02)', backgroundColor: '#fff', cursor: 'pointer', fontWeight: 800, color: '#F25C05', fontSize: 16, boxShadow: '0 4px 12px rgba(0,0,0,0.02)' }}
         >
           {sortOrder === "asc" ? "↑ ASC" : "↓ DESC"}
         </button>
       </div>
-      
+
       {/* Filtros de fecha */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginBottom: 24 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -572,7 +572,7 @@ export function Clients({ clients, proposalLinks, salesReps, search, onSearchCha
           <input aria-label="Filter to date" type="date" value={filterDataHasta} onChange={(e) => setFilterDataHasta(e.target.value)} style={{ padding: '10px 14px', borderRadius: 12, border: '1px solid #e5e7eb', fontSize: 13 }} />
         </div>
         <button onClick={() => { setFilterDataDesde(''); setFilterDataHasta(''); }} style={{ padding: '10px 14px', borderRadius: 12, border: '1px solid #e5e7eb', background: '#fff', fontSize: 12, fontWeight: 600, color: '#666', cursor: 'pointer' }}>Clear dates</button>
-        
+
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
           <button onClick={exportarExcelFiltered} style={{ padding: '10px 16px', borderRadius: 12, backgroundColor: '#10b981', color: '#fff', border: 'none', fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}>
             <Download size={14} /> Export filtered ({clientsFiltered.length})
@@ -618,7 +618,7 @@ export function Clients({ clients, proposalLinks, salesReps, search, onSearchCha
                 return (
                 <tr key={c.id} style={{ borderBottom: '1px solid #f3f4f6', transition: 'background 0.2s' }}>
                   <td style={{ padding: '12px 16px' }}>
-                    <button 
+                    <button
                       ref={element => trackClientButton(c.id, element)}
                       aria-label={`Open client record for ${c.name}`}
                       onClick={() => onSelectClient(c)}
@@ -701,18 +701,18 @@ export function Clients({ clients, proposalLinks, salesReps, search, onSearchCha
                   </td>
                   <td style={{ padding: '12px 16px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                     <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
-                      <button 
+                      <button
                         aria-label={`Edit client ${c.name}`}
-                        onClick={(e) => { e.stopPropagation(); onEdit(c); }} 
-                        title="Edit" 
+                        onClick={(e) => { e.stopPropagation(); onEdit(c); }}
+                        title="Edit"
                         style={{ padding: '6px 10px', borderRadius: 6, backgroundColor: '#3b82f6', color: '#fff', border: 'none', cursor: 'pointer', fontSize: 11, fontWeight: 600 }}
                       >
                         Edit
                       </button>
-                      <button 
+                      <button
                         aria-label={`Delete client ${c.name}`}
-                        onClick={(e) => { e.stopPropagation(); if (confirm('Delete this client?')) onDelete(c.id); }} 
-                        title="Delete" 
+                        onClick={(e) => { e.stopPropagation(); if (confirm('Delete this client?')) onDelete(c.id); }}
+                        title="Delete"
                         style={{ padding: '6px 10px', borderRadius: 6, backgroundColor: '#ef4444', color: '#fff', border: 'none', cursor: 'pointer', fontSize: 11, fontWeight: 600 }}
                       >
                         Delete
@@ -730,8 +730,8 @@ export function Clients({ clients, proposalLinks, salesReps, search, onSearchCha
           const proceso = getStageInfo(c.stage || "started");
           const StageIcon = proceso.icon;
           return (
-            <div 
-              key={`${c.id}-${i}`} 
+            <div
+              key={`${c.id}-${i}`}
               onClick={() => onSelectClient(c)}
               style={{ position: 'relative', backgroundColor: '#fff', borderRadius: 24, padding: 24, display: 'flex', flexDirection: isMobile ? 'column' : 'row', alignItems: 'center', gap: 24, boxShadow: '0 4px 20px rgba(0,0,0,0.02)', border: '1px solid rgba(0,0,0,0.02)', cursor: 'pointer', transition: 'all 0.3s ease', overflow: 'hidden' }}
               onMouseEnter={e => e.currentTarget.style.transform = 'translateY(-2px)'}
@@ -778,7 +778,7 @@ export function Clients({ clients, proposalLinks, salesReps, search, onSearchCha
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, width: isMobile ? '100%' : 'auto' }}>
                 {!c.proposalId && (
-                  <button 
+                  <button
                     aria-label={`Create proposal for ${c.name}`}
                     onClick={(e) => { e.stopPropagation(); window.open(`/admin/quote?client=${c.id}`, '_blank'); }}
                     style={{ flex: 1, padding: '12px 16px', borderRadius: 12, backgroundColor: '#F25C05', color: '#fff', border: 'none', fontSize: 12, fontWeight: 800, cursor: 'pointer' }}
@@ -786,7 +786,7 @@ export function Clients({ clients, proposalLinks, salesReps, search, onSearchCha
                     + Proposal
                   </button>
                 )}
-                <button 
+                <button
                   ref={element => trackClientButton(c.id, element)}
                   aria-label={`Manage client ${c.name}`}
                   onClick={(e) => { e.stopPropagation(); onSelectClient(c); }}
@@ -794,14 +794,14 @@ export function Clients({ clients, proposalLinks, salesReps, search, onSearchCha
                 >
                   Manage
                 </button>
-                <button 
+                <button
                   aria-label={`Edit client ${c.name}`}
                   onClick={(e) => { e.stopPropagation(); onEdit(c); }}
                   style={{ width: 44, height: 44, borderRadius: 12, backgroundColor: '#fcf9f7', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                 >
                   <Edit size={18} color="#F25C05" />
                 </button>
-                <button 
+                <button
                   aria-label={`Delete client ${c.name}`}
                   onClick={(e) => { e.stopPropagation(); if(confirm("Delete this client?")) onDelete(c.id); }}
                   style={{ width: 44, height: 44, borderRadius: 12, backgroundColor: 'rgba(220, 38, 38, 0.05)', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}

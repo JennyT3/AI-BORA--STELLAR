@@ -1,6 +1,3 @@
-import { theme } from "../styles/theme";
-
-/** Display helpers: comparison values match persisted Firestore fields. */
 export const getStatusColor = (p: { response?: string; sentAt?: string }): string => {
   if (p.response === "yes") return "#10B981";
   if (p.response === "not") return "#DC2626";
@@ -18,9 +15,9 @@ export const getStatusLabel = (p: { response?: string; sentAt?: string }): strin
 };
 
 export const getStatusColorDashboard = (status: string): string => {
-  if (status === "pending") return theme.colors.accent.primary;
+  if (status === "pending") return "#F25C05";
   if (status === "em-analise") return "#3498DB";
-  return theme.colors.status.success;
+  return "#10B981";
 };
 
 export const getStatusLabelDashboard = (status: string): string => {

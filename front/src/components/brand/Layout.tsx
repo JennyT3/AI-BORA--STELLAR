@@ -76,19 +76,36 @@ export function Nav() {
           <span className="ab-net" title="All activity runs on the Stellar test network">Stellar Testnet</span>
           <Link className="ab-btn ab-btn-primary ab-btn-sm" href="/agent-x402-demo">Try the demo</Link>
           {freighter.connected && freighter.publicKey ? (
-            <span className="ab-wallet-chip" title={freighter.publicKey}>
+            <button
+              className="ab-wallet-chip"
+              title={`${freighter.publicKey} · Click to disconnect`}
+              onClick={() => window.location.reload()}
+              aria-label={`Wallet connected: ${freighter.publicKey}. Click to disconnect.`}
+            >
               <Wallet size={13} />
               {shortAddr(freighter.publicKey, 6)}
-            </span>
+            </button>
+          ) : !freighter.installed && !freighter.loading ? (
+            <a
+              className="ab-btn ab-btn-secondary ab-btn-sm ab-wallet-btn"
+              href="https://www.freighter.app"
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Install Freighter to connect a Stellar wallet"
+            >
+              <Wallet size={13} />
+              Install wallet
+            </a>
           ) : (
             <button
               className="ab-btn ab-btn-secondary ab-btn-sm ab-wallet-btn"
               onClick={() => void freighter.requestAccess()}
               disabled={freighter.loading}
-              title={freighter.installed ? 'Connect Freighter wallet' : 'Freighter extension not detected'}
+              aria-busy={freighter.loading}
+              title="Connect Freighter wallet"
             >
               <Wallet size={13} />
-              {freighter.loading ? '…' : 'Connect wallet'}
+              {freighter.loading ? 'Connecting…' : 'Connect wallet'}
             </button>
           )}
         </nav>

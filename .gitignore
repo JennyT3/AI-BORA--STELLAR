@@ -43,3 +43,4 @@ test_snapshots/
 # Firebase emulator logs (expose local paths)
 firestore-debug.log
 ui-debug.log
+.env*.local
