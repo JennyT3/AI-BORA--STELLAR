@@ -1,0 +1,57 @@
+# CI Deployment Hardening (Vercel)
+
+This document covers the production deploy job in `.github/workflows/ci.yml`
+(issue #129).
+
+## Pinned Vercel CLI
+
+- The CLI is pinned to an exact version in root `package.json` devDependencies:
+  `"vercel": "69.5.0"` (matching lockfile entry `69.5.0`).
+- CI runs `npm ci` at the repository root and invokes the local binary with
+  `npx --no-install vercel ...`; `@latest` is no longer installed globally.
+- `.github/dependabot.yml` already tracks npm dependencies in the root
+  directory (`directories: ["/", ...]`), so Dependabot can propose Vercel CLI
+  version bumps. Because the pin is exact, bump it intentionally.
+- **Quarterly review:** confirm the pinned Vercel CLI version (e.g. every
+  quarter), update it with:
+
+  ```bash
+  npm install --package-lock-only --ignore-scripts --save-dev --save-exact vercel@<version>
+  ```
+
+  Verify `package.json` and `package-lock.json`, then run the deploy workflow
+  on `main` (or a test branch) so the post-deploy smoke tests validate the new
+  CLI.
+
+## Required GitHub repository secrets
+
+The deploy job checks these secrets before doing anything and fails non-zero if
+any is missing or empty:
+
+| Secret | Used for |
+|---|---|
+| `VERCEL_TOKEN` | Vercel authentication |
+| `VERCEL_ORG_ID` | Vercel team/org scope |
+| `VERCEL_FRONT_PROJECT_ID` | Frontend project (`VERCEL_PROJECT_ID` env) |
+| `VERCEL_BACK_PROJECT_ID` | Backend project (`VERCEL_PROJECT_ID` env) |
+
+These values **must be configured in GitHub**: repository **Settings → Secrets
+and variables → Actions → Repository secrets**. They cannot be created from
+code or committed to this repository. Use the existing front/back project IDs;
+no secret is renamed.
+
+## Deploy behavior
+
+- The `deploy` job only runs on pushes to `main` and still `needs` all CI jobs
+  (`gitleaks`, `lint-front`, `lint-back`, `firestore-rules`, `lint-ai`,
+  `contracts`).
+- `scripts/vercel-deploy-prod.sh` runs `npx --no-install vercel deploy --prod
+  --yes --token "$VERCEL_TOKEN"` in `front/` and `back/`, captures the output,
+  extracts the last `https://*.vercel.app` deployment URL, and fails if no URL
+  can be parsed.
+- `scripts/vercel-smoke-test.sh` polls the deployed URL for up to 60 seconds
+  (retrying propagation failures):
+  - front: `GET <deployed-front-url>/` must return HTTP 200;
+  - back: `GET <deployed-back-url>/api/ping` must return HTTP 200.
+- Any missing credential, deploy failure, unparseable URL, or non-200 smoke
+  test exits non-zero, so the workflow cannot report a false green deployment.

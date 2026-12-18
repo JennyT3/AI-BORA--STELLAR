@@ -15,3 +15,18 @@ repos:
       - id: check-toml
       - id: end-of-file-fixer
       - id: trailing-whitespace
+
+  # Commit quality checks shared with .githooks/ (see docs/COMMIT_QUALITY.md)
+  - repo: local
+    hooks:
+      - id: commit-quality-staged
+        name: Commit quality (non-generated staged changes, no merge commit)
+        entry: scripts/commit-quality.sh --staged
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: commit-quality-message
+        name: Commit quality (descriptive non-merge commit message)
+        entry: scripts/commit-quality.sh --message-file
+        language: system
+        stages: [commit-msg]

@@ -159,22 +159,65 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
 
-      - name: Install Vercel CLI
-        run: npm install -g vercel@latest
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Verify pinned Vercel CLI
+        run: |
+          set -euo pipefail
+          expected="$(node -p "require('./package.json').devDependencies.vercel")"
+          actual="$(npx --no-install vercel --version)"
+          echo "Pinned Vercel CLI: $actual (package.json: $expected)"
+          if ! printf '%s\n' "$actual" | grep -Fq "$expected"; then
+            echo "::error::Vercel CLI version mismatch: expected $expected but got $actual" >&2
+            exit 1
+          fi
+
+      - name: Validate Vercel credentials
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_FRONT_PROJECT_ID: ${{ secrets.VERCEL_FRONT_PROJECT_ID }}
+          VERCEL_BACK_PROJECT_ID: ${{ secrets.VERCEL_BACK_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for name in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_FRONT_PROJECT_ID VERCEL_BACK_PROJECT_ID; do
+            if [ -z "$(printenv "$name" 2>/dev/null || true)" ]; then
+              echo "::error::$name is missing or empty. Configure it under Settings > Secrets and variables > Actions." >&2
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "Refusing to deploy without required Vercel credentials." >&2
+            exit 1
+          fi
 
       - name: Deploy front to production
         working-directory: front
-        run: vercel --prod --yes
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_FRONT_PROJECT_ID }}
+        run: |
+          "$GITHUB_WORKSPACE/scripts/vercel-deploy-prod.sh" "$RUNNER_TEMP/front-url.txt"
+
+      - name: Smoke test front deployment
+        run: |
+          "$GITHUB_WORKSPACE/scripts/vercel-smoke-test.sh" "$(cat "$RUNNER_TEMP/front-url.txt")"
 
       - name: Deploy back to production
         working-directory: back
-        run: vercel --prod --yes
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_BACK_PROJECT_ID }}
+        run: |
+          "$GITHUB_WORKSPACE/scripts/vercel-deploy-prod.sh" "$RUNNER_TEMP/back-url.txt"
+
+      - name: Smoke test back deployment (/api/ping)
+        run: |
+          "$GITHUB_WORKSPACE/scripts/vercel-smoke-test.sh" "$(cat "$RUNNER_TEMP/back-url.txt")" /api/ping
