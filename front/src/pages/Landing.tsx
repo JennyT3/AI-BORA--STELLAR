@@ -69,8 +69,8 @@ export default function Landing() {
 
   useEffect(() => {
     let alive = true;
-    fetchVendorPayments(8)
-      .then(p => { if (alive) setPayments(p); })
+    fetchVendorPayments(16)
+      .then(p => { if (alive) setPayments(p.filter(x => x.serviceId !== null).slice(0, 8)); })
       .catch(() => { if (alive) setLoadError(true); });
     return () => { alive = false; };
   }, []);
