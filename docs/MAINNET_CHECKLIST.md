@@ -1,154 +1,178 @@
 # AI BORA — Mainnet Deployment Checklist (#131 / #125)
 
 > **CURRENT STATUS: NOT PERFORMED — MAINNET DEPLOYMENT IS BLOCKED.**
-> No AI BORA contracts are deployed on Stellar mainnet yet. The three contract addresses in `README.md` are **testnet** only, and mainnet deployment is blocked on:
-> 1. merge/verification of **#120** (configurable split ratio), **#121** (admin-claim auth hardening), **#125** (`STELLAR_NETWORK` mainnet switch), and the rest of **#120–#129** (closed or signed risk acceptance);
-> 2. provisioning and funding a **mainnet deployer wallet** with mainnet XLM, plus dedicated mainnet admin/vendor keypairs;
-> 3. confirmation of Circle's official mainnet USDC issuer/SAC and mainnet Horizon/Soroban RPC configuration.
+> No AI BORA contracts are deployed on Stellar mainnet yet. The contract addresses in `README.md` are **testnet** and predate the current source ABI. The hardening/code changes for **#120–#129, #139, #143** are merged in the working tree, but mainnet deployment remains blocked on:
+> 1. rebuilding/redeploying the release contracts with the new ABIs (`PaymentSplitter(admin, split_bps)`, received-payment escrow/refund functions, AgentRegistry id-based API, Bóveda ≥32-byte voucher/off-chain scrypt flow) and verifying interfaces;
+> 2. provisioning and funding a **mainnet deployer wallet** with mainnet XLM, plus dedicated mainnet vendor/admin keypairs;
+> 3. confirmation of Circle’s official mainnet USDC issuer/SAC and mainnet Horizon/Soroban RPC configuration;
+> 4. configuring and verifying monitoring/alerts and completing Jenny’s security review;
+> 5. external verification of CI secrets/workflows and a successful real mainnet end-to-end payment.
 >
 > Do not check the boxes below until the corresponding action has actually been executed and verified on mainnet. Record transaction hashes, addresses, operators, and dates as evidence.
 
-Related: [Architecture](ARCHITECTURE.md) · [Threat model](THREAT_MODEL.md) · [Milestones](MILESTONES.md) · [../README.md](../README.md) · issues **#131**, **#125**, **#120**, **#121**
+Related: [Architecture](ARCHITECTURE.md) · [Threat model](THREAT_MODEL.md) · [Network config](NETWORK_CONFIG.md) · [Escrow/refund](ESCROW_REFUND.md) · [Exchange rate](EXCHANGE_RATE.md) · [Bóveda migration](BOVEDA_MIGRATION.md) · [CI deploy](CI_DEPLOY.md) · [Milestones](MILESTONES.md) · [../README.md](../README.md) · issues **#131**, **#125**, **#120**, **#121**
 
 ## 1. Prerequisites (code, security, and environment gates)
 
 ### 1.1 Code and security gates
 
-- [ ] **#125 — single network switch implemented and merged.**
-  - One `STELLAR_NETWORK` env var (`testnet` | `mainnet`) drives Horizon URL, Soroban RPC URL, network passphrase, explorer URLs, and contract config across `back/`, `front/`, and `ai/`.
-  - No testnet URLs/passphrases remain hardcoded in production code paths; frontend `contracts.ts`/`ai/agent.ts`/backend endpoints read network from config.
-  - When `STELLAR_NETWORK=mainnet`, missing mainnet contract IDs fail fast (no silent fallback to testnet addresses).
-  - Friendbot calls are gated to testnet-only and throw/disable on mainnet.
-  - CI/build behavior defined: testnet build vs mainnet production build (e.g., Vercel production env includes mainnet values; staging/testnet build separate).
-  - Re-verify exact env var names in code after #125 merges (`STELLAR_NETWORK` in backend/AI; build-time `VITE_*` or injected equivalent for Vite frontend) and update this checklist/README if they differ.
+- [ ] **#125 — single network switch verified for production.**
+  - `STELLAR_NETWORK` (backend/AI) and `VITE_STELLAR_NETWORK` (frontend, fallback `STELLAR_NETWORK` build define) accept only `testnet` (default) or `mainnet`; invalid values fail fast. See [NETWORK_CONFIG.md](NETWORK_CONFIG.md).
+  - Backend `back/api/_lib/stellarNetwork.ts` drives Horizon `https://horizon.stellar.org`, Soroban RPC `https://soroban.stellar.org`, passphrase `Public Global Stellar Network ; September 2015`, mainnet explorer (`https://stellar.expert/explorer/public`), and mainnet default USDC issuer on mainnet; no production code path falls back to testnet on mainnet.
+  - Frontend `front/src/config/network.ts` + `contracts.ts` + `boveda.ts`: when `VITE_STELLAR_NETWORK=mainnet`, **`VITE_PROPOSAL_REGISTRY_CONTRACT`, `VITE_AGENT_REGISTRY_CONTRACT`, `VITE_PAYMENT_SPLITTER_CONTRACT`, and `VITE_BOVEDA_CONTRACT` are required and validated as `C...` contract IDs**; the build throws a descriptive error if missing/invalid (no silent testnet fallback). `VITE_USDC_ISSUER` is optional (mainnet Circle default); set `VITE_VENDOR_PUBLIC` explicitly.
+  - Friendbot calls go through `assertTestnet()` / `getFriendbotUrl()` and throw before any network call on mainnet (backend, frontend demo, `ai/agent.ts`). The browser `/agent-x402-demo` is testnet-only and fails cleanly on mainnet.
+  - Verify production env/build wiring in Vercel (testnet vs mainnet build env separated); re-check exact env names in code/docs if changed.
 - [ ] **#121 — `set-admin-claim` hardened and verified.**
-  - Second factor required (caller holds valid admin Firebase ID token), bootstrap path is a documented one-time server-side CLI call (not an open endpoint); rate limit (3 req/hour/IP) + shared Firestore rate limit; calls written to Firestore `audit_logs`; no self-demotion; tests cover unauthorized claim attempt. See [THREAT_MODEL.md](THREAT_MODEL.md) T2/T3.
-- [ ] **#120 — configurable split ratio implemented and verified.**
-  - `split_bps` added to constructor and stored per payment; `set_default_split_bps(admin, bps)` affects only future payments; tests confirm bps=7000 reproduces current 70/30 behavior; frontend/backend pass the configured rate to `PaymentSplitter`; update the deploy command below if constructor arguments changed.
-- [ ] **Remaining audit items #122–#129 closed or explicitly risk-accepted in writing by Jenny** (Firestore salesRep rules, EUR→USDC conversion #124, vendor/escrow path #123, magic-link fragment/5-min #127, Bóveda hardening #128, CI Vercel pinning/credentials #129). At minimum, no Critical/High issue may be open without documented acceptance.
+  - Implemented: requires BOTH `INTERNAL_API_KEY` (`x-api-key`) AND a valid Firebase ID token whose server-assigned role is already `admin`; 3 requests/hour/IP using in-memory + shared Firestore limiters; every call (success/failure) written to Firestore `audit_logs`; blocks self-demotion; `force:true` required for role conflict; disabled `503` if key unset. First admin is a documented one-time server-side CLI call: `node back/scripts/bootstrap-admin.mjs <email|--uid>` ([ADMIN_BOOTSTRAP.md](ADMIN_BOOTSTRAP.md)); no open bootstrap endpoint. Verify bootstrap and role assignment against production Firebase before launch; review `audit_logs`. See [THREAT_MODEL.md](THREAT_MODEL.md) T2/T3.
+- [ ] **#120 — configurable split ratio deployed with new constructor.**
+  - Implemented in source: `PaymentSplitter.__constructor(env, admin, split_bps)` (validate 1..9999; deploy with approved bps, e.g. `7000`), `Payment.split_bps` captured per payment (`PaymentRecord` includes it), `create_payment_with_bps`, `create_and_execute_with_bps`, `update_split_ratio(admin, company_bps, collaborator_bps)` (sum 10000), `set_default_split_bps(admin, bps)`, `get_default_split_bps`, `get_split_ratio`, updated `calculate_split(total, split_bps)`; updates affect future payments only. Tests verify bps=7000 reproduces old behavior and ratio-update-next-payment-only. Note production checkout uses the deployed default and the backend split reconciliation response reports 70/30; there is no admin UI/route to change bps yet.
+- [ ] **Remaining audit items #122–#129 closed/verified for production** (implemented in source; verify deployment/ops evidence):
+  - #122 Firestore `salesRep` scoping + invoice update restrictions; #126 commission writes admin-only with paid approval metadata; emulator tests in CI.
+  - #123 client USDC escrow via SAC transfer to `PaymentSplitter` + `record_received_and_split` + admin refund API/UI calling `cancel_payment` refunding stored payer; deployment must use new ABI ([ESCROW_REFUND.md](ESCROW_REFUND.md)).
+  - #124 EUR→USDC conversion via `/api/exchange-rate` (Coinbase spot, stored `amountEUR`/`amountUSDC`/`exchangeRate`/`rateTimestamp`/`rateSource`, live 2% drift check at checkout/payment, both amounts UI, legacy USD 1:1) ([EXCHANGE_RATE.md](EXCHANGE_RATE.md)).
+  - #127 magic-link token in URL fragment with 5-minute TTL, single-use/401, legacy path removed ([MAGIC_LINK_AUDIT.md](MAGIC_LINK_AUDIT.md)); historical logs/analytics audit manual.
+  - #128 Bóveda off-chain scrypt verification/rate-limit/audit + high-entropy voucher (`≥32` bytes contract preimage) + legacy vault migration/redeploy ([BOVEDA_MIGRATION.md](BOVEDA_MIGRATION.md)); deployed testnet Bóveda is legacy.
+  - #129 pinned Vercel CLI `69.5.0` + credential preflight + post-deploy smoke tests ([CI_DEPLOY.md](CI_DEPLOY.md)); configure GitHub repo secrets and verify workflow on `main`.
+  - #139/#143 x402 provider + browser exchange log/content + CLI implemented ([X402_PROTOCOL.md](X402_PROTOCOL.md)); manual browser/CLI verification still pending.
+  - No Critical/High issue may remain open/unaccepted in writing by Jenny; document risk acceptance for any residual (e.g., admin key attestation T25, monitoring not yet configured).
 - [ ] **Contract release build verified.**
-  - `cargo test --locked --workspace --manifest-path contracts/Cargo.toml` passes (0 failures, all contract suites).
-  - `stellar contract build` (or `cargo build --release --target wasm32-unknown-unknown` per toolchain) succeeds with `overflow-checks = true`, optimization, and reproducible lockfile; inspect generated WASM hashes and record them.
-  - `node contracts/check-deployment.mjs` is made mainnet-aware (current script compares against `--network testnet` and hardcoded local wasm paths; do not run it unchanged for mainnet) or replace with explicit mainnet `stellar contract info interface` checks in section 4.
-- [ ] **CI green on the release commit** — gitleaks, front lint/build, back lint/tests, Firestore rules emulator tests, AI lint, contract tests; Vercel CLI pinned and credentials configured (#129).
-- [ ] **Security review sign-off by Jenny** on this checklist and `docs/THREAT_MODEL.md` completed (pending).
+  - `cargo test --locked --workspace --manifest-path contracts/Cargo.toml` passes (currently 52 tests: 24 `payment_splitter`, 14 `agent_registry`, 9 `boveda`, 5 `proposal_registry`; re-run on release commit).
+  - `stellar contract build` succeeds with `overflow-checks = true`, optimization, reproducible lockfile; inspect generated WASM hashes and record them (`contracts/target/deploy/*.wasm`).
+  - `node contracts/check-deployment.mjs` honors `STELLAR_NETWORK=mainnet` and compares local WASM interfaces for the three core contracts (not Bóveda); confirm it passes on mainnet after deployment or run the explicit `stellar contract info interface` checks in section 2.
+- [ ] **CI green on the release commit** — gitleaks, front lint/build, back lint + unit/stellar/local tests and Firestore emulator rules tests, AI lint, contract tests; commit-quality workflow; Vercel CLI pinned and GitHub secrets configured (#129). Note local last counts: contracts 52, backend 47 unit + 30 stellar + 6 local + 39 emulator; re-run in CI.
+- [ ] **Security review sign-off by Jenny** on this checklist, [THREAT_MODEL.md](THREAT_MODEL.md), and [ARCHITECTURE.md](ARCHITECTURE.md) completed (pending).
 
 ### 1.2 Mainnet keys, wallets, and protocol values
 
-- [ ] **Mainnet deployer wallet funded** with enough mainnet XLM to deploy 3 contracts and pay Soroban resource/upload fees, plus a safety buffer. Preferred: hardware wallet/multisig, not stored in the repo or frontend. Record public key only.
-- [ ] **Mainnet vendor/admin keypair** generated (`VENDOR_SECRET`/`VENDOR_PUBLIC`) and funded with mainnet XLM for transaction fees; vendor account has the correct USDC trustline/config needed for receiving mainnet USDC. Keep secret in a secrets manager/Vercel server env only.
-- [ ] **Mainnet proposal/agent admin keys** generated as needed (`STELLAR_ADMIN_SECRET`/`STELLAR_ADMIN_PUBLIC` for proposal anchoring; `AGENT_ADMIN_PUBLIC`/key for AgentRegistry admin). Decide separation of duties (recommended: distinct keys from deployer and vendor); never commit seeds.
+- [ ] **Mainnet deployer wallet funded** with enough mainnet XLM to deploy contracts (3 core + optional Bóveda) and pay Soroban resource/upload fees, plus buffer. Preferred hardware wallet/multisig, not in repo/frontend; record public key only.
+- [ ] **Mainnet vendor/admin keypair** generated (`VENDOR_SECRET`/`VENDOR_PUBLIC`) and funded with mainnet XLM for fees; vendor account has the correct mainnet USDC trustline/config. Keep secret in a secrets manager/Vercel server env only. Vendor is deployed `PaymentSplitter` admin and signs `record_received_and_split`/`record_received_payment`/`cancel_payment`; client escrow stays in the contract, not this account.
+- [ ] **Mainnet proposal/agent admin keys** generated as needed (`STELLAR_ADMIN_SECRET`/`STELLAR_ADMIN_PUBLIC` for proposal anchoring; `AGENT_ADMIN_PUBLIC`/key for AgentRegistry admin). Prefer separation of duties (distinct keys from deployer/vendor); never commit seeds.
+- [ ] **Mainnet Bóveda setup (if deploying Bóveda):** run `node scripts/boveda-setup.mjs` in a secure environment; deliver `USER_ACCESS_CODE` out-of-band and store `BOVEDA_CODE_SALT`, `BOVEDA_CODE_SCRYPT_HASH`, `BOVEDA_VOUCHER_SECRET` only in backend env; use emitted `CODE_HASH` to initialize a fresh hardened vault on mainnet. Recover/cancel any legacy vaults first. See [BOVEDA_MIGRATION.md](BOVEDA_MIGRATION.md).
 - [ ] **Mainnet network values confirmed from official Stellar/Circle sources** (do not reuse testnet values):
-  - Mainnet network passphrase: `Public Global Stellar Network ; September 2015`
-  - Mainnet Horizon and Soroban RPC endpoints per #125 configuration (e.g., official Stellar mainnet Horizon and a mainnet Soroban RPC provider); verify availability and credentials.
-  - **Official Circle USDC mainnet issuer** and its Stellar Asset Contract (SAC) ID for `USDC_CONTRACT_ID`; verify the issuer on Stellar Expert/Circle docs before setting `USDC_ISSUER`/`USDC_CONTRACT_ID`.
-  - Verify `verifySplitDeployment` / split deployment checks support the mainnet passphrase/asset SAC (not hardcoded `Networks.TESTNET`).
-- [ ] **Production Firebase project/config** ready (Firestore rules deployed, Auth providers/passkeys configured with production `WEBAUTHN_ORIGIN`/`APP_URL`, service account key in Vercel).
+  - Mainnet network passphrase: `Public Global Stellar Network ; September 2015`.
+  - Mainnet Horizon `https://horizon.stellar.org` and Soroban RPC `https://soroban.stellar.org` per `back/api/_lib/stellarNetwork.ts` / `front/src/config/network.ts` (verify availability/reliability; update config/providers if using a dedicated RPC).
+  - **Official Circle USDC mainnet issuer** (network default in code `GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN`; verify against Circle/Stellar docs) and its canonical Soroban Asset Contract (SAC) ID for `USDC_CONTRACT_ID`. `verifySplitDeployment` derives the expected SAC from `USDC` + `USDC_ISSUER` on `NETWORK_PASSPHRASE` and requires equality, so `USDC_CONTRACT_ID` must be the mainnet SAC.
+  - Verify `back/api/_lib/stellarNetwork.ts` / `splitDeployment.ts` use the mainnet passphrase/asset SAC (testnet is not hardcoded in production paths).
+- [ ] **Production Firebase project/config** ready (Firestore rules deployed via `firebase deploy --only firestore:rules` or reviewed deployment process, Auth providers/passkeys configured with production `WEBAUTHN_ORIGIN`/`APP_URL`, service account key in Vercel env).
 - [ ] **Pollar mainnet configuration** confirmed (production publishable key `VITE_POLLAR_PUBLIC_KEY` and server key `POLLAR_SECRET_KEY`; supported mainnet USDC off-ramp flows verified with Pollar).
-- [ ] **Resend/email** production domain/API key configured; `ALLOWED_ORIGINS`, `APP_URL`, `INTERNAL_API_KEY` (fresh `openssl rand -hex 32`), and all Vercel env values prepared in a secure change record.
-- [ ] **Backup/rollback plan** agreed: previous production deployment identified; contract deployment plan includes recording admin keys and verifying each step; incident contacts (`geral@aibora.pt`) and pause/cancel procedure reviewed (no global pause exists; `cancel_payment` is per pending payment).
+- [ ] **Resend/email** production domain/API key configured; `ALLOWED_ORIGINS`, `APP_URL`, fresh `INTERNAL_API_KEY` (`openssl rand -hex 32`), `BOVEDA_*` (if applicable), and all Vercel env values prepared in a secure change record.
+- [ ] **Backup/rollback plan** agreed: previous production deployment identified; contract deployment records admin keys and verification steps; incident contacts (`geral@aibora.pt`) and cancel/refund procedure reviewed (no global pause; `cancel_payment` refunds stored payer; mainnet multisig/hardware key recommended).
 
-## 2. Deployment commands (all 3 core contracts)
+## 2. Deployment commands (all 3 core contracts + optional Bóveda)
 
-Run from repository root with `stellar` CLI configured. **Never paste secrets into shell history on shared machines**; use secure key storage / environment injection. Adjust constructor args if **#120** adds `split_bps` (shown in brackets below).
+Run from repository root with `stellar` CLI configured. **Never paste secrets into shell history on shared machines**; use secure key storage/environment injection. The current source constructors are `ProposalRegistry(admin)`, `PaymentSplitter(admin, split_bps)`, `AgentRegistry(admin)`. Use an approved `SPLIT_BPS` (default 7000 = 70/30).
 
 ```bash
 # 1. Build and test (from repo root)
-rustup target add wasm32v1-none   # match the toolchain/Cargo target used by the release branch
+rustup target add wasm32v1-none
 cargo test --locked --workspace --manifest-path contracts/Cargo.toml
 
-# Recommended Soroban build (verify WASM output names in contracts/target/deploy)
+# Build release WASMs (verify output names in contracts/target/deploy)
 stellar contract build --locked --manifest-path contracts/Cargo.toml \
   --out-dir contracts/target/deploy
 
-# Alternative from issue #131 (verify wasm path/target for the current Soroban SDK):
-# (cd contracts/payment_splitter && cargo build --release --target wasm32-unknown-unknown)
-
-# 2. Confirm mainnet network configuration / identities
-#    Set PUBLIC keys / deployer source in your secure shell, e.g.:
+# 2. Confirm mainnet configuration / public identities in secure shell
 #    DEPLOYER=<mainnet-deployer-key-or-secret-store-ref>
 #    VENDOR_PUBLIC=<mainnet-vendor-public-key>
 #    PROPOSAL_ADMIN_PUBLIC=<mainnet-proposal-admin-public-key>
 #    AGENT_ADMIN_PUBLIC=<mainnet-agent-admin-public-key>
+#    SPLIT_BPS=7000   # approved company share bps (1..9999)
 #    STELLAR_NETWORK=mainnet
-#    Verify: stellar network ls (or --network mainnet on every command)
 
-# 3. Deploy PaymentSplitter (admin = vendor account, consistent with backend signing)
-PAYMENT_SPLITTER_CONTRACT=$(stellar contract deploy \
-  --network mainnet \
-  --source "$DEPLOYER" \
-  --wasm contracts/target/deploy/payment_splitter.wasm \
-  -- --admin "$VENDOR_PUBLIC")
-#    If #120 changed the constructor, append the split bps argument, e.g.:
-#    -- --admin "$VENDOR_PUBLIC" --split_bps 7000   # replace 7000 with approved bps
-
-# 4. Deploy ProposalRegistry (admin = proposal anchoring admin public key)
+# 3. Deploy ProposalRegistry (admin = proposal anchoring admin)
 PROPOSAL_REGISTRY_CONTRACT=$(stellar contract deploy \
   --network mainnet \
   --source "$DEPLOYER" \
   --wasm contracts/target/deploy/proposal_registry.wasm \
   -- --admin "$PROPOSAL_ADMIN_PUBLIC")
 
-# 5. Deploy AgentRegistry (admin = agent registry admin public key)
+# 4. Deploy PaymentSplitter with current constructor (admin = vendor, split_bps)
+PAYMENT_SPLITTER_CONTRACT=$(stellar contract deploy \
+  --network mainnet \
+  --source "$DEPLOYER" \
+  --wasm contracts/target/deploy/payment_splitter.wasm \
+  -- --admin "$VENDOR_PUBLIC" --split_bps "$SPLIT_BPS")
+
+# 5. Deploy AgentRegistry (admin = agent registry admin; current constructor unchanged)
 AGENT_REGISTRY_CONTRACT=$(stellar contract deploy \
   --network mainnet \
   --source "$DEPLOYER" \
   --wasm contracts/target/deploy/agent_registry.wasm \
   -- --admin "$AGENT_ADMIN_PUBLIC")
 
-# 6. Print and securely record the three contract IDs
-printf 'PAYMENT_SPLITTER_CONTRACT=%s\nPROPOSAL_REGISTRY_CONTRACT=%s\nAGENT_REGISTRY_CONTRACT=%s\n' \
-  "$PAYMENT_SPLITTER_CONTRACT" "$PROPOSAL_REGISTRY_CONTRACT" "$AGENT_REGISTRY_CONTRACT"
+# 6. Optional Bóveda: generate fresh credentials/CODE_HASH locally first
+#    node scripts/boveda-setup.mjs
+#    Deploy the current hardened boveda wasm, then initialize once with CODE_HASH:
+BOVEDA_CONTRACT=$(stellar contract deploy \
+  --network mainnet \
+  --source "$DEPLOYER" \
+  --wasm contracts/target/deploy/boveda.wasm)
+# stellar contract invoke --network mainnet --source <ADMIN_SECRET_KEY> \
+#   --id "$BOVEDA_CONTRACT" -- init \
+#   --admin <ADMIN_PUBLIC_KEY> --token <TOKEN_CONTRACT_ID> \
+#   --code_hash "$CODE_HASH" --amount <STROOPS>
+
+# 7. Print and securely record contract IDs
+printf 'PAYMENT_SPLITTER_CONTRACT=%s\nPROPOSAL_REGISTRY_CONTRACT=%s\nAGENT_REGISTRY_CONTRACT=%s\nBOVEDA_CONTRACT=%s\n' \
+  "$PAYMENT_SPLITTER_CONTRACT" "$PROPOSAL_REGISTRY_CONTRACT" "$AGENT_REGISTRY_CONTRACT" "${BOVEDA_CONTRACT:-not-deployed}"
 ```
 
 **Deployment verification before proceeding:**
 
-- [ ] Each `stellar contract deploy` transaction succeeded on mainnet; record the deploy transaction hashes for all three contracts.
-- [ ] Interfaces match the local WASM on mainnet (the existing `contracts/check-deployment.mjs` uses `--network testnet`; update it for #125 or run the equivalent manually):
+- [ ] Each deploy transaction succeeded on mainnet; record deploy tx hashes for all deployed contracts.
+- [ ] Interfaces match local WASM (run `STELLAR_NETWORK=mainnet PROPOSAL_REGISTRY_CONTRACT=... PAYMENT_SPLITTER_CONTRACT=... AGENT_REGISTRY_CONTRACT=... node contracts/check-deployment.mjs` or explicit checks):
   ```bash
   stellar contract info interface --network mainnet --contract-id "$PAYMENT_SPLITTER_CONTRACT"
   stellar contract info interface --network mainnet --contract-id "$PROPOSAL_REGISTRY_CONTRACT"
   stellar contract info interface --network mainnet --contract-id "$AGENT_REGISTRY_CONTRACT"
+  stellar contract info interface --network mainnet --contract-id "$BOVEDA_CONTRACT"
   # Compare each to: stellar contract info interface --wasm contracts/target/deploy/<name>.wasm
   ```
-- [ ] Read contract instance storage / admin where possible to confirm `admin` equals the intended mainnet admin public key (e.g., PaymentSplitter admin == vendor; check via `stellar contract storage`/RPC or an admin `get_*`/simulation call).
-- [ ] Record contract IDs and deploy tx hashes in issue #131 and the deployment change record. Do not put secrets in the issue.
+  - Confirm `PaymentSplitter` interface exposes **`record_received_and_split`** with exactly 7 typed inputs `(admin: Address, id: String, total_amount: i128, token_contract: Address, admin_address: Address, collaborator_address: Address, payer_address: Address)` and `(i128, i128)` output, plus `record_received_payment`, `cancel_payment`, `create_and_execute_split`, `create_payment_with_bps`, `create_and_execute_with_bps`, `update_split_ratio`, `set_default_split_bps`/`get_default_split_bps`, `get_split_ratio`, `get_payment_history`. `back/api/_lib/splitDeployment.ts` checks `record_received_and_split` and failed check yields `503 split_unavailable` for checkout; verify against the actual deployed mainnet contract (not the stale testnet ID).
+  - Confirm `AgentRegistry` exposes id-based `register_agent`, `verify_agent`, `get_agent_by_id`, `deactivate_agent_by_id` and legacy `register_agent_profile`/`get_agent`/`update_rates`/`record_payment`/`deactivate_agent`/`get_service_price`/`get_total_earned`.
+  - Confirm `Bóveda` interface matches current source (`MIN_CODE_LEN=32` enforced in claim; same function names `init`, `claim`, `cancel`, `extend_ttl_vault`, `balance`, `is_claimed`, `vault_amount`); verify `CodeHash` equals SHA-256 of UTF-8 `BOVEDA_VOUCHER_SECRET`.
+- [ ] Read contract instance storage / admin where possible to confirm stored `Admin` equals intended mainnet admin public key (PaymentSplitter admin == `VENDOR_PUBLIC`; ProposalRegistry admin == proposal admin; AgentRegistry admin == agent admin; Bóveda admin == vault admin) and PaymentSplitter `DefaultSplitBps` equals approved `SPLIT_BPS` (e.g., `stellar contract invoke --network mainnet --id "$PAYMENT_SPLITTER_CONTRACT" -- get_default_split_bps` → `7000`).
+- [ ] Confirm **testnet is not used**: deployer/vendor/admin accounts show no testnet/Friendbot transactions; `STELLAR_NETWORK=mainnet`; testnet contract IDs are not in production env/bundle.
+- [ ] Record contract IDs, deploy tx hashes, WASM hashes, and verification output in issue #131 and deployment change record. Do not put secrets in the issue.
 
 ## 3. Post-deploy configuration updates
 
-### 3.1 Backend (`back/` → Vercel project `aibora-api` or production backend)
+### 3.1 Backend (`back/` → Vercel production project)
 
-- [ ] Update Vercel **Production** env (and any Preview env intended to run mainnet; keep a separate testnet/staging config):
-  - `STELLAR_NETWORK=mainnet` (per #125 exact env wiring)
-  - `PAYMENT_SPLITTER_CONTRACT=$PAYMENT_SPLITTER_CONTRACT`
+- [ ] Update Vercel **Production** env (keep testnet/staging separate):
+  - `STELLAR_NETWORK=mainnet`
+  - `PAYMENT_SPLITTER_CONTRACT=$PAYMENT_SPLITTER_CONTRACT` (new ABI with `record_received_and_split`)
   - `PROPOSAL_REGISTRY_CONTRACT=$PROPOSAL_REGISTRY_CONTRACT`
   - `AGENT_REGISTRY_CONTRACT=$AGENT_REGISTRY_CONTRACT`
-  - `USDC_ISSUER=<official Circle mainnet USDC issuer>`
-  - `USDC_CONTRACT_ID=<mainnet USDC SAC contract ID>`
-  - `VENDOR_PUBLIC` / `VENDOR_SECRET` = mainnet vendor keypair (secret only in Vercel; do not print)
+  - `USDC_ISSUER=<official Circle mainnet USDC issuer>` (or omit for mainnet default after verifying)
+  - `USDC_CONTRACT_ID=<mainnet USDC SAC contract ID>` (must equal SAC derived from USDC issuer/passphrase)
+  - `VENDOR_PUBLIC` / `VENDOR_SECRET` = mainnet vendor keypair (secret only in Vercel; never print)
   - `STELLAR_ADMIN_PUBLIC` / `STELLAR_ADMIN_SECRET` = mainnet proposal/admin keypair
-  - `INTERNAL_API_KEY` = newly generated high-entropy secret (rotate from testnet value)
+  - `INTERNAL_API_KEY` = fresh high-entropy secret (rotate from any testnet value)
+  - If Bóveda is deployed: `BOVEDA_CODE_SALT`, `BOVEDA_CODE_SCRYPT_HASH`, `BOVEDA_VOUCHER_SECRET` from `scripts/boveda-setup.mjs` (server-only; never `VITE_*`)
   - `FIREBASE_*`, `POLLAR_SECRET_KEY`, `RESEND_API_KEY`, `APP_URL`, `WEBAUTHN_ORIGIN`, `ALLOWED_ORIGINS` = production values
-  - Remove/avoid testnet-only defaults where code expects explicit values (#125).
-- [ ] Verify `back/api/_lib/splitDeployment.ts` and `stellar-pay.ts` use mainnet passphrase/RPC/USDC (not hardcoded testnet) after #125 merges; redeploy backend via CI (pinned Vercel CLI, #129) or `vercel --prod` with known-good version.
-- [ ] Run backend health check `GET https://<production-api>/api/ping` → `{ "ok": true }`; verify authentication (`401` without token on `/api/stellar-pay`), no testnet URLs in logs/config.
+  - Remove/avoid testnet-only defaults/IDs where code expects explicit values (#125).
+- [ ] Verify `back/api/_lib/splitDeployment.ts` and `stellar-pay.ts` use mainnet Horizon/RPC/passphrase/USDC SAC and `STELLAR_NETWORK=mainnet` (not testnet); verify `http` mainnet env has no testnet IDs. Redeploy backend via CI (pinned Vercel CLI, #129) or pinned `vercel --prod`.
+- [ ] Run backend health check `GET https://<production-api>/api/ping` → `{ "ok": true }`; verify auth (`401` without token on `/api/stellar-pay`), `GET /api/stellar-pay` returns `503 split_unavailable` only if config/deployment invalid (should be configured), and no testnet URLs in logs/config. Verify `GET /api/exchange-rate?from=EUR&to=USD` returns a live quote; verify `GET /api/x402/marketing-plan` returns 402 headers with mainnet destination/network when using production backend (x402 browser demo remains testnet-only).
+- [ ] Verify `POST /api/set-admin-claim` rejects missing admin ID token/key and is audit-logged; bootstrap/role-change procedure tested.
 
 ### 3.2 Frontend (`front/` → Vercel project / `https://ai-bora-stellar.vercel.app`)
 
 - [ ] Update Vercel **Production** build env (public values only — never secrets):
-  - `VITE_STELLAR_NETWORK=mainnet` (or whichever build-time variable #125 defines)
+  - `VITE_STELLAR_NETWORK=mainnet`
   - `VITE_PAYMENT_SPLITTER_CONTRACT=$PAYMENT_SPLITTER_CONTRACT`
   - `VITE_PROPOSAL_REGISTRY_CONTRACT=$PROPOSAL_REGISTRY_CONTRACT`
   - `VITE_AGENT_REGISTRY_CONTRACT=$AGENT_REGISTRY_CONTRACT`
-  - `VITE_USDC_ISSUER=<official Circle mainnet USDC issuer>`
-  - `VITE_VENDOR_PUBLIC=<mainnet vendor public key>` (if used for demo/display)
+  - `VITE_BOVEDA_CONTRACT=$BOVEDA_CONTRACT` (required on mainnet build; if Bóveda is not launched on mainnet, this still must be a valid configured value per `boveda.ts` validation — configure the deployed mainnet vault or coordinate before build)
+  - `VITE_USDC_ISSUER=<official Circle mainnet USDC issuer>` (or leave empty to use mainnet default after verification)
+  - `VITE_VENDOR_PUBLIC=<mainnet vendor public key>`
   - `VITE_API_URL` / API rewrite destination points to production backend
   - `VITE_FIREBASE_*`, `VITE_POLLAR_PUBLIC_KEY` = production values
-- [ ] Update `front/src/config/contracts.ts` defaults or ensure env vars override testnet defaults (#131 acceptance says update contract IDs; #125 requires mainnet IDs when mainnet). Do not leave testnet fallbacks active in mainnet production.
-- [ ] Update `front/src/config/boveda.ts` / Bóveda deployment config only if Bóveda is also deployed to mainnet (outside the 3 core contracts; do not point at testnet).
-- [ ] Rebuild and deploy frontend (CI or pinned Vercel CLI). Verify production bundle does not reference testnet Horizon/Soroban RPC/Friendbot/contract IDs in mainnet mode.
-- [ ] Verify frontend loads `https://ai-bora-stellar.vercel.app`, `/agent-x402-demo`, `/services`, `/payment/<valid-link>` and API proxy works; CSP allows mainnet Horizon/RPC domains if they differ from testnet domains (update `connect-src` in `vercel.json` if needed).
-- [ ] Update README contract-address table with mainnet addresses/Stellar Expert mainnet links and mark testnet vs mainnet clearly; update `.env.example` comments only if variable names changed (never commit real values).
+- [ ] Confirm `front/src/config/contracts.ts` receives all required mainnet env values; do not leave testnet defaults active in the mainnet production build (`VITE_*` overrides required on mainnet; testnet defaults are only fallback for testnet builds).
+- [ ] Update `front/src/config/boveda.ts` / Bóveda deployment config only to point at the fresh mainnet vault (never point at testnet/legacy vault). If Bóveda is not used on mainnet, its required ID still must be a valid configured mainnet value; document the choice.
+- [ ] Rebuild and deploy frontend (CI or pinned Vercel CLI). Verify production bundle does not reference testnet Horizon/Soroban RPC/Friendbot/contract IDs in mainnet mode (`grep` built assets / inspect env).
+- [ ] Verify frontend loads `https://ai-bora-stellar.vercel.app`, `/services`, `/agent-x402-demo` (expects testnet-only demo message/disabled on mainnet — record behavior), `/payment/<valid-link>` (mainnet USDC flow), `/boveda` (if launched), `/admin`; API proxy works; CSP allows mainnet Horizon/RPC domains if different (update `connect-src` in `front/vercel.json` if needed).
+- [ ] Update README contract-address table with mainnet addresses/Stellar Expert mainnet links and mark testnet vs mainnet clearly; update docs env notes if names changed (never commit real values).
 
 ## 4. Verify on Stellar Expert (mainnet)
 
@@ -156,29 +180,32 @@ printf 'PAYMENT_SPLITTER_CONTRACT=%s\nPROPOSAL_REGISTRY_CONTRACT=%s\nAGENT_REGIS
   - `https://stellar.expert/explorer/public/contract/$PAYMENT_SPLITTER_CONTRACT`
   - `https://stellar.expert/explorer/public/contract/$PROPOSAL_REGISTRY_CONTRACT`
   - `https://stellar.expert/explorer/public/contract/$AGENT_REGISTRY_CONTRACT`
-- [ ] Confirm each shows the expected deployed WASM/interface, contract ID, creator/deployer, and recent deployment transaction.
-- [ ] Confirm read-only calls succeed on mainnet (e.g., PaymentSplitter `calculate_split`/`get_payment` for a known/nonexistent ID, ProposalRegistry `proposal_exists`, AgentRegistry `get_agent`/`get_total_earned`).
-- [ ] Confirm mainnet explorer account pages for vendor/proposal/agent admins show expected XLM balances and that no testnet-only Friendbot txs appear.
-- [ ] Confirm the production app links to `/explorer/public/` (mainnet), not `/explorer/testnet/`.
+  - If deployed: `https://stellar.expert/explorer/public/contract/$BOVEDA_CONTRACT`
+- [ ] Confirm each shows expected deployed WASM/interface, contract ID, creator/deployer, and deployment transaction.
+- [ ] Confirm read-only calls succeed on mainnet (e.g., PaymentSplitter `calculate_split(10000000, 7000)`/`get_default_split_bps()`/`get_payment` for a known/nonexistent ID, ProposalRegistry `proposal_exists`, AgentRegistry `get_agent_by_id`/`verify_agent`/`get_total_earned`, Bóveda `is_claimed`/`balance`/`vault_amount`).
+- [ ] Confirm mainnet explorer account pages for vendor/proposal/agent admins show expected XLM balances and no testnet/Friendbot transactions.
+- [ ] Confirm production app links to `/explorer/public/` (mainnet), not `/explorer/testnet/`, for invoice/contract links.
 
 ## 5. Real end-to-end payment on mainnet
 
-Use a small, controlled real amount first; involve both client and collaborator test accounts; do not use Friendbot or testnet USDC.
+Use a small controlled real amount first; involve client and collaborator test accounts; do not use Friendbot or testnet USDC.
 
-- [ ] **Configure a real invoice/payment link** in production Firestore with a mainnet USDC amount and (optionally) a collaborator address or Pollar mainnet wallet. Verify EUR conversion behavior if #124 applies.
-- [ ] **Client payment:** sign in via magic link on production; open `/payment/:id`; connect Freighter on **mainnet**; confirm client account has mainnet USDC trustline and sufficient balance; sign the USDC payment. Verify backend submits/confirms and invoice becomes `status: paid` with `paymentTxHash` on mainnet Horizon.
-- [ ] **Split:** verify `PaymentSplitter` `create_and_execute_split` executes on mainnet (or the #123 escrow flow if merged): invoice `splitStatus: succeeded`, `splitTxHash` present; check Horizon/mainnet Stellar Expert balances for vendor (70% or configured bps) and collaborator (30%/remainder) exactly match the invoice amount; Pollar wallet fields recorded if applicable.
-- [ ] **Collaborator off-ramp (if in scope for launch):** collaborator opens `/collaborator/:id`, connects/verifies Pollar mainnet wallet, sees USDC balance, and completes/validates a Pollar SEP-24 off-ramp quote/flow (KYC as required) without errors. Record off-ramp ID/status (do not record PII publicly).
-- [ ] **Explorer proof:** record the client payment tx hash and split tx hash; verify both on `https://stellar.expert/explorer/public/tx/<hash>` (successful, amounts/assets/memo/contract events correct).
-- [ ] **Admin/ops verification:** confirm webhook/monitoring alerts fire appropriately (no false large-payment alert for the expected test amount, or documented threshold); run one synthetic alert test; confirm logs contain no secrets/PII; test fee/refund/cancel procedure on a tiny controlled escrow payment only if required and documented.
+- [ ] **Configure a real invoice/payment link** in production Firestore (EUR default or explicit USD; note EUR conversion fields `amountEUR`/`amountUSDC`/`exchangeRate`/`rateTimestamp`/`rateSource` and server-only fields) with a mainnet USDC amount and optional collaborator address/Pollar wallet. Verify EUR invoice flow (if EUR) passes live 2% drift check and displays both amounts; verify legacy USD/missing currency stays 1:1.
+- [ ] **Client payment:** sign in via magic link (verify token appears only in URL fragment and expires in ≤5 minutes; reuse returns 401); open `/payment/:id`; connect Freighter on **mainnet**; confirm client account has mainnet USDC trustline and sufficient balance; sign the USDC SAC escrow transfer. Verify UI shows PaymentSplitter contract recipient/escrow copy; backend validates `invokeHostFunction` transfer args, claims `used_memos`/`used_payment_txs`, submits on mainnet Horizon, invoice becomes `status: paid`, `paymentEscrow: true`, `payerAddress` set, `paymentTxHash` present.
+- [ ] **Split:** verify `PaymentSplitter` `record_received_and_split` executes on mainnet (not `create_and_execute_split` for new escrow flow): invoice `splitStatus: succeeded`, `splitTxHash` present, contract `get_payment(invoiceId)` shows `completed`, stored `payer_address` = client, `split_bps` = approved bps; check Horizon/Stellar Expert balances for vendor (admin share e.g. 70% or approved bps) and collaborator (remainder) exactly match invoice amount; Pollar wallet fields recorded if applicable. For a no-collaborator invoice, confirm both split legs pay the vendor (100% total).
+- [ ] **Refund verification (controlled tiny payment):** create a tiny escrowed payment that remains pending/failed or use an intentionally unrecorded deposit; have an admin use the `EscrowRefunds` card or `POST /api/stellar-pay {action:"refund", invoiceId}`; verify `cancel_payment` refunds the **stored client payer wallet** (not admin), invoice becomes `status: cancelled`/`splitStatus: refunded`, `refundTxHash` recorded, link cancelled, task updated, `audit_logs/refund-{invoiceId}` written, split job removed; verify refund is rejected (`409`) for a completed split and for non-admin callers (`403`). Do not attempt to reverse a completed split.
+- [ ] **Bóveda verification (if deployed):** confirm `/api/boveda-claim` returns `503` if any `BOVEDA_*` env is missing (safe by default); with config set, verify wrong code → `401` + `boveda_claim_audit` invalid entry, valid human code → voucher returned, contract `claim(recipient, voucher_bytes)` succeeds once (≥32-byte preimage) and second claim fails; verify admin `cancel` recovers an unclaimed fresh vault; verify legacy vault migration/cancellation documented and completed or risk-accepted.
+- [ ] **Collaborator off-ramp (if in scope for launch):** collaborator opens `/collaborator/:id`, verifies Pollar mainnet wallet, sees USDC balance, completes/validates a Pollar SEP-24 off-ramp quote/flow (KYC as required) without errors; record off-ramp ID/status (no PII publicly).
+- [ ] **Explorer proof:** record client payment tx hash and split tx hash (and refund tx hash if tested); verify on `https://stellar.expert/explorer/public/tx/<hash>` (successful, amounts/assets/contract invocation/events/balances correct).
+- [ ] **Admin/ops verification:** confirm monitoring alerts (MON-01..MON-09 in [THREAT_MODEL.md](THREAT_MODEL.md)) are configured and fire appropriately (large-payment, split failure/pending escrow, admin-claim audit, refund audit, Vercel smoke/error, exchange-rate health); run one synthetic alert test; confirm logs contain no secrets/PII; verify CI deploy smoke tests and `audit_logs` review; test key rotation/cancel runbook on a controlled tiny payment if required.
 - [ ] **Record evidence:** add tx hashes, contract IDs, timestamp, operator, and confirmation screenshots/links to issue #131. Do **not** include seed phrases, private keys, or customer PII.
 
 ## 6. Acceptance criteria (#131 / #125)
 
-- [ ] All 3 core contracts (`PaymentSplitter`, `ProposalRegistry`, `AgentRegistry`) live on Stellar mainnet with verified mainnet contract IDs published in README and configured in production backend/frontend.
-- [ ] At least **1 real USDC payment** processed end-to-end through `PaymentSplitter` on mainnet (client payment + on-chain split confirmed and recorded; issue #131 acceptance; milestone Tranche #3 expands to 10+ transactions).
-- [ ] Frontend mainnet mode (`STELLAR_NETWORK=mainnet` / build env) switches all endpoints to mainnet with no testnet URLs/defaults in production.
-- [ ] [MAINNET_CHECKLIST.md](MAINNET_CHECKLIST.md) prerequisites and steps completed/signed; [THREAT_MODEL.md](THREAT_MODEL.md) updated with mainnet addresses/status; review by Jenny recorded.
+- [ ] All 3 core contracts (`PaymentSplitter`, `ProposalRegistry`, `AgentRegistry`) live on Stellar mainnet with verified mainnet contract IDs published in README and configured in production backend/frontend; optional Bóveda live with fresh hardened vault if in scope.
+- [ ] At least **1 real USDC payment** processed end-to-end through `PaymentSplitter` escrow + split on mainnet (client SAC transfer → verified backend → `record_received_and_split` → confirmed split against vendor/collaborator balances; milestone Tranche #3 expands to 10+ transactions) and admin refund path verified on a controlled payment.
+- [ ] Frontend mainnet mode (`VITE_STELLAR_NETWORK=mainnet`) switches all endpoints to mainnet with no testnet URLs/defaults in production; backend `STELLAR_NETWORK=mainnet` uses mainnet endpoints/passphrase/USDC SAC.
+- [ ] [MAINNET_CHECKLIST.md](MAINNET_CHECKLIST.md) prerequisites and steps completed/signed; [THREAT_MODEL.md](THREAT_MODEL.md) updated with mainnet addresses/status and monitoring configured; review by Jenny recorded.
 
 ## Sign-off
 
@@ -187,4 +214,4 @@ Use a small, controlled real amount first; involve both client and collaborator 
 | Engineering lead | Rob Lopez (`r0bops`) | ________ | ________ |
 | Founder / release approver | Jenny | ________ | ________ |
 
-> **Current state:** Blocked — no mainnet deployment has been performed. Leave all boxes unchecked until the prerequisites are merged and a funded mainnet deployer executes section 2 with evidence recorded.
+> **Current state:** Blocked — no mainnet deployment has been performed. Leave all boxes unchecked until the prerequisites are verified and a funded mainnet deployer executes section 2 with evidence recorded.

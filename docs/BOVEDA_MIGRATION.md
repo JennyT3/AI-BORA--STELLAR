@@ -32,11 +32,7 @@ The backend env is **safe-by-default**: if any of `BOVEDA_CODE_SALT`,
 
 ## Existing vaults: legacy until migrated
 
-Vaults initialized before this change (or initialized with a hash of a
-low-entropy code) **remain legacy and remain exposed to offline brute force**
-while they hold funds. Updating the contracts source does not upgrade an
-already-deployed contract instance, and `init` cannot be called twice on the
-same contract (`AlreadyInitialized`). Migrate each legacy vault as follows:
+The testnet Bóveda contract ID currently listed in `README.md` predates the current source ABI (`MIN_CODE_LEN = 32` and off-chain scrypt verification) and must be treated as a legacy vault. Vaults initialized before this change (or with a hash of a low-entropy code) **remain legacy and remain exposed to offline brute force** while they hold funds. Updating the contracts source does not upgrade an already-deployed contract instance, and `init` cannot be called twice on the same contract (`AlreadyInitialized`). Migrate each legacy vault as follows:
 
 1. **Recover legacy funds.** Have the admin call `cancel(admin)` on the legacy
    vault contract to return its locked tokens to the admin. (If the vault was

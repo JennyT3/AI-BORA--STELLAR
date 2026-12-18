@@ -1,13 +1,14 @@
 # AI BORA — Frontend Smoke Test Checklist
 
-> **Status: NOT YET MANUALLY VERIFIED.** This checklist has not been executed against the target UI in this repository snapshot (2026-12-18). Do not mark items as passed until a tester completes them on the target commit/preview and records evidence below.
+> **Status: NOT YET MANUALLY VERIFIED IN A BROWSER.** Automated test suites are implemented and were green at the last local run (see section below), but this checklist has **not** been executed against the running UI in this working tree (2026-12-18). Do not mark items as passed until a tester completes them on the target commit/preview and records evidence below.
 >
-> **Important baseline note:** Several UI elements named in issue **#137** are being delivered by in-progress branches that are **not in current `main`**:
-> - Current `main` `/services` (`ServiceSimulator`) shows service cards and a **count** ("Total: N"), but does **not** yet show USDC prices on cards/modal or a USDC total in the sidebar;
-> - The quote success modal in current `main` shows a single “Request sent!” confirmation, not the planned 3-step success timeline;
-> - `/agent-x402-demo` in current `main` performs a direct testnet XLM payment (temporary keypair → Friendbot → Horizon payment with hash memo); the full HTTP 402 x402 handshake / exchange log is tracked in **#139/#143**.
+> **Important implementation status in this tree (checked against source):**
+> - **x402 agent demo is implemented in source:** `/agent-x402-demo` performs the real HTTP 402 exchange (`GET /api/x402/:service` → 402 headers → Stellar XLM payment with hash memo → retry with `X-Payment` + `X-Payment-Order-Id` → 200 service content) and displays the HTTP exchange log and delivered output (`front/src/lib/agentPayments.ts`, `front/src/pages/AgentDemo.tsx`). It is testnet-only (throws on mainnet). Manual browser verification still pending.
+> - **`/services` pricing/sidebar/quote-success UI is NOT present in the current tree:** `front/src/components/ServiceSimulator.tsx` renders service cards and a selected count (“Total: N”), with no USDC price on cards or in `DetailModal`; the sidebar shows a count rather than a USDC total; `QuoteModal.tsx` success still shows a single “Request sent! 🎉” confirmation, not a 3-step timeline. Items 1, 2, 3, and 5 cannot pass against this source until those UI changes exist; do not claim pass on current working tree.
+> - **Magic-link fragment flow is implemented in source:** `/client/login?returnTo=...#<token>`, 5-minute TTL, single-use, 401 on reuse; legacy path route removed. Manual verification pending.
+> - **Invoice escrow/EUR/refund** flows are implemented in source (`Payment.tsx`, `stellar-pay.ts`, `EscrowRefunds.tsx`), but the currently deployed testnet `PaymentSplitter` predates the new ABI, so live checkout returns `503 split_unavailable` until redeployed; manual UI verification requires a compatible deployment/backend config.
 >
-> Run this checklist after those changes merge (or against a branch that contains them), and update this note accordingly. The manual checklist itself is the requested deliverable in **#137**.
+> **Automated test summary:** Rust workspace **52 tests** (24 `payment_splitter`, 14 `agent_registry`, 9 `boveda`, 5 `proposal_registry`); backend last local run **47 unit + 30 stellar + 6 local = 83**, plus **39** Firestore emulator/rules tests (`npm --prefix back run test:rules`). CI runs these suites (`.github/workflows/ci.yml`) plus gitleaks, front lint/build, AI lint, and commit-quality workflow. Issue **#137** coverage includes Rust `full_lifecycle_create_split_verify`, `concurrent_payments_do_not_interfere`, `split_ratio_update_affects_next_payment_only` (plus received-deposit escrow/refund/guard tests); backend `/api/stellar-pay` GET/POST/ownership/unauth tests, quote success/validation/rate-limit tests, x402 402/retry/replay/output tests, EUR conversion/rounding/drift tests, refund ID/eligibility/audit tests, admin-claim two-factor/rate-limit tests; Firestore emulator cross-rep client/invoice isolation, commission self-edit denial/approval metadata, payment `payerId == uid`, magic-link 5-min fragment reuse 401, and backend-write-only audit/job collections. **Manual browser and deployed testnet evidence are still required for #137.**
 
 ## Prerequisites & environment
 
@@ -17,13 +18,13 @@
   npm --prefix front install
   npm --prefix back install
   ```
-- [ ] Backend env prepared (`back/.env.local` from `back/.env.example`): Firebase Admin values (`FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`), at least `USDC_ISSUER`, `VENDOR_PUBLIC`, `PAYMENT_SPLITTER_CONTRACT`, `USDC_CONTRACT_ID` for invoice split tests; `RESEND_API_KEY` optional for quote confirmation email; `POLLAR_SECRET_KEY` optional for collaborator/Pollar tests. Never commit `.env.local`.
-- [ ] Frontend env prepared (`front/.env.local` from `front/.env.example`): Firebase web config (`VITE_FIREBASE_*`) — **required** for `/services`, `/payment/:id`, `/collaborator/:id` because those routes are wrapped in `firebasePage` and show “Firebase not configured” without it; `VITE_API_URL` empty for Vite proxy (`/api` → `http://127.0.0.1:3001`) or set to backend origin; `VITE_USDC_ISSUER` testnet issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQ3ZLLFLA5`; `VITE_POLLAR_PUBLIC_KEY` if testing Pollar; `VITE_VENDOR_PUBLIC` if overriding the demo provider.
-- [ ] Backend running locally: `npm --prefix back run dev` (listens on port 3001 by default) or `VITE_API_URL` points to a deployed testnet backend.
-- [ ] Frontend running: `npm --prefix front run dev` (Vite default `http://localhost:5173`) or a preview deployment; open in a modern Chrome/Firefox window at desktop width (e.g., 1440×900) and optionally one mobile viewport.
-- [ ] Network is Stellar **testnet** (current main hardcodes testnet; after #125 merges, ensure `STELLAR_NETWORK=testnet` / `VITE_STELLAR_NETWORK=testnet`, and never expect Friendbot on mainnet).
-- [ ] For the agent demo item: outbound access to `https://friendbot.stellar.org`, `https://horizon-testnet.stellar.org`, and `https://stellar.expert`; the configured `VITE_VENDOR_PUBLIC` / default vendor public key is valid on testnet (`GDQX74MG4TVG7BBZCLDCOEOQX2PADCTRUIDAWG5KLIQ64LYURC5XC7CN` by default).
-- [ ] For the optional invoice payment test: Freighter extension installed and on **testnet**, a funded testnet account with a USDC trustline for the testnet issuer, and an existing invoice/payment link (`/payment/:id`) owned by the signed-in client. This is not required for the quote-only smoke checklist, but is required to smoke-test the USDC payment/split flow.
+- [ ] Backend env prepared (`back/.env.local` from `back/.env.example`): Firebase Admin values (`FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`), at least `USDC_ISSUER`, `VENDOR_PUBLIC`, `PAYMENT_SPLITTER_CONTRACT` (compatible redeployed ABI with `record_received_and_split`), `USDC_CONTRACT_ID` for invoice escrow/split tests; `STELLAR_NETWORK=testnet` (default); `RESEND_API_KEY` optional for quote confirmation email; `POLLAR_SECRET_KEY` optional for collaborator/Pollar tests; `BOVEDA_CODE_SALT`/`BOVEDA_CODE_SCRYPT_HASH`/`BOVEDA_VOUCHER_SECRET` if testing `/boveda` claim. Never commit `.env.local`.
+- [ ] Frontend env prepared (`front/.env.local` from `front/.env.example`): Firebase web config (`VITE_FIREBASE_*`) — required for `/services`, `/payment/:id`, `/collaborator/:id` because those routes show “Firebase not configured” without it; `VITE_API_URL` empty for Vite proxy (`/api` → `http://127.0.0.1:3001`) or set to backend origin; `VITE_STELLAR_NETWORK=testnet`; `VITE_USDC_ISSUER` testnet issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`; `VITE_POLLAR_PUBLIC_KEY` if testing Pollar; `VITE_VENDOR_PUBLIC` for demo/explorer (defaults to testnet demo vendor); `VITE_BOVEDA_CONTRACT` if testing a redeployed Bóveda.
+- [ ] Backend running locally: `npm --prefix back run dev` (port 3001 by default) or `VITE_API_URL` points to a deployed testnet backend.
+- [ ] Frontend running: `npm --prefix front run dev` (Vite default `http://localhost:5173`) or a preview deployment; open modern Chrome/Firefox at desktop width (e.g., 1440×900) and optionally a mobile viewport.
+- [ ] Network is Stellar **testnet** (`STELLAR_NETWORK=testnet` / `VITE_STELLAR_NETWORK=testnet`; never expect Friendbot on mainnet).
+- [ ] For the agent demo item: outbound access to `https://friendbot.stellar.org`, `https://horizon-testnet.stellar.org`, and `https://stellar.expert`; the configured `VITE_VENDOR_PUBLIC` / default vendor public key is valid on testnet (`GDQX74MG4TVG7BBZCLDCOEOQX2PADCTRUIDAWG5KLIQ64LYURC5XC7CN` by default) and matches backend `VENDOR_PUBLIC`.
+- [ ] For the optional invoice payment test: Freighter extension installed and on **testnet**, a funded testnet account with a USDC trustline for the testnet issuer, a deployed/redeployed `PaymentSplitter` matching the current ABI (or accept that old testnet ID causes expected `503 split_unavailable`), and an existing invoice/payment link (`/payment/:id`) owned by the signed-in client. This is not required for the quote-only smoke checklist, but is required to smoke-test the USDC escrow/split/refund flow.
 
 ## Status key
 
@@ -37,31 +38,31 @@
 - [ ] **Result:** `[ ] Not run  [ ] Pass  [ ] Fail`
 - **Steps:** Sign in / open `http://localhost:5173/services` (or `/servicos`) with Firebase configured. Wait for the service simulator section (“Choose your services”) to render. Verify service cards (e.g., Social media management, Logo design, Website / landing page) load and each card displays a **USDC price** clearly (not just a service name/count).
 - **Expected:** Page loads without console errors or “Firebase not configured”; all service cards render; USDC prices are visible and formatted consistently (e.g., `$`/`USDC` decimal amount).
-- **Current main note:** Cards render without USDC prices in `front/src/components/ServiceSimulator.tsx`; this check becomes passable after the pricing UI update lands. Status: **not yet manually verified**.
+- **Current tree note:** `ServiceSimulator.tsx` cards render **without USDC prices** in this source; this item is **blocked pending the pricing UI change**. Do not mark pass until implemented and manually verified. Automated tests do not cover this UI item.
 - **Evidence / notes:** ______________________
 
 ### 2. Service detail modal opens with price
 
 - [ ] **Result:** `[ ] Not run  [ ] Pass  [ ] Fail`
-- **Steps:** From `/services`, click **See more** on any service card. Verify the detail modal opens (close button/focus works, Escape/backdrop close if supported), shows description/inclusions, and displays the **USDC price** for that service.
-- **Expected:** Detail modal opens with the selected service name, includes list/description, and a visible USDC price matching the card. Clicking **Add this** selects the service and closes the modal (already-selected state shows “Already selected”).
-- **Current main note:** The detail modal exists (`DetailModal`) but has no price field in current `main`. Status: **not yet manually verified**.
+- **Steps:** From `/services`, click **See more** on any service card. Verify the detail modal opens (close button/focus works, escape/backdrop close if supported), shows description/inclusions, and displays the **USDC price** for that service.
+- **Expected:** Detail modal opens with selected service name, includes list/description, and a visible USDC price matching the card. Clicking **Add this** selects the service and closes the modal (already-selected state shows “Already selected”).
+- **Current tree note:** `DetailModal` exists but has **no price field** in this source; blocked pending pricing UI. Status: **not yet manually verified**.
 - **Evidence / notes:** ______________________
 
 ### 3. Sidebar shows correct USDC total
 
 - [ ] **Result:** `[ ] Not run  [ ] Pass  [ ] Fail`
-- **Steps:** Select 2–3 services whose USDC prices are known (e.g., using the prices shown on the cards). Observe the right-hand “Your package” sidebar; verify selected service names appear; verify the displayed **total** is the exact sum of the selected services' USDC prices (test add/remove and “Clear all” to confirm it recalculates).
+- **Steps:** Select 2–3 services whose USDC prices are known. Observe the right-hand “Your package” sidebar; verify selected service names appear and the displayed **total** is the exact sum of the selected services' USDC prices (test add/remove and “Clear all”).
 - **Expected:** Sidebar total displays a USDC amount (label/unit) equal to the arithmetic sum of selected services; adding/removing updates the total immediately; removing all resets to empty state; no stale amount remains.
-- **Current main note:** Sidebar currently shows a selected count (“Total: N”), not a USDC total. Status: **not yet manually verified**.
-- **Evidence / notes (record selected services + expected sum + displayed total):** ______________________
+- **Current tree note:** Sidebar currently shows `Total: <count>` (e.g., `Total: 3`), not a USDC total; blocked pending pricing/total UI. Status: **not yet manually verified**.
+- **Evidence / notes (selected services + expected sum + displayed total):** ______________________
 
 ### 4. Quote form submits successfully
 
 - [ ] **Result:** `[ ] Not run  [ ] Pass  [ ] Fail`
-- **Steps:** With ≥1 service selected, click **Request quote** / **Get quote**. Fill required fields (Name, Mobile/phone, Email; company/website/notes optional; add at least one brand/social if shown). Submit the form. Check the browser network response and Firestore (`requests` and `clients` collections) for the new records.
+- **Steps:** With ≥1 service selected, click **Request quote** / **Get quote**. Fill required fields (Name, Mobile/phone, Email; company/website/notes optional; add at least one brand/social if shown). Submit the form. Check browser network response and Firestore (`requests` and `clients` collections) for the new records.
 - **Expected:** Form validates invalid/empty required fields; valid submission sends `POST /api/quote-request` with `submissionId` and returns `201`/`200` `{ success: true, requestId: "sol-..." }`; Firestore creates a `requests/sol-...` doc and linked `clients` doc; double-click does not create duplicates (idempotent submission ID); no unhandled error in console. Optional: confirmation email via Resend if configured.
-- **Current main note:** `QuoteModal` + `quote-request.ts` exist in current `main`; this item has still **not been manually verified** for this checklist.
+- **Current tree note:** `QuoteModal` + `quote-request.ts` exist in source; backend quote success/validation/rate-limit tests pass; **manual browser verification still pending**.
 - **Evidence / notes (requestId, network status, Firestore doc ID, screenshot):** ______________________
 
 ### 5. Success modal shows 3-step flow
@@ -69,31 +70,33 @@
 - [ ] **Result:** `[ ] Not run  [ ] Pass  [ ] Fail`
 - **Steps:** After a successful quote submission, observe the success modal/timeline. Verify the modal shows the planned **3-step flow** (three labeled steps/timeline items rendered in order, with clear visual state) and that the close button returns to a usable page.
 - **Expected:** Success modal replaces the form, shows completion confirmation plus a visible 3-step timeline (e.g., request received → review/quote preparation → proposal/follow-up per final UI copy), all three steps legible, accessible heading/focus, and close resets the form.
-- **Current main note:** Current `QuoteModal` success view shows a single “Request sent! 🎉” confirmation, not a 3-step timeline. Run this item once the updated modal merges; do not claim pass on current `main`. Status: **not yet manually verified**.
+- **Current tree note:** Current `QuoteModal` success view still shows a single “Request sent! 🎉” confirmation, **not a 3-step timeline**; blocked pending UI change. Do not claim pass on current tree. Status: **not yet manually verified**.
 - **Evidence / notes (record exact step labels):** ______________________
 
 ### 6. `/agent-x402-demo` completes full payment
 
 - [ ] **Result:** `[ ] Not run  [ ] Pass  [ ] Fail`
-- **Steps:** Open `http://localhost:5173/agent-x402-demo`. Choose a service (e.g., Marketing plan — 0.05 XLM in current main; check displayed price). Click **Run agent payment** / equivalent. Allow Friendbot to fund the temporary wallet; watch progress steps (create wallet → fund → pay provider → confirm). If #139/#143 are merged, verify the page performs the real x402 exchange: request resource → HTTP 402 with payment headers → Stellar payment → retry with `X-Payment: <txHash>` → HTTP 200 service content, and shows the HTTP exchange log + content. Verify post-run cooldown/Reset and recent payments table.
-- **Expected:** No uncaught errors; progress reaches “Payment confirmed”; result card shows service, amount, agent wallet, ledger, memo hash match (`hash matches AI-BORA:<service>` in current main), transaction hash, and Stellar Expert link; if x402 implementation is present, HTTP exchange log and delivered service content are shown; recent payments list refreshes if configured vendor has payments.
-- **Current main note:** The page creates a temp keypair, funds via Friendbot, sends direct testnet XLM to the vendor with `sha256("AI-BORA:<service>")` memo, confirms via Horizon, and links Stellar Expert. Real x402 protocol is tracked in **#139**; CLI output in **#143**. Status: **not yet manually verified**.
+- **Steps:** Open `http://localhost:5173/agent-x402-demo` with the backend running (`VENDOR_PUBLIC` configured). Choose a service (Marketing plan 0.05 XLM, Sales script 0.03 XLM, or Contract draft 0.10 XLM) and click the run button. Allow Friendbot to fund the temporary wallet; watch progress (request → wallet → fund → pay → confirm). Verify the page performs the real x402 exchange: `GET /api/x402/<service>` → HTTP 402 with payment headers → Stellar XLM payment with memo hash → retry with `X-Payment: <txHash>` + `X-Payment-Order-Id` → HTTP 200 with delivered service content; verify the **HTTP exchange** log and **Delivered service output** panels render, cooldown/Reset works, and recent payments table refreshes.
+- **Expected:** No uncaught errors; progress reaches confirmed; result card shows service, amount, agent wallet, ledger, order ID, memo hash check (`AI-BORA:<service>:order`), transaction hash, and Stellar Expert link; HTTP exchange log includes 402 headers, payment submission (TX/Ledger), retry headers, and 200 OK; delivered content matches the service template (5-bullet marketing brief, 10-line sales script, or agreement template); recent payments list updates.
+- **Current tree note:** Full x402 protocol implementation is present in `agentPayments.ts`/`AgentDemo.tsx` / `x402-provider.ts` and automated tests cover 402/retry/replay/outputs, **but manual browser execution is still pending**. Browser demo is testnet-only; Friendbot/Horizon must be reachable.
 - **Evidence / notes (tx hash, amount, ledger, screenshot, HTTP log if x402):** ______________________
 
 ### 7. Transaction appears on Stellar Expert
 
 - [ ] **Result:** `[ ] Not run  [ ] Pass  [ ] Fail`
-- **Steps:** From the confirmed result (agent demo and, if tested, invoice payment + split), click **View on Stellar Expert** (or open the tx hash at `https://stellar.expert/explorer/testnet/tx/<txHash>`). Verify the transaction is marked successful, shows the expected amount/asset (XLM for agent demo, USDC for invoice), source/destination, memo (hash) and ledger/time. For an invoice split, also open `splitTxHash` and verify the `PaymentSplitter` contract invocation/7:3 transfers to vendor and collaborator.
-- **Expected:** Explorer page loads the real testnet transaction (HTTP 200, “Successful”), values match the UI receipt, and the tx hash links are not truncated/broken. Record the tx hash in the test run log.
-- **Current main note:** **Not yet manually verified**.
+- **Steps:** From the confirmed result (agent demo and, if tested, invoice payment + split/refund), click **View on Stellar Expert** (or open the tx hash at `https://stellar.expert/explorer/testnet/tx/<txHash>`). Verify transaction is marked successful, shows expected amount/asset (XLM for agent demo, USDC for invoice), source/destination, memo (hash) and ledger/time. For an invoice split, also open `splitTxHash` and verify the `PaymentSplitter` contract invocation/transfers to vendor and collaborator; for refund test, verify `cancel_payment` refund to stored client payer.
+- **Expected:** Explorer page loads real testnet transaction (HTTP 200, “Successful”), values match UI receipt, and tx hash links are not truncated/broken. Record tx hash in run log.
+- **Current tree note:** **Not yet manually verified**; invoice checkout on the old testnet contract ID will show `split_unavailable` until redeployed with current ABI.
 - **Evidence / notes (tx hash + URL + observed status/amount/memo):** ______________________
 
 ## Additional sanity checks (recommended, optional for #137)
 
-- [ ] **Landing page** `/` loads with hero, architecture/flow sections, live vendor payments (if vendor has testnet payments), and navigation to `/agent-x402-demo`; no console errors or broken local images.
-- [ ] **Magic-link flow** (after #127 merges): request link at `/client/login`, confirm token is in URL fragment with ≤5-minute TTL, second use rejected; until then, note current main uses path token/24 h.
-- [ ] **Collaborator/Pollar UI** `/collaborator/demo` or `/collaborator/:id`: “Cash out with Pollar” button opens modal; with `VITE_POLLAR_PUBLIC_KEY` configured, shows Pollar email login / quote UI; without key, shows the “Pollar not configured on the frontend” message.
-- [ ] **Production build**: `npm --prefix front run lint` and `npm --prefix front run build` succeed; preview (`npm --prefix front run preview`) renders `/services` and `/agent-x402-demo` with API URL configured.
+- [ ] **Landing page** `/` loads with hero, “How it works”, “Two payment flows”, “Why Stellar for AI agents?” (`WhyStellar.tsx` implemented in source), live vendor payments (if vendor has testnet payments), and navigation to `/agent-x402-demo`; no console errors or broken local images.
+- [ ] **Magic-link flow (implemented #127):** request link at `/client/login`, confirm token is only in URL fragment (`#…`, cleared from address bar before validation), link expires in ≤5 minutes, reuse/invalid token returns 401; legacy `/client/login/<token>` path should not route. Manual verification pending.
+- [ ] **Invoice checkout/escrow/EUR/refund (implemented #123/#124):** with a redeployed compatible splitter, verify EUR invoice shows `€… (≈ … USDC)` + rate/source/timestamp, USD/legacy stays 1:1, Freighter signs USDC SAC escrow transfer, completion shows both tx links; admin dashboard `EscrowRefunds` card shows eligible refund button and calls refund endpoint; completed split refund returns 409 error; client payer receives refund in wallet. Manual verification pending.
+- [ ] **Bóveda `/boveda` (implemented #128):** with backend `BOVEDA_*` set and a fresh hardened vault initialized from `scripts/boveda-setup.mjs` output, valid code returns voucher and claim succeeds once; wrong code shows error (401); missing backend config shows service unavailable (503); `/api/boveda-claim` rate limit returns 429 after attempts. Manual verification pending; legacy vault remains legacy until migrated.
+- [ ] **Collaborator/Pollar UI** `/collaborator/demo` or `/collaborator/:id`: “Cash out with Pollar” button opens modal; with `VITE_POLLAR_PUBLIC_KEY` configured, shows Pollar email login / quote UI; without key, shows “Pollar not configured on the frontend” message.
+- [ ] **Production build**: `npm --prefix front run lint` and `npm --prefix front run build` succeed; preview (`npm --prefix front run preview`) renders `/services` and `/agent-x402-demo` with API URL configured. Mainnet build check: `VITE_STELLAR_NETWORK=mainnet` with missing `VITE_*_CONTRACT` vars fails fast (do not deploy mainnet yet).
 
 ## Run log / sign-off
 
@@ -108,14 +111,14 @@
 
 | # | Checklist item | Result | Evidence (tx/doc/screenshot) | Notes |
 |---|---|---|---|---|
-| 1 | `/services` loads with USDC prices visible | ☐ Not run ☐ Pass ☐ Fail | | Not yet manually verified; pricing UI pending |
-| 2 | Service detail modal opens with price | ☐ Not run ☐ Pass ☐ Fail | | Not yet manually verified; price in modal pending |
-| 3 | Sidebar shows correct USDC total | ☐ Not run ☐ Pass ☐ Fail | | Not yet manually verified; USDC total pending |
-| 4 | Quote form submits successfully | ☐ Not run ☐ Pass ☐ Fail | | Not yet manually verified |
-| 5 | Success modal shows 3-step flow | ☐ Not run ☐ Pass ☐ Fail | | Not yet manually verified; 3-step UI pending |
-| 6 | `/agent-x402-demo` completes full payment | ☐ Not run ☐ Pass ☐ Fail | | Not yet manually verified; full x402 #139/#143 pending |
-| 7 | Transaction appears on Stellar Expert | ☐ Not run ☐ Pass ☐ Fail | | Not yet manually verified |
+| 1 | `/services` loads with USDC prices visible | ☐ Not run ☐ Pass ☐ Fail | | Not manually verified; pricing UI not present in current tree (blocked) |
+| 2 | Service detail modal opens with price | ☐ Not run ☐ Pass ☐ Fail | | Not manually verified; price in modal not present (blocked) |
+| 3 | Sidebar shows correct USDC total | ☐ Not run ☐ Pass ☐ Fail | | Not manually verified; sidebar shows count, USDC total not present (blocked) |
+| 4 | Quote form submits successfully | ☐ Not run ☐ Pass ☐ Fail | | Not manually verified; backend tests pass |
+| 5 | Success modal shows 3-step flow | ☐ Not run ☐ Pass ☐ Fail | | Not manually verified; 3-step UI not present in current tree (blocked) |
+| 6 | `/agent-x402-demo` completes full payment | ☐ Not run ☐ Pass ☐ Fail | | Not manually verified; full x402 implemented in source + automated tests pass |
+| 7 | Transaction appears on Stellar Expert | ☐ Not run ☐ Pass ☐ Fail | | Not manually verified; requires compatible splitter for invoice flow |
 
 **Overall result:** ☐ Not run · ☐ Pass · ☐ Fail — tested by: ______________________ (date: __________)
 
-> After the frontend/x402 branches merge, execute all 7 items, tick the boxes in this file with a PR, and link CI/manual evidence in issue **#137**. Do not mark this checklist verified until all 7 required items pass.
+> After the remaining `/services`/quote-success UI updates land and a compatible `PaymentSplitter` is redeployed to testnet, execute all 7 items in a browser, tick boxes with commit/date/browser/evidence, and link CI/manual evidence in issue #137. Do not mark this checklist verified until all 7 required items pass.

@@ -3,9 +3,11 @@
 [![Live demo](https://img.shields.io/badge/Live%20demo-ai--bora--stellar.vercel.app-ff6f2e?style=for-the-badge)](https://ai-bora-stellar.vercel.app)
 [![Stellar testnet](https://img.shields.io/badge/Stellar-testnet%20explorer-08b6e6?style=for-the-badge)](https://stellar.expert/explorer/testnet/contract/CCP4JPWI33BC2XCDOLEDOIURMP7NPBY7I532H4N56ZDBCXX3A6BZNZ3P)
 
-**AI agents and clients pay service providers on Stellar, automatically.** Autonomous testnet XLM agent payments (full HTTP 402 x402 flow tracked in #139/#143) and client invoice payments in testnet USDC with an on-chain 70/30 split through Soroban.
+**AI agents and clients pay service providers on Stellar, automatically.** Autonomous testnet XLM agent payments over the HTTP 402 **x402** protocol, and client invoice payments in testnet USDC escrowed by a Soroban `PaymentSplitter` contract with an on-chain 70/30 split.
 
-> **Network status:** Everything in this repository currently runs on **Stellar testnet** (testnet XLM / testnet USDC, Friendbot for demo wallets). Mainnet deployment has **not** been performed; see [docs/MAINNET_CHECKLIST.md](docs/MAINNET_CHECKLIST.md) and issues #131/#125.
+> **Network status:** Everything in this repository defaults to **Stellar testnet** (testnet XLM / testnet USDC, Friendbot for demo wallets). Mainnet deployment has **not** been performed and remains blocked on the checklist gates, deployer funds/key custody, and review; see [docs/MAINNET_CHECKLIST.md](docs/MAINNET_CHECKLIST.md), [docs/NETWORK_CONFIG.md](docs/NETWORK_CONFIG.md), and issues #131 / #125.
+>
+> **Deployed-ABI warning:** The contract IDs below are the **last deployed testnet IDs** and predate the current merged source ABI. `PaymentSplitter` now takes `__constructor(admin, split_bps)` and adds received-payment escrow/refund functions (`record_received_payment`, `record_received_and_split`, and `cancel_payment` refunding the stored payer); `AgentRegistry` adds id-based `register_agent` / `verify_agent` and renames the legacy API to `register_agent_profile`; `Bóveda` requires a ≥32-byte voucher preimage and verifies human access codes off-chain with scrypt. All affected contracts must be rebuilt/redeployed and the backend/frontend env IDs updated before live use. Until a compatible `PaymentSplitter` is deployed, `/api/stellar-pay` intentionally returns `503 split_unavailable`. The x402 demo/CLI is independent of contract deployment and works against testnet Horizon.
 
 **Live app:** https://ai-bora-stellar.vercel.app · **Agent demo:** https://ai-bora-stellar.vercel.app/agent-x402-demo · **Testnet explorer:** [PaymentSplitter contract](https://stellar.expert/explorer/testnet/contract/CCP4JPWI33BC2XCDOLEDOIURMP7NPBY7I532H4N56ZDBCXX3A6BZNZ3P)
 
@@ -21,52 +23,62 @@
 
 ### Demo video (pending upload)
 
-The 2-minute walkthrough script/storyboard is in [docs/DEMO_VIDEO_SCRIPT.md](docs/DEMO_VIDEO_SCRIPT.md). **No demo video has been recorded or uploaded yet** (tracked in issue **#130**); add the YouTube/Loom link here once it is published publicly/unlisted.
+The 2-minute walkthrough script/storyboard is in [docs/DEMO_VIDEO_SCRIPT.md](docs/DEMO_VIDEO_SCRIPT.md). **No demo video has been recorded or uploaded yet** (issue #130); recording/editing/uploading to YouTube or Loom and replacing this note with the public link are still external manual tasks.
 
 ## What it does
 
-- **Agent payments (testnet XLM).** An AI agent pays a provider a fixed price per service: marketing plan 0.05 XLM, sales script 0.03 XLM, contract draft 0.10 XLM. Each purchase gets a unique order ID; the agent CLI calls `POST /api/verify-payment`, which verifies the confirmed on-chain XLM payment (destination, amount, hash memo) against Horizon and records the memo in `used_memos` to prevent replay. The browser demo at `/agent-x402-demo` creates a temporary testnet wallet, funds it with Friendbot, and completes the payment.
-  - The full **HTTP 402 x402 protocol** handshake (`GET /api/x402/:service` → `402 Payment Required` with payment headers → pay → retry with `X-Payment: <txHash>` → `200 OK` service content) and real CLI service output are tracked in **#139/#143**; see [x402 protocol](#x402-protocol) below for the target flow and expected CLI output. Current `main` demonstrates the direct testnet XLM payment + Horizon verification loop.
-- **Client invoices (testnet USDC).** An authenticated client signs in with a magic link and pays an invoice on `/payment/:id` using testnet USDC (Circle testnet issuer) from the Freighter wallet. The backend verifies the signed XDR, submits it to Horizon, records the payment, and calls `PaymentSplitter` for invoices with a collaborator: 70% to the company, 30% to the collaborator. **Current integration note:** the client's USDC settles to the vendor account first and is then split atomically via `PaymentSplitter.create_and_execute_split`; the contract also supports escrowed `create_payment` → `execute_split`/`cancel_payment`. Moving initial client funds into contract escrow and wiring an admin refund UI is tracked in **#123**.
+- **Agent payments (testnet XLM, real x402 protocol).** An AI agent requests a service at `GET /api/x402/:service`, receives **HTTP 402 Payment Required** with payment headers (`X-Payment-Amount`, `X-Payment-Asset`, `X-Payment-Destination`, `X-Payment-Memo-Hash`, `X-Payment-Order-Id`, `X-Payment-Network`), pays the exact XLM amount to `VENDOR_PUBLIC` with the supplied hash memo, and retries with `X-Payment: <txHash>` plus `X-Payment-Order-Id`. The provider verifies the Horizon transaction (successful, single native XLM payment, exact price, destination, memo hash) and returns **200 OK** with actual service content; replay/conflict returns `409`. Services and fixed prices live in `back/handlers/x402-provider.ts`: `marketing-plan` (alias `marketing-brief`) `0.05 XLM` → 5-bullet marketing brief; `sales-script` `0.03 XLM` → 10-line sales script; `contract-draft` `0.10 XLM` → service agreement template. The browser demo at `/agent-x402-demo` runs the full protocol with a temporary testnet wallet funded by Friendbot and displays the HTTP exchange log and delivered output; the CLI (`ai/agent.ts`) does the same from a terminal.
+- **Client invoices (testnet USDC, contract escrow + split).** An authenticated client signs in with a magic link and pays an invoice on `/payment/:id`. Freighter signs a **Soroban USDC SAC transfer** (`invokeHostFunction` → `transfer`) sending the invoice amount directly to the `PaymentSplitter` contract — not to the vendor wallet. The backend verifies the signed transfer arguments (source client, USDC SAC contract, `from` client, `to` splitter contract, exact amount), submits it to Horizon, claims replay protection in `used_memos` and `used_payment_txs/{txHash}`, marks the invoice paid with `paymentEscrow: true` / `payerAddress`, and calls `record_received_and_split` with vendor admin auth: 70% company / 30% collaborator (or 100% to the vendor when there is no collaborator, by setting both recipients to the vendor). Allocation is stored per payment in contract escrow using the contract's configured split ratio (default 7000 bps).
+  - **Escrow refunds.** Admins see an **Escrow payments & refunds** card on the admin dashboard (`front/src/components/admin/EscrowRefunds.tsx`). **Refund / Cancel** calls `POST /api/stellar-pay` with `{ "action": "refund", "invoiceId": "<id>" }` as an admin; the backend verifies the splitter ABI and contract status and calls `cancel_payment(vendor, invoiceId)`, which refunds the stored on-chain `payer_address` (the client wallet for escrowed payments). Eligibility: completed splits are irreversible (`409`); pending/failed splits and unrecorded escrow deposits can be refunded (an unrecorded deposit is first recorded with `record_received_payment` using the stored payer, then cancelled); invoice becomes `cancelled` / `splitStatus: "refunded"`, payment links are cancelled, paid tasks return to `approved`, and `audit_logs/refund-<invoiceId>` is written. Legacy admin-funded splitter payments refund the stored admin, not a client. See [docs/ESCROW_REFUND.md](docs/ESCROW_REFUND.md).
+  - **EUR → USDC conversion.** New invoices default to `currency: "EUR"`. Invoice creation stores `amountEUR`, `amountUSDC`, `exchangeRate`, `rateTimestamp`, and `rateSource` from the backend proxy `GET /api/exchange-rate?from=EUR&to=USD` (Coinbase spot EUR/USD, 60-second cache, 5-second timeout, no new env vars). Checkout (`GET`) and payment submission (`POST`) re-fetch a fresh live rate and reject if it moved more than **2%** from the invoice rate (`409 exchange_rate_changed`, `422 invalid_exchange_rate`, `503 exchange_rate_unavailable`). `/payment/:id` shows both the EUR total and converted USDC amount plus rate source/timestamp. Legacy USD invoices and invoices missing `currency` remain 1:1 USD→USDC with no rate call. See [docs/EXCHANGE_RATE.md](docs/EXCHANGE_RATE.md).
 - **Proposals.** The API anchors a proposal PDF SHA-256 hash on `ProposalRegistry` (`store_proposal`); `/verify/:hash` reads it back from both Firestore and the contract to authenticate a document. The on-chain `client_ref` is hashed (no client PII on-chain).
-- **Bóveda (auxiliary vault).** A code-secured Soroban vault that locks tokens and releases them once to whoever presents the code matching the stored SHA-256 hash (`claim(recipient, code)`), with admin `cancel` recovery for unclaimed vaults. Security hardening of code entropy/KDF is tracked in **#128**.
+- **Bóveda (auxiliary vault).** The `/boveda` page posts `{ code, recipient }` to `POST /api/boveda-claim`. The backend verifies the human access code server-side with **scrypt** (`N=16384, r=8, p=1`, timing-safe compare) against `BOVEDA_CODE_SCRYPT_HASH`/`BOVEDA_CODE_SALT`, applies in-memory + Firestore-backed rate limits (10 requests / 15 minutes per IP), writes `boveda_claim_audit` entries (hashed IP, outcome, optional recipient; never the code or voucher), and on success returns the high-entropy CSPRNG voucher from `BOVEDA_VOUCHER_SECRET`. The frontend submits `claim(recipient, voucher_bytes)`; the hardened contract hashes the preimage with SHA-256, **requires at least 32 bytes** (`CodeTooShort`, error #6), releases the full vault balance once, and allows admin `cancel` recovery for unclaimed vaults. If `BOVEDA_CODE_SALT`, `BOVEDA_CODE_SCRYPT_HASH`, or `BOVEDA_VOUCHER_SECRET` is missing/invalid, `/api/boveda-claim` returns `503` and no voucher is released. Generate fresh credentials with `node scripts/boveda-setup.mjs`; existing legacy vaults must be cancelled and migrated to a fresh hardened deployment — see [docs/BOVEDA_MIGRATION.md](docs/BOVEDA_MIGRATION.md).
 - **Pollar collaborator payout.** Provisions a Pollar custodial Stellar wallet for collaborators to receive their 30% USDC share, and opens a Pollar SEP-24 off-ramp flow from `/collaborator/:id` (“Cash out with Pollar”) to convert USDC to local currency.
 
 ## Architecture
 
-**Money flow (current `main`, Stellar testnet):**
+**Money flow (Stellar testnet):**
 
 ```text
-CLIENT INVOICE FLOW (testnet USDC)
-┌──────────────────────┐   sign USDC payment   ┌──────────────────────┐
-│ Browser /payment/:id │ ────────────────────▶ │ Freighter wallet     │
-│ (Firebase client)    │ ◀──── signed XDR ──── │ (testnet USDC)       │
-└──────────┬───────────┘                       └──────────────────────┘
-           │ POST /api/stellar-pay  (Bearer Firebase ID token + signed XDR)
-           ▼
-┌───────────────────────────────┐  submit/verify  ┌─────────────────────────────┐
-│ back/ · Vercel serverless API │ ──────────────▶ │ Stellar Horizon testnet     │
-│ stellar-pay.ts · Firestore    │ ◀── tx result ─ │ USDC issuer (testnet)       │
-└──────────────┬────────────────┘                 └─────────────────────────────┘
-               │ VENDOR_SECRET signs create_and_execute_split (admin = vendor)
-               ▼
-┌───────────────────────────────┐   70% USDC   ──▶ Company / vendor wallet
-│ PaymentSplitter (Soroban)     │
-│ contract escrow + 70/30 split │   30% USDC   ──▶ Collaborator / Pollar wallet
-└───────────────────────────────┘                 └─ /collaborator/:id
-                                                      └─ "Cash out with Pollar" → SEP-24 fiat off-ramp
+CLIENT INVOICE FLOW (testnet USDC, contract escrow)
+┌──────────────────────┐   GET /api/stellar-pay    ┌──────────────────────────┐
+│ Browser /payment/:id │ ─────────────────────────▶ │ back/ Vercel API         │
+│ (Firebase client)    │ ◀── EUR→USDC quote +      │ (Firebase ID token;      │
+└──────────┬───────────┘     contract recipient     │  Coinbase rate proxy)    │
+           │ Freighter signs USDC SAC transfer      └────────────┬─────────────┘
+           │ (invokeHostFunction transfer → contract)             │
+           ▼                                                      ▼
+┌───────────────────────────────┐  POST /api/stellar-pay  ┌──────────────────────────┐
+│ Stellar Horizon (testnet)     │ ◀────────────────────── │ Validates transfer args,  │
+│ USDC SAC + Soroban            │  (signed XDR)           │ claims used_memos +       │
+└──────────────┬────────────────┘                         │ used_payment_txs/{hash},  │
+               │                                          │ submits, settles invoice  │
+               ▼                                          └────────────┬─────────────┘
+┌───────────────────────────────┐   record_received_and_split (VENDOR_SECRET)         │
+│ PaymentSplitter (Soroban)     │ ◀─────────────────────────────────────────────────┘
+│ holds escrowed client USDC    │  70% USDC → vendor / 30% USDC → collaborator
+│ stores payer_address          │      (or 100% vendor when no collaborator)
+└──────────────┬────────────────┘
+               │ Admin refund: POST /api/stellar-pay {action:"refund", invoiceId}
+               ▼ cancel_payment(vendor, invoiceId) → full USDC refund to stored payer_address
+        ▲
+        └── 30% collaborator share ──▶ Collaborator / Pollar wallet (/collaborator/:id)
+                                          └─ "Cash out with Pollar" → SEP-24 fiat off-ramp
 
-AGENT PAYMENT FLOW (testnet XLM)
-┌───────────────────────────────┐   XLM + hash memo   ┌─────────────────────────┐
-│ /agent-x402-demo (temp key)   │ ──────────────────▶ │ Stellar Horizon testnet │
-│ or ai/agent.ts CLI            │                     │ vendor wallet           │
-└──────────────┬────────────────┘                     └───────────┬─────────────┘
-               │ Friendbot funds demo wallet (testnet)            │
-               │ CLI POST /api/verify-payment → Horizon check     ▼
-               └──────────────────────────────────────▶ Confirmed tx (Stellar Expert)
+AGENT PAYMENT FLOW (testnet XLM, x402)
+┌────────────────────────────────┐   GET /api/x402/:service       ┌─────────────────────────┐
+│ /agent-x402-demo or ai/agent.ts│ ─────────────────────────────▶ │ back/ x402 provider     │
+│ (temporary testnet wallet)     │ ◀── 402 Payment Required +     │ verifies Horizon tx,    │
+└──────────┬─────────────────────┘     X-Payment-* headers       │ claims used_memos       │
+           │ signs/submits XLM payment + hash memo                 └────────────▲────────────┘
+           ▼                                                         retry with   │ 200 OK content
+┌───────────────────────────────┐   X-Payment: <txHash>            X-Payment-Order-Id
+│ Stellar Horizon (testnet)     │ ────────────────────────────────────────────────┘
+│ vendor VENDOR_PUBLIC          │
+└───────────────────────────────┘
 ```
 
-More detailed sequence diagrams, contract functions/events/storage, and deployment topology are in **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
+More detailed sequence diagrams, exact contract functions/events/storage, refund/EUR/x402/Bóveda behavior, and deployment topology are in **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
 
 **Monorepo layout:**
 
@@ -74,8 +86,8 @@ More detailed sequence diagrams, contract functions/events/storage, and deployme
 front/       React 19 + Vite 6 + TypeScript SPA (Vercel)
 back/        Node.js 22 serverless API + Firestore + Firebase Admin (Vercel)
 contracts/   Soroban smart contracts (Rust, Soroban SDK v30)
-ai/          Autonomous payment agent CLI (Node.js / TypeScript)
-docs/        Architecture, threat model, milestones, checklists, demo script, screenshots
+ai/          Autonomous payment agent CLI (Node.js / TypeScript, real x402)
+docs/        Architecture, threat model, milestones, checklists, demo script, runbooks, screenshots
 ```
 
 ## Tech stack
@@ -85,11 +97,11 @@ docs/        Architecture, threat model, milestones, checklists, demo script, sc
 | **Smart contracts** | Rust + Soroban SDK (`contracts/payment_splitter`, `proposal_registry`, `agent_registry`, `boveda`) |
 | **Frontend** | React 19 + Vite 6 + TypeScript, Wouter, Framer Motion, Tailwind CSS |
 | **Backend** | Node.js 22 serverless functions on Vercel, Firebase Admin SDK |
-| **Auth** | Firebase Auth (custom claims) + WebAuthn passkeys (`@simplewebauthn`) + magic-link client login |
-| **Payments** | USDC on Stellar (testnet) + Freighter wallet (`@stellar/freighter-api`), Horizon/Soroban RPC |
+| **Auth** | Firebase Auth (custom claims) + WebAuthn passkeys (`@simplewebauthn`) + magic-link client login (URL fragment, 5-minute single-use token) |
+| **Payments** | USDC on Stellar testnet escrowed by `PaymentSplitter` + Freighter wallet (`@stellar/freighter-api`), Horizon/Soroban RPC; Coinbase EUR/USD rate proxy |
 | **Collaborator payout** | Pollar (`@pollar/core` + Pollar Server API) — SEP-24 fiat off-ramp |
-| **Agent payments** | x402 protocol on Stellar (HTTP 402 flow tracked in #139/#143; current demo uses Stellar XLM payments + hash memos) |
-| **Database / infra** | Firebase Firestore, Vercel, GitHub Actions CI |
+| **Agent payments** | HTTP 402 x402 protocol on Stellar (XLM + hash memo; `/api/x402/:service` implemented) |
+| **Database / infra** | Firebase Firestore, Vercel, GitHub Actions CI (pinned Vercel CLI, deploy smoke tests), commit-quality hooks/workflow |
 
 ## Quick start (under 10 minutes)
 
@@ -115,10 +127,11 @@ npm --prefix front run dev
 npm --prefix back run dev
 ```
 
-- The landing page and `/agent-x402-demo` work **without Firebase** (the browser demo only needs testnet Horizon/Friendbot access).
-- `/services`, `/payment/:id`, `/client`, `/collaborator/:id`, `/admin` require Firebase web config in `front/.env.local` (the `VITE_FIREBASE_*` values) and, for API calls, Firebase Admin config in `back/.env.local`. Without Firebase config those routes show “Firebase not configured”.
+- The landing page is static and needs no Firebase. `/agent-x402-demo` runs against the backend, so it requires the backend with `VENDOR_PUBLIC` and Firebase Admin credentials configured (for `used_memos` replay claims and shared rate limits) plus testnet Horizon/Friendbot access; the page itself does not require frontend Firebase web config.
+- `/services`, `/payment/:id`, `/client`, `/collaborator/:id`, `/admin` require Firebase web config in `front/.env.local` (the `VITE_FIREBASE_*` values) and, for API calls, Firebase Admin config in `back/.env.local`. Without Firebase web config those routes show “Firebase not configured”.
 - Leave `VITE_API_URL` empty locally to use the Vite `/api` proxy to `http://127.0.0.1:3001`; set it to the backend origin for a separate deployment.
 - For staff passkeys locally, set `WEBAUTHN_ORIGIN=http://localhost:5173` in `back/.env.local`. Passkeys are bound to the enrollment hostname and enrollment requires a recent staff sign-in (≤5 minutes).
+- `STELLAR_NETWORK`/`VITE_STELLAR_NETWORK` default to `testnet`; see [docs/NETWORK_CONFIG.md](docs/NETWORK_CONFIG.md).
 
 ## Deployed contracts (Stellar testnet)
 
@@ -128,34 +141,47 @@ npm --prefix back run dev
 | **ProposalRegistry** | `CBUTZRV7YSJAYQTVSP3NSEDW3URRVCH3WDJQOXYASYQRNZFSLSIGROU5` | [View on Stellar Expert](https://stellar.expert/explorer/testnet/contract/CBUTZRV7YSJAYQTVSP3NSEDW3URRVCH3WDJQOXYASYQRNZFSLSIGROU5) |
 | **AgentRegistry** | `CCXDYLNIWJJB7VNTUWBWJOH26LUZOXKE24JWOPE7Y2E3MOTX2TC66T7M` | [View on Stellar Expert](https://stellar.expert/explorer/testnet/contract/CCXDYLNIWJJB7VNTUWBWJOH26LUZOXKE24JWOPE7Y2E3MOTX2TC66T7M) |
 
-Auxiliary contract — **Bóveda** (5,555 XLM testnet vault): [`CCQPCPWS2QY33QC62XFLIX66ZB24SYG6CQZGDRGDOMNDLRPSBSQOWWKV`](https://stellar.expert/explorer/testnet/contract/CCQPCPWS2QY33QC62XFLIX66ZB24SYG6CQZGDRGDOMNDLRPSBSQOWWKV)
+Auxiliary contract — **Bóveda** (legacy 5,555 XLM testnet vault): [`CCQPCPWS2QY33QC62XFLIX66ZB24SYG6CQZGDRGDOMNDLRPSBSQOWWKV`](https://stellar.expert/explorer/testnet/contract/CCQPCPWS2QY33QC62XFLIX66ZB24SYG6CQZGDRGDOMNDLRPSBSQOWWKV)
 
-> **Mainnet:** not deployed yet. No mainnet contract IDs exist; do not use the testnet addresses above in production. See [docs/MAINNET_CHECKLIST.md](docs/MAINNET_CHECKLIST.md) and issues #131/#125. Testnet defaults live in `front/src/config/contracts.ts` / `front/src/config/boveda.ts` and can be overridden with `VITE_*` env vars; backend IDs are in Vercel env / `back/.env.example`.
+> **Rebuild/redeploy required before live use.** These addresses predate the merged source ABI:
+> - `PaymentSplitter` constructor now takes `(admin, split_bps)` (deploy with e.g. `--split_bps 7000`) and the current ABI adds `create_payment_with_bps`, `create_and_execute_with_bps`, `record_received_payment`, `record_received_and_split`, `get_payment_history`, `update_split_ratio`, `set_default_split_bps`/`get_default_split_bps`/`get_split_ratio`; `cancel_payment` refunds the stored `payer_address`, and `Payment`/`PaymentRecord` include `split_bps` and `payer_address`. `verifySplitDeployment` checks the deployed wasm for `record_received_and_split` and USDC SAC identity/admin; the old testnet PaymentSplitter fails that check, so new invoice checkouts return `503 split_unavailable` until it is redeployed and `PAYMENT_SPLITTER_CONTRACT` (plus deployer-side USDC SAC config) is updated.
+> - `AgentRegistry` current ABI uses id-based `register_agent(owner, agent_id, metadata_hash)`, `verify_agent(agent_id)`, `get_agent_by_id`, `deactivate_agent_by_id`; the legacy profile API is renamed `register_agent_profile`.
+> - `Bóveda` current source requires a ≥32-byte voucher preimage (`MIN_CODE_LEN = 32`, `CodeTooShort` #6) and verifies human access codes off-chain via `POST /api/boveda-claim` (scrypt); the deployed testnet vault is legacy until cancelled/migrated and a fresh vault is initialized with `CODE_HASH = sha256(UTF-8 voucher)`. See [docs/BOVEDA_MIGRATION.md](docs/BOVEDA_MIGRATION.md).
+> - `ProposalRegistry` ABI is unchanged in source, but rebuild/redeploy as part of the same release if refreshing IDs.
+>
+> `contracts/check-deployment.mjs` now honors `STELLAR_NETWORK` (`testnet` default or `mainnet`) and compares local WASM interfaces for the three core contracts after building `contracts/target/deploy/*.wasm`. Update contract IDs in `back` env, `front` env/config, and this table after redeploying.
+
+> **Mainnet:** not deployed yet. No mainnet contract IDs exist; do not use the testnet addresses above in production. Mainnet remains blocked on deployer funds/keys, redeployment of the new ABI, production env verification, real end-to-end testing, monitoring, and Jenny’s review/sign-off. See [docs/MAINNET_CHECKLIST.md](docs/MAINNET_CHECKLIST.md), [docs/NETWORK_CONFIG.md](docs/NETWORK_CONFIG.md), and issues #131/#125.
 
 ## Environment variables
 
-### Frontend (`front/.env.local` — `VITE_*` are public)
+### Frontend (`front/.env.local` — `VITE_*` are public build-time values)
 
 | Variable | Purpose |
 |---|---|
 | `VITE_FIREBASE_API_KEY` … `VITE_FIREBASE_MEASUREMENT_ID` | Firebase web app config (required for authenticated pages) |
 | `VITE_API_URL` | Backend origin. Leave empty to use the Vite `/api` proxy locally / same-origin rewrite in production |
 | `VITE_POLLAR_PUBLIC_KEY` | Pollar publishable key (`pk_…`) for the collaborator off-ramp modal |
-| `VITE_USDC_ISSUER` | Testnet USDC issuer override (default `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`) |
-| `VITE_VENDOR_PUBLIC` | Vendor/provider address override for the browser agent demo |
-| `VITE_PROPOSAL_REGISTRY_CONTRACT`, `VITE_AGENT_REGISTRY_CONTRACT`, `VITE_PAYMENT_SPLITTER_CONTRACT` | Optional contract-ID overrides (required when pointing to another deployment/mainnet) |
-| `VITE_STELLAR_NETWORK` / **`STELLAR_NETWORK`** | `testnet` today (currently set in `front/vercel.json` as `VITE_STELLAR_NETWORK=testnet`). **#125 (open)** introduces a single `STELLAR_NETWORK` switch (`testnet` or `mainnet`) across front/back/ai and requires explicit mainnet IDs when `mainnet`; exact Vite wiring/build var is finalized in #125. Do not deploy mainnet until merged and verified. |
+| `VITE_STELLAR_NETWORK` | `testnet` (default) or `mainnet`; invalid values fail fast. Resolves after `import.meta.env.VITE_STELLAR_NETWORK`, then the `STELLAR_NETWORK` build define from `front/vite.config.ts`, then `testnet`. Drives Horizon/Soroban RPC/passphrase/explorer/USDC default. |
+| `VITE_USDC_ISSUER` | Optional USDC issuer override. Defaults per network: testnet `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`, mainnet `GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN`. |
+| `VITE_VENDOR_PUBLIC` | Vendor/provider address for the browser demo and explorer links. Testnet falls back to the demo vendor; set it explicitly on mainnet (the browser x402 demo itself is testnet-only and throws on mainnet). |
+| `VITE_PROPOSAL_REGISTRY_CONTRACT`, `VITE_AGENT_REGISTRY_CONTRACT`, `VITE_PAYMENT_SPLITTER_CONTRACT` | Optional overrides on testnet (built-in testnet defaults; `PAYMENT_SPLITTER_CONTRACT` must be the rebuilt/redeployed ABI for invoice checkout). **Required valid contract IDs when `VITE_STELLAR_NETWORK=mainnet`** — the build fails fast if missing/invalid (no silent testnet fallback). |
+| `VITE_BOVEDA_CONTRACT` | Optional testnet override (defaults to the legacy testnet vault). **Required valid contract ID on mainnet**; build fails fast if missing/invalid. Use a fresh hardened vault per [docs/BOVEDA_MIGRATION.md](docs/BOVEDA_MIGRATION.md). |
 
 ### Backend (`back/.env.local` — secrets, never commit)
 
 | Variable | Purpose |
 |---|---|
-| `STELLAR_NETWORK` | **Planned/required for mainnet (#125, open):** single switch `testnet` (default) or `mainnet` controlling Horizon/Soroban RPC/passphrase and mainnet contract requirements. Current `main` hardcodes testnet endpoints; verify after #125 merges before any mainnet use. |
-| `VENDOR_SECRET`, `VENDOR_PUBLIC` | Vendor signing key and public address; also the PaymentSplitter admin key/address and agent XLM recipient |
-| `STELLAR_ADMIN_SECRET`, `STELLAR_ADMIN_PUBLIC` | Proposal anchoring/admin signer (`STELLAR_ADMIN_SECRET` is a fallback for `VENDOR_SECRET`) |
-| `USDC_ISSUER`, `USDC_CONTRACT_ID` | Testnet USDC asset issuer (`GBBD47IF…`) and its Soroban SAC contract ID (required for splits) |
-| `PROPOSAL_REGISTRY_CONTRACT`, `PAYMENT_SPLITTER_CONTRACT`, `AGENT_REGISTRY_CONTRACT` | Deployed Soroban contract IDs |
-| `INTERNAL_API_KEY` | Shared secret for privileged server-to-server routes (`openssl rand -hex 32`) |
+| `STELLAR_NETWORK` | `testnet` (default) or `mainnet`; invalid values fail fast. Selects Horizon/Soroban RPC/passphrase/explorer/default USDC issuer. Mainnet requires explicit contract/key config; Friendbot helpers throw before any network call. Docs/examples still configure `AGENT_REGISTRY_CONTRACT` as a deployed registry ID (current API routes that need contracts are invoice escrow/split, proposals, and Bóveda). |
+| `VENDOR_SECRET`, `VENDOR_PUBLIC` | Vendor signing key and public address. `VENDOR_PUBLIC` is the x402 XLM destination, the `PaymentSplitter` admin, and the recipient of the company share; `VENDOR_SECRET` signs `record_received_and_split`, recovery `record_received_payment`, and `cancel_payment`. Client escrow funds are held by the contract, not this account. |
+| `STELLAR_ADMIN_SECRET`, `STELLAR_ADMIN_PUBLIC` | Proposal anchoring/admin signer (`STELLAR_ADMIN_SECRET` is a fallback for `VENDOR_SECRET` where documented) |
+| `USDC_ISSUER`, `USDC_CONTRACT_ID` | USDC asset issuer override (network default if unset) and its canonical Soroban SAC contract ID (required for escrow transfers, splits, and refunds; `verifySplitDeployment` checks `USDC_CONTRACT_ID` equals the SAC derived from `USDC` + `USDC_ISSUER` on the active network) |
+| `PAYMENT_SPLITTER_CONTRACT` | Deployed `PaymentSplitter` contract ID with the current received-deposit ABI (`record_received_and_split`, `record_received_payment`, `cancel_payment`; constructor admin = vendor). Missing/stale ABI makes checkout return `503 split_unavailable`. |
+| `PROPOSAL_REGISTRY_CONTRACT`, `AGENT_REGISTRY_CONTRACT` | Deployed Soroban contract IDs (mainnet requires explicit configured IDs; the legacy ProposalRegistry fallback is testnet-only) |
+| `INTERNAL_API_KEY` | Shared secret for privileged server-to-server routes (`openssl rand -hex 32`); `/api/set-admin-claim` additionally requires a valid admin Firebase ID token and is rate-limited/audited |
+| `BOVEDA_CODE_SALT` | Hex salt (≥16 bytes) for server-side access-code scrypt verification in `/api/boveda-claim`; generate with `node scripts/boveda-setup.mjs` |
+| `BOVEDA_CODE_SCRYPT_HASH` | Hex scrypt digest (32–64 bytes; script emits 64) of the human access code; if any of the three `BOVEDA_*` vars is missing/invalid, `/api/boveda-claim` returns `503` |
+| `BOVEDA_VOUCHER_SECRET` | CSPRNG voucher (base64url ≥32 bytes / ≥43 chars or hex ≥64 chars) returned after code verification and used as the on-chain claim preimage (`CodeHash = sha256(UTF-8 voucher)`); must be ≥32 bytes for the hardened contract |
 | `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY` | Firebase Admin SDK credentials |
 | `RESEND_API_KEY` | Transactional email (magic links, confirmations) |
 | `POLLAR_SECRET_KEY` | Pollar Server API secret (`sec_…`) for collaborator wallet provisioning and token verification |
@@ -163,76 +189,96 @@ Auxiliary contract — **Bóveda** (5,555 XLM testnet vault): [`CCQPCPWS2QY33QC6
 | `WEBAUTHN_ORIGIN` | Exact staff passkey origin (local: `http://localhost:5173`; production HTTPS origin) |
 | `ALLOWED_ORIGINS` | Extra comma-separated CORS origins beyond the built-in allowlist |
 
-**Exchange-rate fields (planned, #124 — open):** current `main` charges EUR invoices at the same numeric USDC amount without conversion. The #124 fix will fetch an auditable EUR/USD rate server-side and store `amountEUR`, `amountUSDC`, `exchangeRate`, and `rateTimestamp` on the invoice record (plus a >2% slippage/tolerance check and both amounts in the invoice UI). Exact rate-source env/config keys will be finalized in #124; verify after merge.
+**Exchange-rate configuration:** `GET /api/exchange-rate?from=EUR&to=USD` proxies the Coinbase spot EUR/USD feed (`https://api.coinbase.com/v2/prices/EUR-USD/spot`) with a 60-second in-process cache, 5-second timeout, and no new env vars. Invoice EUR→USDC conversion and the live 2% drift check are documented in [docs/EXCHANGE_RATE.md](docs/EXCHANGE_RATE.md). The browser never calls Coinbase directly.
+
+**Admin bootstrap:** first-admin creation is a one-time server-side CLI procedure (`node back/scripts/bootstrap-admin.mjs admin@aibora.pt` or `--uid <uid>`) using Firebase Admin credentials; see [docs/ADMIN_BOOTSTRAP.md](docs/ADMIN_BOOTSTRAP.md). Never create an unauthenticated endpoint for this.
 
 ### AI agent (`ai/.env`)
 
 | Variable | Purpose |
 |---|---|
-| `CLIENT_SECRET` | Stellar secret of the paying agent account (funded testnet account) |
-| `VENDOR_PUBLIC` | Provider/vendor public key that receives the XLM payment |
-| `API_URL` | Backend origin used for payment verification (`POST /api/verify-payment`; x402 endpoint after #139/#143) |
-| `STELLAR_NETWORK` | Planned (#125, open): `testnet` default / `mainnet`; current `ai/agent.ts` hardcodes testnet Horizon/passphrase. |
+| `STELLAR_NETWORK` | `testnet` (default) or `mainnet`; invalid values fail fast |
+| `CLIENT_SECRET` | Stellar secret seed of the paying agent account. Optional on testnet: if empty/placeholder, the CLI generates a temporary keypair and funds it via Friendbot. **Required and funded on mainnet** (Friendbot is disabled/throws and no network call is made). |
+| `VENDOR_PUBLIC` | Optional expected provider public key; when set, the CLI verifies it matches the `X-Payment-Destination` from the 402 response |
+| `API_URL` | Backend origin for the x402 endpoint (default `http://localhost:3001`) |
 
 ## Run the demo
 
-**Browser (current `main`):** open [`/agent-x402-demo`](https://ai-bora-stellar.vercel.app/agent-x402-demo). The page creates a temporary testnet wallet, funds it with Friendbot, pays the provider in testnet XLM with a hash memo (`sha256("AI-BORA:<service>")`), confirms the transaction on Horizon, and links to Stellar Expert. No real funds are used. Once **#139** merges, the page will also show the HTTP 402 x402 exchange log and delivered service content.
+**Browser x402 demo:** open [`/agent-x402-demo`](https://ai-bora-stellar.vercel.app/agent-x402-demo) with the backend running and `VENDOR_PUBLIC` configured. The page requests `GET /api/x402/<service>`, receives 402 with payment headers, creates a temporary testnet wallet, funds it with Friendbot, submits the XLM payment with the required hash memo, confirms it on Horizon, retries with `X-Payment` + `X-Payment-Order-Id`, and renders the delivered service output plus an **HTTP exchange** log. Testnet only; no real funds are used.
 
-**CLI agent (current `main`):** set `CLIENT_SECRET`, `VENDOR_PUBLIC`, and `API_URL` in `ai/.env`, then:
+**CLI agent (real x402 protocol):**
 
 ```bash
-npm --prefix ai start
+npm --prefix ai install
+npm --prefix ai start -- marketing-plan
+# or from inside ai/:
+npx tsx agent.ts marketing-plan
 ```
 
-Current `main` pays all three services (`marketing-plan` 0.05, `sales-script` 0.03, `contract-draft` 0.10 XLM) from the configured account, submits each transaction to Horizon, and asks `POST /api/verify-payment` to verify the hash-memo payment. Issue **#143** upgrades this to a service-ID argument and prints the delivered service output; issue **#139** adds the full HTTP 402 provider exchange.
+Arguments: service ID `marketing-plan` (alias `marketing-brief`), `sales-script`, or `contract-draft` (defaults to `marketing-plan`); `--help` prints usage. On testnet with no valid `CLIENT_SECRET`, it creates an ephemeral keypair and funds it via Friendbot. On mainnet `CLIENT_SECRET` is required and funded externally. It verifies `X-Payment-Destination` against optional `VENDOR_PUBLIC` and checks `X-Payment-Memo-Hash == SHA-256("AI-BORA:<canonical-service>:<orderId>")`. No secrets are hardcoded.
+
+**Actual CLI behavior / example output** (prices and templates are fixed in `back/handlers/x402-provider.ts`; dynamic values shown truncated):
+
+```text
+$ npm --prefix ai start -- marketing-plan
+
+🤖 AI BORA Agent starting...
+🌐 Network: Stellar Testnet
+→ GET http://localhost:3001/api/x402/marketing-plan
+← 402 Payment Required
+   X-Payment-Amount: 0.05
+   X-Payment-Asset: XLM
+   X-Payment-Destination: GDQX... (VENDOR_PUBLIC)
+   X-Payment-Memo-Hash: <64 hex chars>
+   X-Payment-Order-Id: <uuid>
+📝 Service: marketing-plan (0.05 XLM)
+🔑 Agent wallet: G... (temporary keypair)
+💰 Funding via Friendbot...
+💰 Funded via Friendbot
+📤 Sending payment...
+   TX: <64 hex chars>
+   Confirmed in ledger <ledger>
+→ GET http://localhost:3001/api/x402/marketing-plan
+   X-Payment: <64 hex chars>
+   X-Payment-Order-Id: <uuid>
+← 200 OK
+
+✅ Service delivered:
+
+MARKETING BRIEF
+- Target: SMB companies in LatAm that invoice clients and pay collaborators.
+- Key message: Instant, transparent payments on Stellar, settled in seconds.
+- Channels: LinkedIn, Instagram, and WhatsApp communities.
+- Proof point: On-chain 70/30 splits with verifiable transaction hashes.
+- CTA: "Try the live demo →"
+```
+
+Service outputs: `marketing-plan` → 5-bullet marketing brief; `sales-script` → 10-line sales script; `contract-draft` → 9-section service agreement template. Full protocol status codes, response shape, and UI exchange format: [docs/X402_PROTOCOL.md](docs/X402_PROTOCOL.md).
 
 ## x402 protocol
 
-**x402** is an HTTP payment protocol: a client requests a resource, the provider responds with **HTTP 402 Payment Required** plus payment details, the client pays on-chain (here, a Stellar XLM transaction), then retries the request with proof of payment and receives the resource.
-
-Target flow tracked in **#139/#143** (`/api/x402/:service` is **not yet in current `main`**):
+**x402** is an HTTP payment protocol: a client requests a resource, the provider responds with **HTTP 402 Payment Required** plus payment details, the client pays on-chain (Stellar XLM here), then retries with proof of payment and receives the resource. This cycle is implemented end-to-end in the current tree:
 
 ```text
 1. GET /api/x402/marketing-plan
    ← 402 Payment Required
-     X-Payment-Amount: <price>
+     X-Payment-Amount: 0.05
      X-Payment-Asset: XLM
-     X-Payment-Destination: <vendor public key>
-     X-Payment-Memo-Hash: <hash>
+     X-Payment-Destination: <VENDOR_PUBLIC>
+     X-Payment-Memo-Hash: <64-hex sha256("AI-BORA:marketing-plan:<orderId>")>
+     X-Payment-Order-Id: <uuid>
+     X-Payment-Network: testnet | mainnet
 
-2. Agent signs and submits Stellar payment to destination with the memo
-   → tx hash confirmed on Horizon
+2. Agent signs and submits a single native XLM payment of 0.05 to the destination
+   with memo hash = X-Payment-Memo-Hash; Horizon confirms the transaction.
 
 3. GET /api/x402/marketing-plan
    X-Payment: <txHash>
-   ← 200 OK `{ "brief": "..." }` (actual service output)
+   X-Payment-Order-Id: <orderId>        (also accepted as ?orderId= or ?order_id=)
+   ← 200 OK { success:true, protocol:"x402", service:"marketing-plan", output:"MARKETING BRIEF...", content:{ brief, bullets } }
 ```
 
-The provider validates destination, asset/amount, memo, and replay protection (same Horizon verification principles as `back/handlers/verify-payment.ts`) before returning the service result. Until #139/#143 merge, `/agent-x402-demo` demonstrates the payment/verification primitives directly.
-
-**Expected CLI example output** (spec in **#143**; not yet verified in `main` — the price/asset in this example reflects the issue spec, while current `main` charges 0.05 XLM for `marketing-plan`):
-
-```bash
-$ npx tsx ai/agent.ts marketing-plan
-
-🤖 AI BORA Agent starting...
-📝 Service: marketing-plan (1.00 USDC)
-🔑 Agent wallet: GDQX...
-💰 Funded via Friendbot
-📤 Sending payment...
-   TX: abc123def456...
-   Confirmed in ledger 54321
-✅ Service delivered:
-
---- MARKETING BRIEF ---
-Target: SMB companies in LatAm
-Key message: Instant, transparent payments for your team
-Channels: LinkedIn, Instagram, WhatsApp
-CTA: "Try the live demo →"
------------------------
-```
-
-*(Expected service templates in #143: `marketing-plan` → 5-bullet marketing brief; `sales-script` → 10-line sales script; `contract-draft` → simple service agreement template.)*
+The provider (`back/handlers/x402-provider.ts`, route `/api/x402/:service` plus `/api/x402-provider`) validates a successful Horizon transaction, exactly one native XLM payment operation, destination `VENDOR_PUBLIC`, exact service price in stroops, and hash memo matching `AI-BORA:<canonical-service>:<orderId>`, then atomically creates `used_memos/<sha256(memo)>`; a second claim/replay returns `409`. Errors: `400` malformed header/order ID, `404` unknown service/transaction not found, `405` non-GET, `409` replay, `422` mismatched proof/failed tx, `503` missing/invalid `VENDOR_PUBLIC` or verification unavailable. `GET /api/x402/marketing-brief` is an alias for `marketing-plan`. The UI and CLI enforce the same checks and display the delivered content. `POST /api/verify-payment` remains available for direct agent-payment verification and shares the `used_memos` replay protection.
 
 ## Contract addresses & API routes
 
@@ -241,17 +287,20 @@ Contract IDs and explorer links are in [Deployed contracts](#deployed-contracts-
 | API route | Purpose |
 |---|---|
 | `GET /api/ping` | Health check |
-| `POST /api/client-magic-link`, `POST /api/client-login-validate` | Client magic-link sign-in (single-use, rate-limited) |
+| `POST /api/client-magic-link`, `POST /api/client-login-validate` | Client magic-link sign-in (token in URL fragment, 5-minute TTL, single-use, rate-limited; legacy path route removed) |
 | `POST /api/staff-passkey` | Staff WebAuthn passkey enrollment/authentication |
-| `GET /api/stellar-pay`, `POST /api/stellar-pay` | Authenticated USDC invoice checkout, payment confirmation, split status/polling |
-| `POST /api/verify-payment` | Validate agent testnet XLM payment on Horizon + replay protection |
+| `GET`/`POST /api/stellar-pay` | Authenticated USDC invoice checkout (EUR→USDC conversion + live 2% drift check), escrow SAC transfer validation, Horizon submission, split job reconciliation (`action:"check"`), and admin refund (`action:"refund"` → `cancel_payment` to stored payer) |
+| `POST /api/verify-payment` | Direct agent XLM payment verification on Horizon + `used_memos` replay protection |
+| `GET /api/x402/:service` (alias `marketing-brief`) | Full HTTP 402 x402 provider: 402 with `X-Payment-*` headers, proof retry via `X-Payment` + `X-Payment-Order-Id`, replay-safe 200 service content (non-GET returns `405`) |
+| `GET /api/exchange-rate` | Public proxy for auditable EUR→USD quote (`?from=EUR&to=USD`; Coinbase spot, cached 60 s, no browser-to-Coinbase call) |
+| `POST /api/boveda-claim` | Off-chain human access-code verification (scrypt, timing-safe compare, rate limits, `boveda_claim_audit`) returning the high-entropy voucher; `503` safe-by-default if `BOVEDA_*` env missing/invalid |
 | `POST /api/anchor-proposal`, `GET`/`POST /api/verify-proposal` | Anchor proposal hash on ProposalRegistry; verify against Firestore + chain |
 | `POST /api/public-proposal` | Token-based public proposal retrieval/response |
-| `POST /api/quote-request` | Create quote request + client record (rate-limited) |
+| `POST /api/quote-request` | Create quote request + client record (rate-limited per IP/email) |
 | `POST /api/pollar-register`, `POST /api/pollar-verify` | Authenticated Pollar wallet provisioning and token verification |
 | `POST /api/send-email`, `POST /api/task-approve` | Notifications and admin task review |
-| `POST /api/sign-and-submit`, `POST /api/set-admin-claim` | Privileged server-to-server routes (`x-api-key: INTERNAL_API_KEY`) |
-| `GET/POST /api/x402/:service` | **Planned (#139/#143)** — real HTTP 402 provider flow, not in current `main` |
+| `POST /api/commission-approve` | Admin commission approval with audit logging |
+| `POST /api/sign-and-submit`, `POST /api/set-admin-claim` | Privileged server-to-server routes (`x-api-key: INTERNAL_API_KEY`); `set-admin-claim` also requires an admin Firebase ID token, is limited to 3/hour/IP (local + shared), records `audit_logs`, blocks self-demotion, and honors role-conflict `force:true`. First admin: `back/scripts/bootstrap-admin.mjs` ([docs/ADMIN_BOOTSTRAP.md](docs/ADMIN_BOOTSTRAP.md)). |
 
 ## How to run tests
 
@@ -278,9 +327,14 @@ npm --prefix front run build
 npm run lint
 ```
 
-GitHub Actions (`.github/workflows/ci.yml`) runs gitleaks secret scanning, front lint/build, back lint + tests, Firestore emulator rules tests, AI lint, and contract workspace tests on pushes/PRs. The deploy job runs on pushes to `main`; note **#129** (open) tracks pinning `vercel@latest` and ensuring deploy credentials fail closed.
+**Current test inventory (last local run):** Rust workspace **52 tests** — 24 `payment_splitter` + 14 `agent_registry` + 9 `boveda` + 5 `proposal_registry`; backend `npm --prefix back test` **47 unit + 30 stellar + 6 local = 83**, plus **39** Firestore emulator/rules tests via `test:rules`. Coverage includes:
+- Rust integration/lifecycle: `full_lifecycle_create_split_verify`, `concurrent_payments_do_not_interfere`, `split_ratio_update_affects_next_payment_only`, received-deposit escrow/solvency/refund-to-payer tests, audit H1 create-only guard, AgentRegistry id-based registration/verification/owner-only deactivation tests, Bóveda ≥32-byte claim/cancel/error tests.
+- Backend unit/API: x402 402 headers/retries/replay/outputs, EUR exchange-rate fetch/caching/rounding/drift, `/api/stellar-pay` GET/POST auth and escrow flow, admin refund eligibility/idempotency/unrecorded-deposit recovery, `set-admin-claim` two-factor/rate-limit/audit/self-demotion, Bóveda claim validation/rate-limit/audit-safe, quote-request success/validation/rate limit, local API dispatch.
+- Firestore emulator: cross-rep client/invoice isolation, server-only invoice fields, commissions admin-only/paid approval metadata, payment `payerId == auth.uid`, magic-link 5-minute fragment token single-use/401, proposal/task/passkey/audit collection restrictions.
 
-Manual frontend smoke checks are in [docs/TEST_CHECKLIST.md](docs/TEST_CHECKLIST.md) (not yet manually verified against the planned UI changes).
+GitHub Actions (`.github/workflows/ci.yml`) runs gitleaks secret scanning, front lint/build, back lint + tests, Firestore emulator rules tests, AI lint, and contract workspace tests on pushes/PRs. The deploy job runs on pushes to `main` with pinned Vercel CLI `69.5.0` (root devDependency, `npx --no-install`), validates `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_FRONT_PROJECT_ID`, `VERCEL_BACK_PROJECT_ID`, deploys front/back, and runs HTTP 200 smoke tests (`/` and `/api/ping`); see [docs/CI_DEPLOY.md](docs/CI_DEPLOY.md). Commit quality is enforced by `.githooks/` + `scripts/commit-quality.sh` and `.github/workflows/commit-quality.yml`; the daily 5-quality-commit goal is a manual process with no automation creating commits — see [docs/COMMIT_QUALITY.md](docs/COMMIT_QUALITY.md).
+
+Manual frontend smoke checks are in [docs/TEST_CHECKLIST.md](docs/TEST_CHECKLIST.md). **They have not been manually verified in a browser yet.** Note that the current frontend source still renders `/services` cards without USDC prices, a detail modal without a price, a sidebar count (“Total: N”) rather than a USDC total, and the single “Request sent!” quote success view rather than a 3-step timeline; x402 demo exchange log/content and the magic-link fragment flow are implemented in source but still require manual verification.
 
 ## Deploy contracts (testnet)
 
@@ -289,76 +343,92 @@ rustup target add wasm32v1-none
 cargo test --locked --workspace --manifest-path contracts/Cargo.toml
 stellar contract build --locked --manifest-path contracts/Cargo.toml --out-dir contracts/target/deploy
 
+# Testnet (export STELLAR_NETWORK=testnet for check-deployment; default is testnet)
 PROPOSAL_REGISTRY_CONTRACT=$(stellar contract deploy --network testnet \
   --source "$DEPLOYER" --wasm contracts/target/deploy/proposal_registry.wasm \
   -- --admin "$PROPOSAL_ADMIN_PUBLIC")
 
+# PaymentSplitter constructor is (admin, split_bps); 7000 = 70/30 default.
 PAYMENT_SPLITTER_CONTRACT=$(stellar contract deploy --network testnet \
   --source "$DEPLOYER" --wasm contracts/target/deploy/payment_splitter.wasm \
-  -- --admin "$VENDOR_PUBLIC")
+  -- --admin "$VENDOR_PUBLIC" --split_bps 7000)
 
 AGENT_REGISTRY_CONTRACT=$(stellar contract deploy --network testnet \
   --source "$DEPLOYER" --wasm contracts/target/deploy/agent_registry.wasm \
   -- --admin "$AGENT_ADMIN_PUBLIC")
 
+STELLAR_NETWORK=testnet \
 PROPOSAL_REGISTRY_CONTRACT="$PROPOSAL_REGISTRY_CONTRACT" \
 PAYMENT_SPLITTER_CONTRACT="$PAYMENT_SPLITTER_CONTRACT" \
 AGENT_REGISTRY_CONTRACT="$AGENT_REGISTRY_CONTRACT" \
 node contracts/check-deployment.mjs
 ```
 
-Update the three contract IDs in `back` Vercel/env (`back/.env.local`), frontend config/env (`VITE_*_CONTRACT` or defaults in `front/src/config/contracts.ts`), and README after any redeployment. `contracts/check-deployment.mjs` currently checks against `--network testnet`.
+`contracts/check-deployment.mjs` compares the local `contracts/target/deploy/*.wasm` interfaces to the deployed contract interfaces for the three core contracts and honors `STELLAR_NETWORK` (`testnet`/`mainnet`); try `stellar contract invoke --id "$PAYMENT_SPLITTER_CONTRACT" --network testnet -- get_default_split_bps` to confirm `7000`, and `stellar contract info interface --network testnet --contract-id "$PAYMENT_SPLITTER_CONTRACT"` to confirm `record_received_and_split` / `record_received_payment` / `cancel_payment` are present.
+
+**Bóveda setup/migration (optional auxiliary vault):** run `node scripts/boveda-setup.mjs` to generate a fresh human code, scrypt salt/hash, voucher secret, and `CODE_HASH`; set `BOVEDA_CODE_SALT`, `BOVEDA_CODE_SCRYPT_HASH`, `BOVEDA_VOUCHER_SECRET` in backend env and `VITE_BOVEDA_CONTRACT` in frontend env; deploy/init a fresh hardened Bóveda with `CODE_HASH` and recover any legacy vault with admin `cancel` first. See [docs/BOVEDA_MIGRATION.md](docs/BOVEDA_MIGRATION.md).
+
+Update contract IDs in `back` Vercel/env (`back/.env.local`), frontend config/env (`VITE_*_CONTRACT` or the testnet defaults in `front/src/config/contracts.ts` / `boveda.ts`), and README after any redeployment. Also update `USDC_CONTRACT_ID` for the active network and keep `VENDOR_PUBLIC` equal to the deployed splitter admin.
 
 ### Mainnet deployment checklist (summary)
 
 **Not yet deployed to mainnet — blocked.** Before deploying, complete the gates in [docs/MAINNET_CHECKLIST.md](docs/MAINNET_CHECKLIST.md):
 
-1. Merge and verify **#125** (`STELLAR_NETWORK` single switch; testnet URLs/Friendbot disabled on mainnet; mainnet contract IDs required), **#121** (admin-claim second factor/rate limit/audit logs), **#120** (configurable split ratio), and close/risk-accept remaining audit items **#122–#129**.
-2. Produce a tested contract release build and fund a mainnet deployer wallet + dedicated mainnet vendor/admin keys (hardware wallet/multisig recommended; never in frontend/repo).
-3. Deploy `PaymentSplitter`, `ProposalRegistry`, `AgentRegistry` to mainnet with the current constructor arguments (updated for #120 if it changes the ABI), record deploy tx hashes and verify interfaces on mainnet.
-4. Update backend/frontend production env with mainnet `STELLAR_NETWORK`, contract IDs, official Circle mainnet USDC issuer/SAC, keys, and production Firebase/Pollar config; remove testnet defaults.
-5. Verify all three contracts on [Stellar Expert mainnet](https://stellar.expert/explorer/public/) and execute at least one real mainnet USDC end-to-end payment + split, reconciled in Firestore and recorded in issue #131.
+1. Verify the merged hardening/config changes in the release branch (all code changes are present locally, but deployment verification is still required): configurable split ratio (#120, constructor `(admin, split_bps)` and default bps), admin-claim two-factor/rate-limit/audit/bootstrap CLI (#121), Firestore salesRep/commission rules (#122/#126), contract escrow/refund flow (#123), EUR conversion + 2% drift check (#124), single network switch (`STELLAR_NETWORK` / `VITE_STELLAR_NETWORK`, Friendbot mainnet guard, required mainnet IDs #125), magic-link fragment 5-minute single-use (#127), Bóveda off-chain scrypt + 32-byte voucher (#128), CI Vercel pinning/credential preflight/smoke tests (#129), and x402 provider/UI/CLI (#139/#143).
+2. Fund a mainnet deployer wallet and provision dedicated mainnet vendor/admin keypairs (hardware wallet/multisig recommended; never in frontend/repo). Confirm Circle’s official mainnet USDC issuer and SAC contract ID.
+3. Build and deploy the current source `PaymentSplitter` with `-- --admin "$VENDOR_PUBLIC" --split_bps 7000` (or approved bps), `ProposalRegistry` with `--admin "$PROPOSAL_ADMIN_PUBLIC"`, and `AgentRegistry` with `--admin "$AGENT_ADMIN_PUBLIC"` on mainnet; if using Bóveda, deploy/init a fresh hardened vault with `scripts/boveda-setup.mjs` output and migrate/cancel legacy vaults. Verify all interfaces on mainnet including `record_received_and_split` (7 typed inputs, `(i128, i128)` output), stored admin, and `get_default_split_bps`.
+4. Configure production backend env: `STELLAR_NETWORK=mainnet`, mainnet contract IDs (`PAYMENT_SPLITTER_CONTRACT`, `PROPOSAL_REGISTRY_CONTRACT`, `AGENT_REGISTRY_CONTRACT`), `USDC_ISSUER`/`USDC_CONTRACT_ID`, `VENDOR_PUBLIC`/`VENDOR_SECRET`, `STELLAR_ADMIN_*`, `INTERNAL_API_KEY`, `BOVEDA_*` if Bóveda is used, Firebase/Pollar/Resend, `APP_URL`, `WEBAUTHN_ORIGIN`, `ALLOWED_ORIGINS`. Configure production frontend build env: `VITE_STELLAR_NETWORK=mainnet`, all four required contract IDs (`VITE_PROPOSAL_REGISTRY_CONTRACT`, `VITE_AGENT_REGISTRY_CONTRACT`, `VITE_PAYMENT_SPLITTER_CONTRACT`, `VITE_BOVEDA_CONTRACT`), `VITE_USDC_ISSUER`, `VITE_VENDOR_PUBLIC`, API origin, Firebase, Pollar. Frontend build fails fast if required mainnet IDs are missing.
+5. Verify contracts on [Stellar Expert mainnet](https://stellar.expert/explorer/public/), execute at least one real mainnet USDC invoice payment through contract escrow + split (and optionally a refund/recovery flow on a controlled tiny payment), reconcile Firestore and on-chain balances, and record evidence in issue #131. Configure monitoring/alerts and complete Jenny’s review. See also [docs/ESCROW_REFUND.md](docs/ESCROW_REFUND.md), [docs/EXCHANGE_RATE.md](docs/EXCHANGE_RATE.md), [docs/NETWORK_CONFIG.md](docs/NETWORK_CONFIG.md), and [docs/BOVEDA_MIGRATION.md](docs/BOVEDA_MIGRATION.md).
 
 ## Security & admin bootstrap
 
-Security documentation: **[docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)** (assets, threat actors, threat matrix for audit items **#120–#129** including **#128 Bóveda**, monitoring rules, incident response/key rotation) and **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#5-security-model)**. Review by Jenny is pending.
+Security documentation: **[docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)** (assets, threat actors, threat matrix for #120–#129/#139/#143, monitoring rules, incident response/key rotation) and **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#5-security-model)**. Review by Jenny is **pending**; monitoring rules are documented but alerting infrastructure is not yet configured/verified.
 
-- **Secrets never in the frontend.** Only `VITE_*` values are exposed to the browser; `VENDOR_SECRET`, `STELLAR_ADMIN_SECRET`, `INTERNAL_API_KEY`, Firebase service account keys, `POLLAR_SECRET_KEY`, and `RESEND_API_KEY` belong in Vercel server env only. CI runs `gitleaks`.
-- **Contract escrow & atomic splits.** `PaymentSplitter` stores escrowed funds in contract storage (`create_payment` → `execute_split`/`cancel_payment`) and supports atomic `create_and_execute_split` with create-only payment IDs and status guards. **#123 (open)** tracks routing the initial client payment into contract escrow and adding the admin refund/cancel UI; current checkout first settles USDC to the vendor account then splits atomically.
-- **Auth.** Firebase ID tokens with server-assigned custom claims (`admin`, `salesRep`, `client`); clients use `uid=client:<id>`; staff use WebAuthn passkeys bound to `WEBAUTHN_ORIGIN` with 5-minute single-use challenges and a recent-sign-in requirement for enrollment; Firestore rules default-deny. Firestore rules/hardening for salesRep scoping (#122/#126), E2E coverage (#137), and other audit findings are tracked and listed with status in the threat model.
-- **Magic-link tokens (fragment, 5-minute TTL).** Client sign-in links are single-use and stored hashed. The **#127** hardening (open; verify after merge) moves the token from the URL path into the **URL fragment** (`https://<app>/client/login#<token>`) with a **≤5-minute TTL**, so the token is never sent to servers or captured by Vercel Analytics/request logs; current `main` still uses a path token with 24-hour expiry. Do not treat the fragment/5-minute behavior as live until #127 is merged and verified.
-- **Admin bootstrap (one-time CLI, not an open endpoint).** Promote the first admin server-side with `INTERNAL_API_KEY`; there is no public browser admin-registration flow. Never expose this key in frontend code. The route is disabled (`503`) if `INTERNAL_API_KEY` is unset and rejects missing/wrong keys; it also has a role-conflict guard (`force=true` to overwrite). Example one-time call (run from a secure server/terminal; replace the placeholder email; rotate the key afterwards):
+- **Secrets never in the frontend.** Only `VITE_*` values are exposed to the browser; `VENDOR_SECRET`, `STELLAR_ADMIN_SECRET`, `INTERNAL_API_KEY`, Firebase service account keys, `POLLAR_SECRET_KEY`, `RESEND_API_KEY`, and `BOVEDA_CODE_SALT`/`BOVEDA_CODE_SCRYPT_HASH`/`BOVEDA_VOUCHER_SECRET` belong in Vercel server env only. CI runs `gitleaks`. Never commit `.env.local` or setup-script output.
+- **Contract escrow & atomic splits.** The merged source `PaymentSplitter` holds escrowed client USDC in contract storage until split or refund. `record_received_and_split` validates that the contract balance minus recorded pending liabilities (`PendingTotal`) covers the new deposit, stores the client `payer_address`, and atomically distributes the default split; `record_received_payment` supports recovering an unrecorded deposit; `cancel_payment` refunds the stored `payer_address` (client for escrow, admin for legacy admin-funded payments). Remaining trust: the contract admin (vendor) key attests the off-chain Horizon-verified deposit mapping and must sign splits/refunds; compromised admin key can mis-record unencumbered deposits, and there is no `set_admin` or global pause, so containment requires redeploying with a new admin. **The testnet contract ID currently in this README predates this ABI; redeploy before live use.**
+- **Auth & Firestore rules.** Firebase ID tokens with server-assigned custom claims (`admin`, `salesRep`, `client`); clients use `uid=client:<id>`; staff use WebAuthn passkeys bound to `WEBAUTHN_ORIGIN` with 5-minute single-use challenges and a recent-sign-in requirement for enrollment. Firestore rules are default-deny and hardened: `clients` read restricted to admin/owning client/assigned staff and writes admin-only; invoice updates require admin or creator, server-owned fields (`paymentEscrow`, `payerAddress`, `paymentLinkId`, `refundTxHash`, `refundedAt`, split fields, etc.) cannot be written by browsers; commissions admin-write only with `paid` requiring admin `approvedBy`/`approvedAt`; `payments.create` requires `payerId == request.auth.uid`; backend-only collections (`invoice_split_jobs`, `staff_passkeys`, `audit_logs`, `used_memos`, `used_payment_txs`, `boveda_claim_audit`, etc.) deny browser writes.
+- **Magic-link tokens (URL fragment, 5-minute TTL).** Client sign-in links place the token in the **URL fragment** (`/client/login?returnTo=...#<token>`), so it is not sent to servers/logs; tokens are stored hashed, expire in **5 minutes**, are consumed atomically, and reused/expired/invalid tokens return `401`. The legacy path route was removed. See [docs/MAGIC_LINK_AUDIT.md](docs/MAGIC_LINK_AUDIT.md). Historical logs should still be audited and analytics verified manually.
+- **Admin bootstrap (two-factor endpoint + one-time CLI).** `POST /api/set-admin-claim` requires **both** `x-api-key: $INTERNAL_API_KEY` and a valid Firebase ID token whose server-assigned role is already `admin`; it is rate-limited to 3 requests/hour/IP (in-memory + Firestore shared), writes every call (success/failure) to `audit_logs`, blocks self-demotion, and requires `force:true` to overwrite an existing different role. The first admin must be bootstrapped out-of-band with Firebase Admin credentials using `node back/scripts/bootstrap-admin.mjs <email>` or `--uid <uid>`; see [docs/ADMIN_BOOTSTRAP.md](docs/ADMIN_BOOTSTRAP.md). Additional role changes use:
 
   ```bash
   curl -X POST https://aibora-api.vercel.app/api/set-admin-claim \
     -H "Content-Type: application/json" \
     -H "x-api-key: $INTERNAL_API_KEY" \
-    -d '{"email":"admin@your-domain.example","role":"admin"}'
+    -H "Authorization: Bearer <admin-firebase-id-token>" \
+    -d '{"email":"another-admin@aibora.pt","role":"admin"}'
   ```
 
-  The user must sign out/in (or refresh their ID token) for the claim to take effect. **#121 (open)** hardens this flow with an admin-ID-token second factor, rate limit, and Firestore `audit_logs`; the one-time first-admin bootstrap exception should be documented in `docs/ADMIN_BOOTSTRAP.md` when that guide is available in your branch — otherwise use this section as the reference and verify the final bootstrap procedure after #121 merges.
-- **Incident response / key rotation:** see [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md#5-incident-response) (project/security contact: `geral@aibora.pt`). `PaymentSplitter` has no global pause; the admin can cancel a specific `pending` payment via `cancel_payment(admin, id)` (refund goes to the admin argument), and compromised contract admin keys require deploying a new contract/admin because no `set_admin` exists.
+  The target user must sign out/in (or refresh their ID token) for the claim to take effect. There is no public browser admin-registration flow; never expose `INTERNAL_API_KEY` in frontend code.
+- **Incident response / key rotation:** see [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md#5-incident-response) (project/security contact: `geral@aibora.pt`). `PaymentSplitter` has no global pause; the admin can cancel a specific `pending` payment via `cancel_payment(admin, id)`, which refunds the on-chain stored `payer_address` (client for received escrow, admin for legacy admin-funded payments). The admin refund API/UI records `audit_logs`. Contract admin is immutable (no `set_admin`); compromised admin keys require deploying a new contract with a new admin, updating env/config/README, and announcing new addresses.
 
 ## Documentation
 
 | Document | What it covers |
 |---|---|
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System overview, all contract functions/events/storage, step-by-step flow diagrams, Why Stellar, security model, deployment topology |
-| [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) | Assets, threat actors, threat matrix (#120–#129 incl. #128), monitoring/alerting rules, incident response & key rotation |
-| [docs/MILESTONES.md](docs/MILESTONES.md) | Internal planning: 3 tranches, measurable deliverables, budget allocation, team, acceptance criteria (not public submission) |
-| [docs/TEST_CHECKLIST.md](docs/TEST_CHECKLIST.md) | Manual frontend smoke checklist for `/services`, quote flow, `/agent-x402-demo`, Stellar Expert (not yet manually verified) |
-| [docs/MAINNET_CHECKLIST.md](docs/MAINNET_CHECKLIST.md) | Mainnet prerequisites (#120/#121/#125), deployment commands for 3 contracts, post-deploy env, verification, real payment (blocked/not performed) |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System overview, exact contract ABIs/events/storage, money flows (escrow/split/refund, x402, Pollar), Why Stellar, security model, deployment topology, API routes |
+| [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) | Assets, threat actors, threat matrix (#120–#129, #139/#143), implemented mitigations vs remaining deployment/manual verification, monitoring rules, incident response & key rotation |
+| [docs/MILESTONES.md](docs/MILESTONES.md) | Internal planning: 3 tranches, measurable deliverables, budget allocation, team, acceptance criteria (not public submission; Jenny review pending) |
+| [docs/TEST_CHECKLIST.md](docs/TEST_CHECKLIST.md) | Manual frontend smoke checklist for `/services`, quote flow, `/agent-x402-demo`, Stellar Expert, magic links (automated counts summarized; **not yet manually verified**; some `/services` UI items not yet implemented) |
+| [docs/MAINNET_CHECKLIST.md](docs/MAINNET_CHECKLIST.md) | Mainnet prerequisites, exact deploy commands for new ABI, verification, post-deploy env (incl. Bóveda), real payment steps (**not performed/blocked**) |
+| [docs/NETWORK_CONFIG.md](docs/NETWORK_CONFIG.md) | `STELLAR_NETWORK` / `VITE_STELLAR_NETWORK` resolution, per-network values, mainnet requirements, Friendbot mainnet guard |
+| [docs/ESCROW_REFUND.md](docs/ESCROW_REFUND.md) | Escrow checkout flow, `record_received_and_split`/`cancel_payment` ABI, refund eligibility, admin UI/API, deployment notes |
+| [docs/EXCHANGE_RATE.md](docs/EXCHANGE_RATE.md) | EUR→USDC rate source (Coinbase proxy), stored invoice fields, rounding, 2% drift checks, UI display, error codes |
+| [docs/X402_PROTOCOL.md](docs/X402_PROTOCOL.md) | Implemented x402 endpoints, headers, verification, replay protection, browser/CLI flow and outputs |
+| [docs/BOVEDA_MIGRATION.md](docs/BOVEDA_MIGRATION.md) | Off-chain scrypt access-code verification, voucher/`CodeHash` setup, legacy vault cancellation/redeployment migration |
+| [docs/ADMIN_BOOTSTRAP.md](docs/ADMIN_BOOTSTRAP.md) | One-time first-admin CLI bootstrap and two-factor `set-admin-claim` procedure |
+| [docs/MAGIC_LINK_AUDIT.md](docs/MAGIC_LINK_AUDIT.md) | Magic-link URL fragment format, 5-minute single-use TTL, logging/analytics audit notes |
+| [docs/CI_DEPLOY.md](docs/CI_DEPLOY.md) | Pinned Vercel CLI `69.5.0`, required GitHub secrets, credential preflight, post-deploy smoke tests |
+| [docs/COMMIT_QUALITY.md](docs/COMMIT_QUALITY.md) | Git hooks, commit-quality workflow/CI validation, daily quality-commit process (manual; no fake commits) |
 | [docs/DEMO_VIDEO_SCRIPT.md](docs/DEMO_VIDEO_SCRIPT.md) | 90–120s shot-by-shot demo video script/storyboard; recording/upload pending (#130) |
 | [docs/screenshots/](docs/screenshots/) | Existing app screenshots/GIF used above |
-
-> **Admin bootstrap docs:** the one-time bootstrap procedure is summarized in [Security & admin bootstrap](#security--admin-bootstrap) above. A separate `docs/ADMIN_BOOTSTRAP.md` guide may be added by another branch; it is not present in this branch, so no link is provided here until that file exists.
 
 ## Contributing
 
 1. Create a branch from `main` named for the change, e.g., `fix/invoice-checkout`.
 2. Run the checks for the areas you changed (see [How to run tests](#how-to-run-tests)).
-3. Open a pull request and link the related issue.
-4. Keep docs in sync when changing contract ABI, API routes, env vars, or security behavior (especially `docs/ARCHITECTURE.md`, `docs/THREAT_MODEL.md`, `docs/MAINNET_CHECKLIST.md`).
+3. Install local commit-quality hooks once with `npm run hooks:install`; use descriptive commit messages and never create empty/fake/merge commits. The daily 5-commit process goal is manual and reported by `node scripts/daily-commit-report.mjs` — see [docs/COMMIT_QUALITY.md](docs/COMMIT_QUALITY.md).
+4. Open a pull request and link the related issue.
+5. Keep docs in sync when changing contract ABI, API routes, env vars, or security behavior (especially `docs/ARCHITECTURE.md`, `docs/THREAT_MODEL.md`, `docs/MAINNET_CHECKLIST.md`, `docs/NETWORK_CONFIG.md`, `docs/ESCROW_REFUND.md`, `docs/EXCHANGE_RATE.md`, `docs/X402_PROTOCOL.md`, `docs/BOVEDA_MIGRATION.md`).
 
 Staff passkeys: set `WEBAUTHN_ORIGIN=http://localhost:5173` in `back/.env.local`. Sign in with a staff account and start passkey setup within five minutes. Passkeys are bound to the enrollment hostname.
 

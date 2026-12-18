@@ -2,7 +2,7 @@
 
 > **Internal planning document — not a public submission.** This file is the working release plan for the team (issue **#144** originally called this document `ROADMAP.md`). It is organized into three tranches with measurable, verifiable deliverables. Check a box only when the stated verification has been performed and evidence is linked; security/mainnet gates cannot be waived without a written risk acceptance from Jenny.
 >
-> Baseline snapshot: 2026-12-18. Related: [Architecture](ARCHITECTURE.md) · [Threat model](THREAT_MODEL.md) · [Mainnet checklist](MAINNET_CHECKLIST.md) · [Test checklist](TEST_CHECKLIST.md)
+> Baseline snapshot: 2026-12-18 (merged working tree includes code for #120–#129, #139, #142, #143; mainnet deployment #131, manual browser verification, demo video #130, monitoring configuration, and Jenny review remain pending). Related: [Architecture](ARCHITECTURE.md) · [Threat model](THREAT_MODEL.md) · [Mainnet checklist](MAINNET_CHECKLIST.md) · [Test checklist](TEST_CHECKLIST.md)
 
 ## Team
 
@@ -33,26 +33,26 @@
 - [ ] **1.1 Deploy the 3 core contracts on Stellar testnet** — **#131 (testnet portion)**
   - Contracts: `PaymentSplitter`, `ProposalRegistry`, `AgentRegistry`.
   - Verification: three testnet contract IDs published in README with Stellar Expert links; `stellar contract info interface --network testnet --contract-id <ID>` matches the locally built WASM interface (`contracts/check-deployment.mjs` passes with all three env vars); `PaymentSplitter` admin is the intended vendor/admin address; deployment tx hashes recorded in the issue.
-  - Baseline note: testnet IDs currently listed in README (`CCP4JPWI…`, `CBUTZRV7…`, `CCXDYLNI…`); re-verify interface/ownership before checking.
+  - Note: last deployed testnet addresses currently listed in README (`CCP4JPWI…`, `CBUTZRV7…`, `CCXDYLNI…`, plus legacy Bóveda) predate the merged source ABI (`PaymentSplitter(admin, split_bps)`, received-payment/refund ABI; AgentRegistry id-based API; Bóveda 32-byte voucher + off-chain scrypt flow). Rebuild/redeploy with current source and re-verify interfaces/ownership before checking; mainnet deployment remains blocked on funds/keys/checklist.
 
 - [ ] **1.2 End-to-end client invoice payment flow works on testnet** — **#123**
-  - Flow: select service(s) → request quote/onboarding → invoice + payment link → sign in (magic link) → `/payment/:id` → connect Freighter → sign USDC payment → backend confirms → invoice `paid` → collaborator split via `PaymentSplitter` → `splitStatus: succeeded` and UI links both tx hashes.
-  - Verification: at least one documented testnet USDC invoice payment + one documented split transaction (70% vendor / 30% collaborator) with Stellar Expert transaction links, matching balances, and Firestore fields `paymentTxHash`, `splitTxHash`, `splitStatus == "succeeded"`; if collaborator is Pollar-provisioned, `pollarWalletAddress`/`pollarSplitTxHash` recorded.
-  - Note: current main's checkout pays the vendor then executes `create_and_execute_split`; if #123 escrow changes the flow before sign-off, verify the updated flow and update acceptance evidence.
+  - Flow (implemented in source, #123): select service(s) → request quote/onboarding → invoice + payment link → sign in (magic link, URL fragment 5-min token) → `/payment/:id` (EUR default converted via `/api/exchange-rate` with 2% drift check; legacy USD 1:1) → connect Freighter → sign USDC SAC transfer to `PaymentSplitter` escrow → backend verifies/submits → invoice `paid`/`paymentEscrow: true`/`payerAddress` → `record_received_and_split` → `splitStatus: succeeded` and UI links both tx hashes; admin refund path (`EscrowRefunds` / `POST /api/stellar-pay {action:"refund"}`) cancels pending/unrecorded escrow via `cancel_payment` to stored client payer.
+  - Verification: at least one documented testnet USDC invoice payment + one documented split transaction (70% vendor / 30% collaborator; or 100% vendor when no collaborator) with Stellar Expert transaction links, matching balances, and Firestore fields `paymentTxHash`, `paymentEscrow`, `payerAddress`, `splitTxHash`, `splitStatus == "succeeded"`; if collaborator is Pollar-provisioned, `pollarWalletAddress`/`pollarSplitTxHash` recorded. A controlled refund test should verify `cancel_payment` returns funds to stored client payer and writes `audit_logs/refund-<invoiceId>`.
+  - Note: the currently deployed testnet `PaymentSplitter` predates the new ABI and causes `503 split_unavailable` until rebuilt/redeployed with the current source and env IDs updated; live testnet evidence is still pending.
 
 - [ ] **1.3 Real x402 agent demo end-to-end** — **#139** (depends on **#143** for CLI/output)
-  - Backend exposes a real x402 provider endpoint (`/api/x402/:service`) that returns **HTTP 402 Payment Required** with payment headers (`X-Payment-Amount`, `X-Payment-Asset`, `X-Payment-Destination`, `X-Payment-Memo-Hash`) and returns `200 OK` with actual service content after a valid `X-Payment: <txHash>` retry.
-  - `/agent-x402-demo` performs request → 402 → Stellar payment → retry → 200, displays the HTTP exchange log and confirmed content, and links the transaction on Stellar Expert.
-  - CLI `npx tsx ai/agent.ts marketing-plan` runs end-to-end and prints the service output (e.g., 5-bullet marketing brief) with no hardcoded secrets.
-  - Verification: recorded testnet tx hash + Stellar Expert link; automated/manual test showing 402 headers, successful retry, and replay rejection; README includes expected CLI output.
+  - Backend exposes a real x402 provider endpoint (`/api/x402/:service`) that returns **HTTP 402 Payment Required** with payment headers (`X-Payment-Amount`, `X-Payment-Asset`, `X-Payment-Destination`, `X-Payment-Memo-Hash`, `X-Payment-Order-Id`, `X-Payment-Network`) and returns `200 OK` with actual service content after a valid `X-Payment: <txHash>` retry + order ID (implemented in source).
+  - `/agent-x402-demo` performs request → 402 → Stellar payment → retry → 200, displays the HTTP exchange log and confirmed content, and links the transaction on Stellar Expert (implemented in source; testnet-only).
+  - CLI `npx tsx ai/agent.ts marketing-plan` (or `npm --prefix ai start -- marketing-plan`) runs end-to-end and prints the service output (5-bullet marketing brief / 10-line sales script / contract draft) with no hardcoded secrets (implemented in source).
+  - Verification: recorded testnet tx hash + Stellar Expert link; automated tests for 402 headers, successful retry, replay rejection, outputs pass in backend tests, but manual browser/CLI run and README example evidence are still pending.
 
 - [ ] **1.4 README overhaul** — **#132**
   - README includes: hero with project name, one-sentence description, live demo link/badge (`https://ai-bora-stellar.vercel.app`) and testnet explorer badge; architecture diagram clearly showing money flow; tech stack table; quick start that a new developer can complete in **under 10 minutes**; all 3 contract addresses with Stellar Expert links; test commands for contracts/backend/Firestore emulator/frontend lint+build; docs links; x402 overview + CLI example; mainnet checklist summary; security/admin bootstrap/magic-link notes.
-  - Verification: renders on GitHub with no broken local image/link; fresh-clone quick-start timed by someone other than the author (<10 min); reviewer checklist signed by Jenny.
+  - Verification: renders on GitHub with no broken local image/link; fresh-clone quick-start timed by someone other than the author (<10 min); reviewer checklist signed by Jenny (pending). README now documents implemented x402/escrow/EUR/Bóveda/security/CI behavior and links the supporting docs.
 
 - [ ] **1.5 Five passing tests per contract**
   - `cargo test --workspace --manifest-path contracts/Cargo.toml` passes with **0 failures**, and each of the three core contracts has **≥5 tests** covering its critical paths (PaymentSplitter: escrow/atomic split/cancel/auth/double-execute/H1 guard; ProposalRegistry: store/update transitions/verify/auth/TTL; AgentRegistry: register/rates/payment/admin checks/deactivate/service prices).
-  - Baseline inventory in current main: PaymentSplitter 9 tests, ProposalRegistry 5 tests, AgentRegistry 7 tests, Bóveda 7 tests. Verification: command output + CI `contracts` job green on the release commit.
+  - Current workspace inventory: 52 tests — PaymentSplitter 24 (incl. 70/30 precision, configurable bps/update future-only, escrow/atomic split/cancel/refund-to-payer/received-deposit solvency/concurrency, H1 create-only guard), ProposalRegistry 5, AgentRegistry 14 (legacy profile plus id-based register/verify/owner-only deactivate), Bóveda 9 (32-byte min/errors/claim/cancel/init). Verification: command output + CI `contracts` job green on the release commit (re-run/recheck on merged main).
 
 ### Tranche #1 acceptance criteria
 
@@ -74,29 +74,27 @@
 
 - [ ] **2.2 Threat model and security baseline** — **#136**
   - `docs/THREAT_MODEL.md` contains assets, threat actors, threat matrix covering **#120–#129** (including #128 Bóveda, #121 admin claim, #122/#126 salesRep, #123 vendor key, #124 EUR, #125 mainnet mode, #127 magic link, #129 CI) with honest status, ≥3 concrete monitoring rules, and incident response/key rotation procedures.
-  - Verification: reviewed and signed off by Jenny (pending box in the document checked); all open items linked to tracking issues.
+  - Verification: reviewed and signed off by Jenny (pending box in the document checked); all audit items (#120–#129, #139, #143) linked with honest implementation status; external deployment/monitoring/manual items still marked pending.
 
 - [ ] **2.3 Monitoring plan implemented**
   - At least **3 concrete alerting rules from `docs/THREAT_MODEL.md`** are actually configured (not just documented): Horizon large/unexpected payment alert, split failure/pending alert, Firebase/auth anomaly alert, Vercel error-rate/smoke alert, plus weekly Firestore payments review scheduled.
   - Verification: alert configuration files/screenshots or runbook links recorded; each rule tested with a synthetic trigger or dry-run and alert received at `geral@aibora.pt`; weekly review checklist created and first review completed.
 
 - [ ] **2.4 EUR→USDC exchange-rate fix** — **#124**
-  - At payment time the backend fetches an auditable EUR/USD rate from a documented source, converts the invoice amount, and stores `amountEUR`, `amountUSDC`, `exchangeRate`, and `rateTimestamp` on the invoice record.
-  - Frontend shows both original EUR and converted USDC (e.g., “€100.00 (≈ 109.00 USDC)”) before client confirmation; backend rejects payment if the rate moved more than **2%** from invoice creation (tolerance/slippage check).
-  - Verification: unit tests for conversion, rounding and >2% rejection; one testnet invoice demonstrating stored fields and UI display; rate source documented in README/architecture.
+  - Implemented in source: new invoices default to `currency: "EUR"`; `/api/exchange-rate` proxies Coinbase spot (no new env); invoice stores `amountEUR`, `amountUSDC`, `exchangeRate`, `rateTimestamp`, `rateSource`; checkout/payment re-fetch live rate and reject >2% drift (`409`), missing/inconsistent data (`422`), upstream failures (`503`); frontend shows both EUR and converted USDC with rate source/time; legacy USD/missing currency remain 1:1.
+  - Verification: unit/stellar-pay tests for conversion/rounding/2% rejection exist; one manual testnet invoice demonstrating stored fields and UI display is still pending (document in issue evidence). Rate source documented in [EXCHANGE_RATE.md](EXCHANGE_RATE.md)/README.
 
 - [ ] **2.5 `salesRep` security fixes** — **#122, #126**
-  - #122: Firestore rules restrict `clients` read to admins, assigned owner, or client owner; client writes admin-only; invoice updates require creator or admin; emulator tests prove a rep cannot read another rep's clients or mutate another rep's invoice `totalAmount`/`clientId`/assignment.
-  - #126: Firestore rules allow commission writes only by admin (never the `salesRep` subject), require explicit admin approval field, and audit-log who approved each payout; emulator test proves a rep self-edit gets `permission-denied`.
-  - Verification: Firestore emulator test suite passes in CI (`firestore-rules` job) with the new tests; diff reviewed and linked to issues.
+  - Implemented in source/tests: #122 Firestore rules restrict client reads to admin/assigned owner/client owner with admin-only writes, invoice updates require admin or creator and freeze server fields (emulator tests cover cross-rep read/amount mutation); #126 commission writes admin-only and `paid` requires admin `approvedBy`/`approvedAt` (emulator tests cover self-edit denied + approval audit); `/api/commission-approve` writes audit logs.
+  - Verification: CI emulator test suite (`firestore-rules` job) and rules diff reviewed/signed off (manual review pending).
 
 - [ ] **2.6 20+ end-to-end tests** — **#137**
-  - **Soroban integration tests (Rust):** `full_lifecycle_create_split_verify`, `concurrent_payments_do_not_interfere`, `split_ratio_update_affects_next_payment_only` (plus existing unit tests).
-  - **Backend API tests (Jest/Node):** `/api/stellar-pay` GET invoice details for valid paymentLinkId, POST valid XDR returns confirming/paid, POST rejects unauthenticated; `quote-request` POST creates Firestore record and returns success, duplicate/rate-limit behavior; auth/security cases.
-  - **Firestore rules tests (emulator):** salesRep cannot read clients outside own scope, cannot edit another rep's invoice, cannot edit own commission, `payment.create` requires `payerId == request.auth.uid`.
-  - **Frontend smoke checklist:** `docs/TEST_CHECKLIST.md` has all 7 items manually verified and signed with commit/date/browser/evidence.
-  - Verification: **≥20 automated E2E/API/rules/integration test cases** passing in CI with 0 failures; CI runs all suites on every PR (`contracts`, `lint-back`/backend tests, `firestore-rules`, `lint-front`, `lint-ai`, `gitleaks`); smoke checklist completed.
-  - Baseline inventory note: counts of current suites exist; the acceptance target is ≥20 **automated** cases added/covering the listed scenarios plus completed manual checklist.
+  - **Soroban integration tests (Rust):** present in workspace (52 total tests) including `full_lifecycle_create_split_verify`, `concurrent_payments_do_not_interfere`, `split_ratio_update_affects_next_payment_only`, plus received-deposit escrow/refund/solvency/guard tests.
+  - **Backend API tests (Jest/Node):** present in workspace (last local run 47 unit + 30 stellar + 6 local = 83) covering `/api/stellar-pay` GET/POST/ownership/unauth, quote-request success/validation/rate-limit, x402 402/retry/replay/output, EUR conversion/drift, refund eligibility/audit, admin-claim two-factor, Bóveda claim, etc.
+  - **Firestore rules tests (emulator):** present in workspace (39 at last run) covering salesRep cross-rep client/invoice isolation, commission self-edit denial/paid approval metadata, `payment.create` requires `payerId == request.auth.uid`, magic-link 5-min fragment token reuse 401, and backend-write-only audit/job collections.
+  - **Frontend smoke checklist:** `docs/TEST_CHECKLIST.md` documents all 7 items but is **not yet manually verified in a browser**; `/services` USDC prices/detail/sidebar USDC total and 3-step quote success UI are still absent from the current source (items 1, 2, 3, 5 blocked), while `/agent-x402-demo` x402 exchange log/content is implemented in source.
+  - Verification: **≥20 automated E2E/API/rules/integration cases** are present and passing locally at last run; CI runs all suites on every PR (`contracts`, `lint-back`/backend tests, `firestore-rules`, `lint-front`, `lint-ai`, `gitleaks`, `commit-quality`); manual browser smoke checklist and CI green re-check remain pending.
+  - Baseline inventory note: automated case counts exceed the ≥20 target, but acceptance also requires the completed manual smoke checklist.
 
 ### Tranche #2 acceptance criteria
 
@@ -132,7 +130,7 @@
 
 - [ ] **3.5 “Why Stellar” section on the site** — **#142**
   - Landing page has a “Why Stellar?” section between “How it works” and “Live activity” explaining banks vs generic crypto vs Stellar, including: settlement in 5 seconds/finality, near-zero fees, native USDC via Circle, programmable Soroban escrow, AI-native agent wallets/payments, and Pollar SEP-24 global off-ramps; explains why AI agents specifically need this.
-  - Verification: section visible on production landing page; every factual claim checked against source/docs; includes Stellar Expert link(s) to **real mainnet transactions** proving it works; reviewed by Jenny.
+  - Verification: section exists in source (`WhyStellar.tsx`) with comparison and AI-agent rationale; real mainnet transaction links, production visibility, and Jenny review remain pending after mainnet deployment.
 
 ### Tranche #3 acceptance criteria
 

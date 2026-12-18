@@ -85,11 +85,21 @@ throw on mainnet. There are no unguarded Friendbot calls in production code.
 Mainnet backend requirements:
 
 - `STELLAR_NETWORK=mainnet`
-- `VENDOR_PUBLIC` (also the x402 payment destination), `VENDOR_SECRET`
+- `VENDOR_PUBLIC` (also the x402 payment destination and deployed PaymentSplitter admin),
+  `VENDOR_SECRET`
 - `USDC_ISSUER` override if not using the Circle mainnet default
 - `PROPOSAL_REGISTRY_CONTRACT`, `PAYMENT_SPLITTER_CONTRACT`,
   `USDC_CONTRACT_ID`, `AGENT_REGISTRY_CONTRACT`
+- `PAYMENT_SPLITTER_CONTRACT` must be the **current source ABI** (constructor
+  `(admin, split_bps)`, exposing `record_received_and_split` with 7 typed
+  inputs and `(i128, i128)` output). The stale testnet PaymentSplitter ID fails
+  `verifySplitDeployment`, making checkout return `503 split_unavailable`.
 - `STELLAR_ADMIN_SECRET` / `STELLAR_ADMIN_PUBLIC`
+- If Bóveda is deployed on mainnet: fresh hardened vault initialized from
+  `node scripts/boveda-setup.mjs` output (`CODE_HASH = sha256(UTF-8 voucher)`)
+  plus server-only `BOVEDA_CODE_SALT`, `BOVEDA_CODE_SCRYPT_HASH`,
+  `BOVEDA_VOUCHER_SECRET`; `/api/boveda-claim` returns `503` without them.
+  Migrate/cancel legacy vaults per [BOVEDA_MIGRATION.md](BOVEDA_MIGRATION.md).
 - Funded mainnet accounts for vendor/admin; Friendbot cannot be used.
 
 `back/.env.example` documents each variable. Keep secrets in Vercel
@@ -121,8 +131,13 @@ environment variables or `back/.env.local`, never in `VITE_*`.
 
 ### Mainnet deployment checklist (for README)
 
-1. Deploy and verify all Soroban contracts on Stellar mainnet
-   (`ProposalRegistry`, `PaymentSplitter`, `AgentRegistry`, `Bóveda`).
+1. Deploy and verify all Soroban contracts on Stellar mainnet using the
+   current source ABI (`ProposalRegistry(admin)`, `PaymentSplitter(admin,
+   split_bps)`, `AgentRegistry(admin)`, and fresh `Bóveda` initialized with
+   `scripts/boveda-setup.mjs` `CODE_HASH` / migrated per
+   [BOVEDA_MIGRATION.md](BOVEDA_MIGRATION.md)). See
+   [MAINNET_CHECKLIST.md](MAINNET_CHECKLIST.md) and
+   [ESCROW_REFUND.md](ESCROW_REFUND.md).
 2. Set backend env: `STELLAR_NETWORK=mainnet`, `VENDOR_PUBLIC/SECRET`,
    `STELLAR_ADMIN_PUBLIC/SECRET`, `USDC_ISSUER` (optional; Circle default),
    `PROPOSAL_REGISTRY_CONTRACT`, `PAYMENT_SPLITTER_CONTRACT`,
