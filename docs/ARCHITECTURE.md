@@ -2,7 +2,7 @@
 
 > **Status:** Architecture of the merged working tree (issues #120–#129, #139, #142, #143 implemented in source). External/manual work remains pending and is marked as such: redeploying contracts with the new ABI, mainnet deployment (#131), monitoring/alert configuration, manual browser smoke tests, demo video recording/upload (#130), and review by **Jenny**. The deployed testnet IDs listed below predate the current source ABI.
 >
-> Related documents: [Threat model](THREAT_MODEL.md) · [Mainnet checklist](MAINNET_CHECKLIST.md) · [Network config](NETWORK_CONFIG.md) · [Escrow/refund](ESCROW_REFUND.md) · [Exchange rate](EXCHANGE_RATE.md) · [x402 protocol](X402_PROTOCOL.md) · [Bóveda migration](BOVEDA_MIGRATION.md) · [Milestones](MILESTONES.md) · [Test checklist](TEST_CHECKLIST.md)
+> Related documents: [Threat model](THREAT_MODEL.md) · [Mainnet checklist](MAINNET_CHECKLIST.md) · [Network config](NETWORK_CONFIG.md) · [Escrow/refund](ESCROW_REFUND.md) · [Exchange rate](EXCHANGE_RATE.md) · [x402 protocol](X402_PROTOCOL.md) · [Agent accounting](AGENT_ACCOUNTING.md) · [Bóveda deployment](BOVEDA_DEPLOYMENT.md) · [Bóveda migration](BOVEDA_MIGRATION.md) · [Milestones](MILESTONES.md) · [Test checklist](TEST_CHECKLIST.md)
 
 ## 1. System overview
 
@@ -41,11 +41,11 @@ AI BORA is a monorepo for autonomous agent payments and client invoice payments 
 | AgentRegistry | `CCXDYLNIWJJB7VNTUWBWJOH26LUZOXKE24JWOPE7Y2E3MOTX2TC66T7M` | [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CCXDYLNIWJJB7VNTUWBWJOH26LUZOXKE24JWOPE7Y2E3MOTX2TC66T7M) |
 | Bóveda (auxiliary vault) | `CCQPCPWS2QY33QC62XFLIX66ZB24SYG6CQZGDRGDOMNDLRPSBSQOWWKV` | [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CCQPCPWS2QY33QC62XFLIX66ZB24SYG6CQZGDRGDOMNDLRPSBSQOWWKV) |
 
-> **Redeploy warning:** These are the last deployed testnet addresses and predate the current source ABI. `PaymentSplitter` now requires `__constructor(admin, split_bps)` and exposes `record_received_and_split`/`record_received_payment`/`cancel_payment` refunding `payer_address`; `AgentRegistry` has id-based `register_agent`/`verify_agent` (legacy API renamed `register_agent_profile`); `Bóveda` enforces a ≥32-byte voucher preimage and expects off-chain scrypt verification via `/api/boveda-claim`; `ProposalRegistry` ABI is unchanged. Rebuild/redeploy and update env IDs before live use. `back/api/_lib/splitDeployment.ts` validates the deployed PaymentSplitter wasm exposes `record_received_and_split` (7 typed inputs, `(i128, i128)` output), its instance `Admin` equals `VENDOR_PUBLIC`, and the token contract is the canonical `USDC` SAC for `USDC_ISSUER`; the old testnet PaymentSplitter fails this check and checkout returns `503 split_unavailable`.
+> **Redeploy warning:** These are the last deployed testnet addresses and predate the current source ABI. `PaymentSplitter` now requires `__constructor(admin, split_bps)` and exposes `record_received_and_split`/`record_received_payment`/`cancel_payment` refunding `payer_address`; `AgentRegistry` has id-based `register_agent`/`verify_agent` (legacy API renamed `register_agent_profile`) and `record_payment` now binds earnings to a unique `reference` + 64-hex `tx_hash` (`AgentPaid` includes both); `Bóveda` enforces a ≥32-byte voucher preimage and expects off-chain scrypt verification via `/api/boveda-claim`; `ProposalRegistry` ABI is unchanged. Rebuild/redeploy and update env IDs before live use. `back/api/_lib/splitDeployment.ts` validates the deployed PaymentSplitter wasm exposes `record_received_and_split` (7 typed inputs, `(i128, i128)` output), its instance `Admin` equals `VENDOR_PUBLIC`, and the token contract is the canonical `USDC` SAC for `USDC_ISSUER`; the old testnet PaymentSplitter fails this check and checkout returns `503 split_unavailable`.
 
 Network selection is centralized: backend `back/api/_lib/stellarNetwork.ts`, frontend `front/src/config/network.ts` (with `front/src/config/contracts.ts` / `boveda.ts`), and CLI `ai/agent.ts` resolve `STELLAR_NETWORK` / `VITE_STELLAR_NETWORK` (`testnet` default, invalid values fail fast). Testnet values: passphrase `Test SDF Network ; September 2015`, Horizon `https://horizon-testnet.stellar.org`, Soroban RPC `https://soroban-testnet.stellar.org`, testnet USDC issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`. Mainnet values and requirements are in [NETWORK_CONFIG.md](NETWORK_CONFIG.md): `VITE_PROPOSAL_REGISTRY_CONTRACT`, `VITE_AGENT_REGISTRY_CONTRACT`, `VITE_PAYMENT_SPLITTER_CONTRACT`, and `VITE_BOVEDA_CONTRACT` are required/validated on mainnet; backend requires explicit deployed contract IDs/keys; Friendbot helpers throw before any call on mainnet.
 
-Contract source: `contracts/*/src/lib.rs`. `contracts/check-deployment.mjs` honors `STELLAR_NETWORK` and compares the local WASM interface (`contracts/target/deploy/*.wasm`) against the deployed interface for the three core contracts (it does not check Bóveda).
+Contract source: `contracts/*/src/lib.rs`. `contracts/check-deployment.mjs` honors `STELLAR_NETWORK`, validates configured IDs (`^C[A-Z2-7]{55}$`), and compares the local WASM interface (`contracts/target/deploy/*.wasm`) against the deployed interface for the three core contracts plus optional Bóveda when `BOVEDA_CONTRACT_ID` (alias `BOVEDA_CONTRACT`) is set; if Bóveda env vars are unset it prints an explicit skip message without failing, and it exits non-zero on invalid ID, missing WASM, interface mismatch, or network error. See [BOVEDA_DEPLOYMENT.md](BOVEDA_DEPLOYMENT.md).
 
 ### 2.1 PaymentSplitter (`contracts/payment_splitter/src/lib.rs`)
 
@@ -184,6 +184,14 @@ Backend usage: `back/handlers/anchor-proposal.ts` verifies `proposalId`/`pdfHash
 | Instance | `DataKey::Admin` | `Address` | Registry admin (can record payments on legacy profiles); set in constructor; no `set_admin`. |
 | Persistent | `DataKey::RegisteredAgent(String)` | `AgentRecord` | One record per agent ID; TTL thresholds 50 000 / 100 000. |
 | Persistent | `DataKey::Agent(Address)` | `Agent` | Legacy one record per agent address; TTL thresholds 50 000 / 100 000. |
+| Persistent | `DataKey::PaymentReference(String)` | `PaymentRecord` | Unique payment reference accounting record; TTL thresholds 50 000 / 100 000. |
+
+`PaymentRecord` (`#[contracttype]`):
+```text
+agent: Address
+amount: i128
+tx_hash: String   # 64 lowercase hex characters
+```
 
 `AgentRecord` (`#[contracttype]`):
 ```text
@@ -216,7 +224,9 @@ active: bool
 | `register_agent_profile` | `env`, `agent: Address`, `name: String`, `services: Map<AgentService, i128>` | — | Legacy address-keyed API (renamed from old `register_agent`); `agent.require_auth()`; duplicate address panics `"Agent already registered"`; sets `total_earned = 0`, `active = true`; emits `AgentProfileRegistered`. |
 | `get_agent` | `env`, `agent: Address` | `Option<Agent>` | Read-only legacy lookup. |
 | `update_rates` | `env`, `agent: Address`, `services: Map<AgentService, i128>` | — | `agent.require_auth()`; updates if legacy record exists; emits `AgentRatesUpdated`. |
-| `record_payment` | `env`, `admin: Address`, `agent: Address`, `amount: i128` | — | Stored admin check + `require_auth`; requires `amount > 0` (`"Amount must be positive"`) and an existing legacy `Agent` profile (`"Agent not found"`); checked-add into `total_earned` (overflow panics); emits `AgentPaid`. Does not operate on id-keyed `AgentRecord`s. |
+| `record_payment` | `env`, `admin: Address`, `agent: Address`, `amount: i128`, `reference: String`, `tx_hash: String` | — | Stored admin check + `require_auth`; requires `amount > 0` (`"Amount must be positive"`), `reference` 1–128 bytes (`"Payment reference must not be empty"` / `"Payment reference too long (max 128 bytes)"`), `tx_hash` exactly 64 lowercase hex chars (`"Transaction hash must be 64 lowercase hex characters"`), unique `reference` (`"Payment reference already recorded"` via `DataKey::PaymentReference`) and an existing legacy `Agent` profile (`"Agent not found"`); checked-add into `total_earned` (overflow panics); stores `PaymentRecord { agent, amount, tx_hash }` keyed by reference and emits `AgentPaid { agent, amount, reference, tx_hash }`. Does not operate on id-keyed `AgentRecord`s. See [AGENT_ACCOUNTING.md](AGENT_ACCOUNTING.md). |
+| `payment_exists` | `env`, `reference: String` | `bool` | Read-only; true if a payment reference is recorded. |
+| `get_payment_by_reference` | `env`, `reference: String` | `Option<PaymentRecord>` | Read-only; returns `{ agent, amount, tx_hash }` for a recorded reference. |
 | `deactivate_agent` | `env`, `agent: Address` | — | `agent.require_auth()`; sets legacy `active = false` if exists; emits `AgentDeactivated`. |
 | `get_service_price` | `env`, `agent: Address`, `service: AgentService` | `i128` | Returns legacy service price or `0` when profile/service missing. |
 | `get_total_earned` | `env`, `agent: Address` | `i128` | Returns legacy cumulative earnings or `0` if missing. |
@@ -228,7 +238,7 @@ active: bool
 | `["agent", "registered"]` | `vec` | `AgentRegistered { agent_id: String, owner: Address }` |
 | `["agent", "profile"]` | `single-value` | `AgentProfileRegistered { agent: Address }` |
 | `["agent", "rates"]` | `single-value` | `AgentRatesUpdated { agent: Address }` |
-| `["agent", "paid"]` | `vec` | `AgentPaid { agent: Address, amount: i128 }` |
+| `["agent", "paid"]` | `vec` | `AgentPaid { agent: Address, amount: i128, reference: String, tx_hash: String }` |
 | `["agent", "disabled"]` | `single-value` | `AgentDeactivated { agent: Address }` |
 | `["agent", "deactivated"]` | `vec` | `RegisteredAgentDeactivated { agent_id: String, owner: Address }` |
 
@@ -267,7 +277,7 @@ TTL: `TTL_THRESHOLD = 100_000`, `TTL_EXTEND = 500_000`; `MIN_CODE_LEN = 32` byte
 2. `/boveda` sends `{ code, recipient? }` to `POST /api/boveda-claim` (`back/handlers/boveda-claim.ts`). It validates JSON/body/recipient, applies in-memory per-IP rate limiting (10 requests / 15 minutes) plus shared Firestore-backed limiting, checks `BOVEDA_CODE_SALT` (hex ≥16 bytes), `BOVEDA_CODE_SCRYPT_HASH` (hex 32–64 bytes), and `BOVEDA_VOUCHER_SECRET` (base64url ≥32 bytes or hex ≥64 chars). Missing/invalid config returns `503` safe-by-default.
 3. It derives `scrypt(code, salt)` with the same parameters and compares with `timingSafeEqual`; mismatch returns `401`; every attempt writes a best-effort `boveda_claim_audit` entry (`ipHash`, `outcome: claimed|invalid_code`, optional `recipient`, `createdAt`; never the code or voucher). Success returns `{ voucher }`.
 4. The browser submits `claim(recipient, voucher_bytes)` (UTF-8 bytes of the voucher via `TextEncoder`); since the voucher is ≥32 bytes, the contract's `MIN_CODE_LEN = 32` check passes and the stored SHA-256 of the preimage matches `CodeHash`. Offline brute-force of a 256-bit random voucher from its public hash is infeasible.
-5. Legacy vaults initialized with a low-entropy code hash remain at risk until the admin calls `cancel(admin)` and a fresh hardened vault is deployed/initialized. The testnet Bóveda ID in README predates the current source ABI and must be treated as legacy. See [BOVEDA_MIGRATION.md](BOVEDA_MIGRATION.md).
+5. Legacy vaults initialized with a low-entropy code hash remain at risk until the admin calls `cancel(admin)` and a fresh hardened vault is deployed/initialized. The testnet Bóveda ID in README (`CCQPCPWS2QY33QC62XFLIX66ZB24SYG6CQZGDRGDOMNDLRPSBSQOWWKV`) predates the current source ABI and must be treated as legacy. See [BOVEDA_MIGRATION.md](BOVEDA_MIGRATION.md) and [BOVEDA_DEPLOYMENT.md](BOVEDA_DEPLOYMENT.md) (ID locations and `check-deployment.mjs` behavior for optional Bóveda).
 
 ---
 

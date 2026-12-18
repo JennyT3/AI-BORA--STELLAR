@@ -1,5 +1,20 @@
 # Bóveda migration — removing low-entropy codes from on-chain storage
 
+## Current deployment status
+
+- Last deployed testnet Bóveda: `CCQPCPWS2QY33QC62XFLIX66ZB24SYG6CQZGDRGDOMNDLRPSBSQOWWKV`.
+  This is a **legacy** vault against the current source (it predates the
+  ≥32-byte voucher preimage and off-chain scrypt flow). It must be cancelled
+  and replaced with a fresh hardened deployment.
+- Mainnet: **not deployed**.
+- Bóveda is an auxiliary contract; when not part of the active deployment,
+  leave backend `BOVEDA_CONTRACT_ID` unset and `contracts/check-deployment.mjs`
+  explicitly skips Bóveda verification without failing the core contracts.
+  When Bóveda is deployed, set `BOVEDA_CONTRACT_ID` (alias `BOVEDA_CONTRACT`)
+  so the script validates its ID and compares the deployed interface against
+  `boveda.wasm`. See [BOVEDA_DEPLOYMENT.md](BOVEDA_DEPLOYMENT.md) for the full
+  status, ID locations, command, and expected output.
+
 ## Why migrate
 
 The legacy Bóveda contract stored `sha256(access_code)` on-chain and accepted the
@@ -32,7 +47,15 @@ The backend env is **safe-by-default**: if any of `BOVEDA_CODE_SALT`,
 
 ## Existing vaults: legacy until migrated
 
-The testnet Bóveda contract ID currently listed in `README.md` predates the current source ABI (`MIN_CODE_LEN = 32` and off-chain scrypt verification) and must be treated as a legacy vault. Vaults initialized before this change (or with a hash of a low-entropy code) **remain legacy and remain exposed to offline brute force** while they hold funds. Updating the contracts source does not upgrade an already-deployed contract instance, and `init` cannot be called twice on the same contract (`AlreadyInitialized`). Migrate each legacy vault as follows:
+The testnet Bóveda contract ID currently listed in `README.md`
+(`CCQPCPWS2QY33QC62XFLIX66ZB24SYG6CQZGDRGDOMNDLRPSBSQOWWKV`) predates the
+current source ABI (`MIN_CODE_LEN = 32` and off-chain scrypt verification) and
+must be treated as a legacy vault. Vaults initialized before this change (or
+with a hash of a low-entropy code) **remain legacy and remain exposed to
+offline brute force** while they hold funds. Updating the contracts source does
+not upgrade an already-deployed contract instance, and `init` cannot be called
+twice on the same contract (`AlreadyInitialized`). Migrate each legacy vault as
+follows:
 
 1. **Recover legacy funds.** Have the admin call `cancel(admin)` on the legacy
    vault contract to return its locked tokens to the admin. (If the vault was
@@ -57,7 +80,12 @@ The testnet Bóveda contract ID currently listed in `README.md` predates the cur
    `CODE_HASH` is `sha256(voucher)` over the UTF-8 voucher string
    (`printf '%s' "$BOVEDA_VOUCHER_SECRET" | sha256sum` reproduces it).
 4. **Point the app at the new vault.** Update the Bóveda contract ID in
-   `front/src/config/boveda.ts` (network config) and redeploy the frontend.
+   `front/src/config/boveda.ts` (`TESTNET_BOVEDA_CONTRACT` default and/or
+   `VITE_BOVEDA_CONTRACT` override) and set backend `BOVEDA_CONTRACT_ID` for
+   deployment verification (`contracts/check-deployment.mjs`), then redeploy
+   the frontend/backend. Verify with `node contracts/check-deployment.mjs` that
+   `BOVEDA_CONTRACT_ID` matches `boveda.wasm`; see
+   [BOVEDA_DEPLOYMENT.md](BOVEDA_DEPLOYMENT.md).
 5. **Deliver the new access code** to the recipient out-of-band. They claim from
    `/boveda`: the page exchanges the code at `/api/boveda-claim` and submits the
    returned voucher to the new contract.

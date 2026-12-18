@@ -5,12 +5,15 @@ use soroban_sdk::{
 
 const TTL_THRESHOLD: u32 = 50_000;
 const TTL_EXTEND: u32 = 100_000;
+const MAX_REFERENCE_LEN: u32 = 128;
+const TX_HASH_LEN: u32 = 64;
 
 #[contracttype]
 enum DataKey {
     Admin,
     Agent(Address),
     RegisteredAgent(String),
+    PaymentReference(String),
 }
 
 #[contracttype]
@@ -38,6 +41,15 @@ pub struct AgentRecord {
     pub active: bool,
 }
 
+/// Immutable accounting record stored for each unique payment reference.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PaymentRecord {
+    pub agent: Address,
+    pub amount: i128,
+    pub tx_hash: String,
+}
+
 #[contractevent(topics = ["agent", "registered"], data_format = "vec")]
 pub struct AgentRegistered {
     pub agent_id: String,
@@ -58,6 +70,8 @@ pub struct AgentRatesUpdated {
 pub struct AgentPaid {
     pub agent: Address,
     pub amount: i128,
+    pub reference: String,
+    pub tx_hash: String,
 }
 
 #[contractevent(topics = ["agent", "disabled"], data_format = "single-value")]
@@ -90,6 +104,45 @@ fn store_agent_record(env: &Env, key: &DataKey, agent: &AgentRecord) {
     let threshold = TTL_THRESHOLD.min(target);
     storage.extend_ttl(key, threshold, target);
     env.storage().instance().extend_ttl(threshold, target);
+}
+
+fn store_payment_record(env: &Env, key: &DataKey, payment: &PaymentRecord) {
+    let storage = env.storage().persistent();
+    storage.set(key, payment);
+    let target = TTL_EXTEND.min(env.storage().max_ttl());
+    let threshold = TTL_THRESHOLD.min(target);
+    storage.extend_ttl(key, threshold, target);
+    env.storage().instance().extend_ttl(threshold, target);
+}
+
+fn validate_reference(reference: &String) {
+    assert!(
+        !reference.is_empty(),
+        "Payment reference must not be empty"
+    );
+    assert!(
+        reference.len() <= MAX_REFERENCE_LEN,
+        "Payment reference too long (max 128 bytes)"
+    );
+}
+
+fn validate_tx_hash(tx_hash: &String) {
+    assert!(
+        tx_hash.len() == TX_HASH_LEN,
+        "Transaction hash must be 64 lowercase hex characters"
+    );
+    let bytes = tx_hash.to_bytes();
+    let mut i = 0;
+    while i < TX_HASH_LEN {
+        let b = bytes.get_unchecked(i);
+        let is_digit = b >= b'0' && b <= b'9';
+        let is_lower_hex = b >= b'a' && b <= b'f';
+        assert!(
+            is_digit || is_lower_hex,
+            "Transaction hash must be 64 lowercase hex characters"
+        );
+        i += 1;
+    }
 }
 
 #[contractimpl]
@@ -203,7 +256,20 @@ impl AgentRegistry {
     }
 
     /// Record a settled payment reconciled by the registry admin.
-    pub fn record_payment(env: Env, admin: Address, agent: Address, amount: i128) {
+    ///
+    /// The payment `reference` must be unique and 1..=128 bytes; `tx_hash`
+    /// must be the 64-character lowercase hex hash of the Stellar transaction
+    /// that settled the payment. Stores a `PaymentRecord` keyed by reference
+    /// and emits `AgentPaid` with the reference and transaction hash so
+    /// accounting can be independently verified against Horizon.
+    pub fn record_payment(
+        env: Env,
+        admin: Address,
+        agent: Address,
+        amount: i128,
+        reference: String,
+        tx_hash: String,
+    ) {
         let owner: Address = env
             .storage()
             .instance()
@@ -215,19 +281,51 @@ impl AgentRegistry {
         );
         owner.require_auth();
         assert!(amount > 0, "Amount must be positive");
+        validate_reference(&reference);
+        validate_tx_hash(&tx_hash);
+
+        let payment_key = DataKey::PaymentReference(reference.clone());
+        let storage = env.storage().persistent();
+        assert!(
+            !storage.has(&payment_key),
+            "Payment reference already recorded"
+        );
 
         let key = DataKey::Agent(agent.clone());
-        let mut record: Agent = env
-            .storage()
-            .persistent()
-            .get(&key)
-            .expect("Agent not found");
+        let mut record: Agent = storage.get(&key).expect("Agent not found");
         record.total_earned = record
             .total_earned
             .checked_add(amount)
             .expect("Earnings overflow");
         store_agent(&env, &key, &record);
-        AgentPaid { agent, amount }.publish(&env);
+
+        let payment = PaymentRecord {
+            agent: agent.clone(),
+            amount,
+            tx_hash: tx_hash.clone(),
+        };
+        store_payment_record(&env, &payment_key, &payment);
+        AgentPaid {
+            agent,
+            amount,
+            reference,
+            tx_hash,
+        }
+        .publish(&env);
+    }
+
+    /// Returns true when a payment with this unique reference has been recorded.
+    pub fn payment_exists(env: Env, reference: String) -> bool {
+        env.storage()
+            .persistent()
+            .has(&DataKey::PaymentReference(reference))
+    }
+
+    /// Returns the stored accounting record for a payment reference, if any.
+    pub fn get_payment_by_reference(env: Env, reference: String) -> Option<PaymentRecord> {
+        env.storage()
+            .persistent()
+            .get(&DataKey::PaymentReference(reference))
     }
 
     pub fn deactivate_agent(env: Env, agent: Address) {
@@ -255,7 +353,21 @@ impl AgentRegistry {
 #[cfg(test)]
 mod test {
     use super::*;
-    use soroban_sdk::testutils::{Address as _, Events as _};
+    use soroban_sdk::{
+        testutils::{Address as _, Events as _},
+        Event as _,
+    };
+
+    fn valid_tx_hash(env: &Env) -> String {
+        String::from_str(
+            env,
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        )
+    }
+
+    fn reference(env: &Env, value: &str) -> String {
+        String::from_str(env, value)
+    }
 
     #[test]
     fn test_register_agent() {
@@ -301,15 +413,19 @@ mod test {
             &services,
         );
 
-        client.record_payment(&admin, &agent_addr, &5000000);
-        assert_eq!(
-            env.events()
-                .all()
-                .filter_by_contract(&contract_id)
-                .events()
-                .len(),
-            1
-        );
+        let payment_ref = reference(&env, "invoice-0001");
+        let tx_hash = valid_tx_hash(&env);
+        client.record_payment(&admin, &agent_addr, &5000000, &payment_ref, &tx_hash);
+        let events = env.events().all().filter_by_contract(&contract_id);
+        assert_eq!(events.events().len(), 1);
+        let expected = AgentPaid {
+            agent: agent_addr.clone(),
+            amount: 5000000,
+            reference: payment_ref.clone(),
+            tx_hash: tx_hash.clone(),
+        }
+        .to_xdr(&env, &contract_id);
+        assert_eq!(events.events()[0], expected);
 
         let total = client.get_total_earned(&agent_addr);
         assert_eq!(total, 5000000);
@@ -325,15 +441,219 @@ mod test {
         let contract_id = env.register(AgentRegistry, (&admin,));
         let client = AgentRegistryClient::new(&env, &contract_id);
         let agent = Address::generate(&env);
+        let stranger = Address::generate(&env);
+        let tx_hash = valid_tx_hash(&env);
         env.mock_all_auths();
         client.register_agent_profile(&agent, &String::from_str(&env, "Agent"), &Map::new(&env));
 
-        assert!(client.try_record_payment(&agent, &agent, &1).is_err());
-        assert!(client.try_record_payment(&admin, &agent, &0).is_err());
-        assert!(client.try_record_payment(&admin, &agent, &-1).is_err());
-        client.record_payment(&admin, &agent, &i128::MAX);
-        assert!(client.try_record_payment(&admin, &agent, &1).is_err());
+        assert!(client
+            .try_record_payment(
+                &stranger,
+                &agent,
+                &1,
+                &reference(&env, "unauthorized"),
+                &tx_hash
+            )
+            .is_err());
+        assert!(client
+            .try_record_payment(&admin, &agent, &0, &reference(&env, "zero"), &tx_hash)
+            .is_err());
+        assert!(client
+            .try_record_payment(&admin, &agent, &-1, &reference(&env, "negative"), &tx_hash)
+            .is_err());
+        assert!(!client.payment_exists(&reference(&env, "unauthorized")));
+        assert!(!client.payment_exists(&reference(&env, "zero")));
+        assert!(!client.payment_exists(&reference(&env, "negative")));
+        assert_eq!(client.get_total_earned(&agent), 0);
+
+        client.record_payment(
+            &admin,
+            &agent,
+            &i128::MAX,
+            &reference(&env, "max"),
+            &tx_hash,
+        );
+        assert!(client
+            .try_record_payment(&admin, &agent, &1, &reference(&env, "overflow"), &tx_hash)
+            .is_err());
+        assert!(!client.payment_exists(&reference(&env, "overflow")));
         assert_eq!(client.get_total_earned(&agent), i128::MAX);
+    }
+
+    #[test]
+    fn record_payment_requires_registry_admin_authorization() {
+        let env = Env::default();
+        let admin = Address::generate(&env);
+        let contract_id = env.register(AgentRegistry, (&admin,));
+        let client = AgentRegistryClient::new(&env, &contract_id);
+        let agent = Address::generate(&env);
+        let stranger = Address::generate(&env);
+        let payment_ref = reference(&env, "invoice-auth");
+        let tx_hash = valid_tx_hash(&env);
+        env.mock_all_auths();
+        client.register_agent_profile(&agent, &String::from_str(&env, "Agent"), &Map::new(&env));
+
+        // Missing authorization from the stored admin must fail.
+        env.mock_auths(&[]);
+        assert!(client
+            .try_record_payment(&admin, &agent, &10, &payment_ref, &tx_hash)
+            .is_err());
+        assert_eq!(client.get_total_earned(&agent), 0);
+        assert!(!client.payment_exists(&payment_ref));
+
+        // A non-admin address with valid authorization must also fail.
+        env.mock_all_auths();
+        assert!(client
+            .try_record_payment(&stranger, &agent, &10, &payment_ref, &tx_hash)
+            .is_err());
+        assert_eq!(client.get_total_earned(&agent), 0);
+        assert!(!client.payment_exists(&payment_ref));
+
+        client.record_payment(&admin, &agent, &10, &payment_ref, &tx_hash);
+        assert_eq!(client.get_total_earned(&agent), 10);
+    }
+
+    #[test]
+    fn record_payment_rejects_duplicate_reference() {
+        let env = Env::default();
+        let admin = Address::generate(&env);
+        let contract_id = env.register(AgentRegistry, (&admin,));
+        let client = AgentRegistryClient::new(&env, &contract_id);
+        let agent = Address::generate(&env);
+        let tx_hash = valid_tx_hash(&env);
+        let other_hash = reference(
+            &env,
+            "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+        );
+        env.mock_all_auths();
+        client.register_agent_profile(&agent, &String::from_str(&env, "Agent"), &Map::new(&env));
+
+        let payment_ref = reference(&env, "invoice-duplicate");
+        client.record_payment(&admin, &agent, &100, &payment_ref, &tx_hash);
+        assert!(client
+            .try_record_payment(&admin, &agent, &200, &payment_ref, &other_hash)
+            .is_err());
+        assert_eq!(client.get_total_earned(&agent), 100);
+        assert_eq!(
+            client.get_payment_by_reference(&payment_ref).unwrap(),
+            PaymentRecord {
+                agent: agent.clone(),
+                amount: 100,
+                tx_hash: tx_hash.clone(),
+            }
+        );
+    }
+
+    #[test]
+    fn record_payment_validates_reference_and_tx_hash() {
+        let env = Env::default();
+        let admin = Address::generate(&env);
+        let contract_id = env.register(AgentRegistry, (&admin,));
+        let client = AgentRegistryClient::new(&env, &contract_id);
+        let agent = Address::generate(&env);
+        let tx_hash = valid_tx_hash(&env);
+        env.mock_all_auths();
+        client.register_agent_profile(&agent, &String::from_str(&env, "Agent"), &Map::new(&env));
+
+        // Empty and overlong references are rejected.
+        assert!(client
+            .try_record_payment(&admin, &agent, &10, &reference(&env, ""), &tx_hash)
+            .is_err());
+        let long_ref = "a".repeat(129);
+        assert!(client
+            .try_record_payment(&admin, &agent, &10, &String::from_str(&env, &long_ref), &tx_hash)
+            .is_err());
+
+        // Exactly 128 bytes is allowed.
+        let max_ref = "b".repeat(128);
+        let max_ref = String::from_str(&env, &max_ref);
+        client.record_payment(&admin, &agent, &10, &max_ref, &tx_hash);
+        assert_eq!(client.get_total_earned(&agent), 10);
+
+        // Wrong length, non-hex, and uppercase hashes are rejected.
+        let short_hash = reference(
+            &env,
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde",
+        );
+        let non_hex_hash = reference(
+            &env,
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdeg",
+        );
+        let uppercase_hash = reference(
+            &env,
+            "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF",
+        );
+        assert!(client
+            .try_record_payment(&admin, &agent, &10, &reference(&env, "bad-short"), &short_hash)
+            .is_err());
+        assert!(client
+            .try_record_payment(&admin, &agent, &10, &reference(&env, "bad-char"), &non_hex_hash)
+            .is_err());
+        assert!(client
+            .try_record_payment(&admin, &agent, &10, &reference(&env, "bad-case"), &uppercase_hash)
+            .is_err());
+        assert!(!client.payment_exists(&reference(&env, "bad-short")));
+        assert!(!client.payment_exists(&reference(&env, "bad-char")));
+        assert!(!client.payment_exists(&reference(&env, "bad-case")));
+        assert_eq!(client.get_total_earned(&agent), 10);
+    }
+
+    #[test]
+    fn record_payment_tracks_unique_references_and_requires_agent() {
+        let env = Env::default();
+        let admin = Address::generate(&env);
+        let contract_id = env.register(AgentRegistry, (&admin,));
+        let client = AgentRegistryClient::new(&env, &contract_id);
+        let agent = Address::generate(&env);
+        let unknown_agent = Address::generate(&env);
+        let tx_hash = valid_tx_hash(&env);
+        let second_hash = reference(
+            &env,
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        );
+        env.mock_all_auths();
+        client.register_agent_profile(&agent, &String::from_str(&env, "Agent"), &Map::new(&env));
+
+        // Unknown agents are rejected and their reference is not consumed.
+        assert!(client
+            .try_record_payment(
+                &admin,
+                &unknown_agent,
+                &10,
+                &reference(&env, "missing-agent"),
+                &tx_hash
+            )
+            .is_err());
+        assert!(!client.payment_exists(&reference(&env, "missing-agent")));
+
+        let first_ref = reference(&env, "invoice-0001");
+        let second_ref = reference(&env, "invoice-0002");
+        client.record_payment(&admin, &agent, &150, &first_ref, &tx_hash);
+        client.record_payment(&admin, &agent, &250, &second_ref, &second_hash);
+
+        assert!(client.payment_exists(&first_ref));
+        assert!(client.payment_exists(&second_ref));
+        assert!(!client.payment_exists(&reference(&env, "invoice-unknown")));
+        assert_eq!(
+            client.get_payment_by_reference(&first_ref).unwrap(),
+            PaymentRecord {
+                agent: agent.clone(),
+                amount: 150,
+                tx_hash: tx_hash.clone(),
+            }
+        );
+        assert_eq!(
+            client.get_payment_by_reference(&second_ref).unwrap(),
+            PaymentRecord {
+                agent: agent.clone(),
+                amount: 250,
+                tx_hash: second_hash.clone(),
+            }
+        );
+        assert_eq!(client.get_total_earned(&agent), 400);
+        assert!(client
+            .get_payment_by_reference(&reference(&env, "invoice-unknown"))
+            .is_none());
     }
 
     #[test]
