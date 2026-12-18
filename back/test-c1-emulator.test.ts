@@ -74,7 +74,8 @@ test('sales reps cannot edit other reps invoices or mutate amount/clientId', asy
   await assertSucceeds(updateDoc(doc(admin(), 'invoices/rep-a-invoice'), { totalAmount: 300 }));
 });
 
-test.each(['collaboratorAddress', 'collaboratorExternalId', 'collaboratorEmail', 'paymentAttempt', 'paymentTxHash', 'pollarWalletAddress', 'splitContractId'])(
+test.each(['collaboratorAddress', 'collaboratorExternalId', 'collaboratorEmail', 'paymentAttempt', 'paymentTxHash', 'pollarWalletAddress', 'splitContractId', 'paymentEscrow', 'payerAddress', 'paymentLinkId', 'refundTxHash', 'refundedAt'])(
+
   'backend-owned invoice field %s cannot be set by browser writes',
   async (field) => {
     await assertFails(setDoc(doc(admin(), 'invoices/invalid'), { ...invoice, [field]: 'server-value' }));

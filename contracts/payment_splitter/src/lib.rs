@@ -15,6 +15,7 @@ enum DataKey {
     DefaultSplitBps,
     Payment(String),
     PaymentHistory(Address),
+    PendingTotal,
 }
 
 #[contracttype]
@@ -27,6 +28,7 @@ pub struct Payment {
     pub token_contract: Address,
     pub admin_address: Address,
     pub collaborator_address: Address,
+    pub payer_address: Address,
     pub created_at: u64,
 }
 
@@ -41,6 +43,7 @@ pub struct PaymentRecord {
     pub token_contract: Address,
     pub admin_address: Address,
     pub collaborator_address: Address,
+    pub payer_address: Address,
     pub created_at: u64,
 }
 
@@ -91,6 +94,28 @@ fn load_default_split_bps(env: &Env) -> u32 {
         .unwrap_or(DEFAULT_SPLIT_BPS)
 }
 
+fn load_pending_total(env: &Env) -> i128 {
+    env.storage()
+        .instance()
+        .get(&DataKey::PendingTotal)
+        .unwrap_or(0)
+}
+
+fn add_pending_total(env: &Env, amount: i128) {
+    let total: i128 = load_pending_total(env)
+        .checked_add(amount)
+        .expect("Pending total overflow");
+    env.storage().instance().set(&DataKey::PendingTotal, &total);
+}
+
+fn subtract_pending_total(env: &Env, amount: i128) {
+    let total = load_pending_total(env);
+    assert!(total >= amount, "Pending total underflow");
+    env.storage()
+        .instance()
+        .set(&DataKey::PendingTotal, &(total - amount));
+}
+
 fn require_admin(env: &Env, admin: &Address) {
     let owner: Address = env
         .storage()
@@ -117,8 +142,26 @@ fn extend_ttl(env: &Env, key: &DataKey, target: u32) {
     env.storage().instance().extend_ttl(threshold, target);
 }
 
-// Escrows total_amount from admin into the contract and records the payment as pending.
-fn create_record(
+fn validate_new_payment(env: &Env, id: &String) {
+    let key = DataKey::Payment(id.clone());
+    assert!(
+        !env.storage().persistent().has(&key),
+        "Payment id already exists"
+    );
+}
+
+fn validate_payment_amounts(total_amount: i128, split_bps: u32) -> (i128, i128) {
+    validate_split_bps(split_bps);
+    let (admin_amount, collaborator_amount) =
+        PaymentSplitter::calculate_split(total_amount, split_bps);
+    assert!(
+        total_amount > 0 && admin_amount > 0 && collaborator_amount > 0,
+        "Payment amount too small for split"
+    );
+    (admin_amount, collaborator_amount)
+}
+
+fn write_record(
     env: &Env,
     admin: &Address,
     id: &String,
@@ -127,23 +170,11 @@ fn create_record(
     admin_address: Address,
     collaborator_address: Address,
     split_bps: u32,
+    payer_address: Address,
+    amounts: (i128, i128),
 ) {
-    validate_split_bps(split_bps);
+    let (admin_amount, collaborator_amount) = amounts;
     let key = DataKey::Payment(id.clone());
-    let storage = env.storage().persistent();
-    assert!(!storage.has(&key), "Payment id already exists");
-
-    let (admin_amount, collaborator_amount) =
-        PaymentSplitter::calculate_split(total_amount, split_bps);
-    assert!(
-        admin_amount > 0 && collaborator_amount > 0,
-        "Payment amount too small for split"
-    );
-
-    // Escrow: lock funds inside the contract until execute_split or cancel_payment.
-    let token_client = token::Client::new(env, &token_contract);
-    token_client.transfer(admin, &env.current_contract_address(), &total_amount);
-
     let payment = Payment {
         total_amount,
         admin_amount,
@@ -153,9 +184,10 @@ fn create_record(
         token_contract,
         admin_address,
         collaborator_address,
+        payer_address,
         created_at: env.ledger().timestamp(),
     };
-    storage.set(&key, &payment);
+    env.storage().persistent().set(&key, &payment);
     extend_ttl(env, &key, TTL_EXTEND);
 
     let history_key = DataKey::PaymentHistory(admin.clone());
@@ -168,11 +200,87 @@ fn create_record(
     env.storage().persistent().set(&history_key, &ids);
     extend_ttl(env, &history_key, TTL_EXTEND);
 
+    add_pending_total(env, total_amount);
+
     PaymentCreated {
         id: id.clone(),
         total_amount,
     }
     .publish(env);
+}
+
+// Escrows total_amount from admin into the contract and records the payment as pending.
+fn create_record(
+    env: &Env,
+    admin: &Address,
+    id: &String,
+    total_amount: i128,
+    token_contract: Address,
+    admin_address: Address,
+    collaborator_address: Address,
+    split_bps: u32,
+    payer_address: Address,
+) {
+    validate_new_payment(env, id);
+    let amounts = validate_payment_amounts(total_amount, split_bps);
+
+    // Escrow: lock funds inside the contract until execute_split or cancel_payment.
+    let token_client = token::Client::new(env, &token_contract);
+    token_client.transfer(admin, &env.current_contract_address(), &total_amount);
+
+    write_record(
+        env,
+        admin,
+        id,
+        total_amount,
+        token_contract,
+        admin_address,
+        collaborator_address,
+        split_bps,
+        payer_address,
+        amounts,
+    );
+}
+
+// Records a payment whose funds were already transferred to this contract by the
+// client. The admin attests to the off-chain Horizon-verified deposit. The
+// contract checks that its token balance minus recorded pending liabilities
+// covers this deposit, without requiring exact equality so multiple invoices
+// can be escrowed concurrently.
+fn record_received_record(
+    env: &Env,
+    admin: &Address,
+    id: &String,
+    total_amount: i128,
+    token_contract: Address,
+    admin_address: Address,
+    collaborator_address: Address,
+    split_bps: u32,
+    payer_address: Address,
+) {
+    validate_new_payment(env, id);
+    let amounts = validate_payment_amounts(total_amount, split_bps);
+    let token_client = token::Client::new(env, &token_contract);
+    let balance = token_client.balance(&env.current_contract_address());
+    let unencumbered = balance
+        .checked_sub(load_pending_total(env))
+        .expect("Contract balance below recorded pending total");
+    assert!(
+        unencumbered >= total_amount,
+        "Contract balance does not cover the received payment"
+    );
+    write_record(
+        env,
+        admin,
+        id,
+        total_amount,
+        token_contract,
+        admin_address,
+        collaborator_address,
+        split_bps,
+        payer_address,
+        amounts,
+    );
 }
 
 // Distributes escrowed funds from the contract to the payment recipients.
@@ -189,6 +297,7 @@ fn split_record(env: &Env, id: String) -> (i128, i128) {
     payment.status = completed;
     storage.set(&key, &payment);
     extend_ttl(env, &key, COMPLETED_TTL_EXTEND);
+    subtract_pending_total(env, payment.total_amount);
 
     let contract_addr = env.current_contract_address();
     let token_client = token::Client::new(env, &payment.token_contract);
@@ -239,6 +348,7 @@ impl PaymentSplitter {
             admin_address,
             collaborator_address,
             split_bps,
+            admin.clone(),
         );
         id
     }
@@ -265,6 +375,7 @@ impl PaymentSplitter {
             admin_address,
             collaborator_address,
             split_bps,
+            admin.clone(),
         );
         id
     }
@@ -275,7 +386,9 @@ impl PaymentSplitter {
         split_record(&env, id)
     }
 
-    /// Cancel a pending payment and refund the escrowed amount to admin.
+    /// Cancel a pending payment and refund the escrowed amount to its stored payer.
+    /// Legacy admin-funded payments store the admin as payer; client escrow
+    /// payments store the client wallet so refunds always return to the client.
     pub fn cancel_payment(env: Env, admin: Address, id: String) {
         require_admin(&env, &admin);
         let key = DataKey::Payment(id.clone());
@@ -290,11 +403,12 @@ impl PaymentSplitter {
         payment.status = cancelled;
         storage.set(&key, &payment);
         extend_ttl(&env, &key, COMPLETED_TTL_EXTEND);
+        subtract_pending_total(&env, payment.total_amount);
 
         let token_client = token::Client::new(&env, &payment.token_contract);
         token_client.transfer(
             &env.current_contract_address(),
-            &admin,
+            &payment.payer_address,
             &payment.total_amount,
         );
         PaymentCancelled {
@@ -326,6 +440,7 @@ impl PaymentSplitter {
             admin_address,
             collaborator_address,
             split_bps,
+            admin.clone(),
         );
         split_record(&env, id)
     }
@@ -352,6 +467,65 @@ impl PaymentSplitter {
             admin_address,
             collaborator_address,
             split_bps,
+            admin.clone(),
+        );
+        split_record(&env, id)
+    }
+
+    /// Record a payment whose funds have already arrived at this contract.
+    /// The backend verifies the client's Horizon transaction before calling this
+    /// with the admin signer. No tokens are moved here; the admin attests the
+    /// deposit. The stored payer receives a full refund if the payment is cancelled.
+    pub fn record_received_payment(
+        env: Env,
+        admin: Address,
+        id: String,
+        total_amount: i128,
+        token_contract: Address,
+        admin_address: Address,
+        collaborator_address: Address,
+        payer_address: Address,
+    ) -> String {
+        require_admin(&env, &admin);
+        let split_bps = load_default_split_bps(&env);
+        record_received_record(
+            &env,
+            &admin,
+            &id,
+            total_amount,
+            token_contract,
+            admin_address,
+            collaborator_address,
+            split_bps,
+            payer_address,
+        );
+        id
+    }
+
+    /// Record a payment whose funds already arrived in the contract and
+    /// distribute it atomically using the contract's current default split ratio.
+    pub fn record_received_and_split(
+        env: Env,
+        admin: Address,
+        id: String,
+        total_amount: i128,
+        token_contract: Address,
+        admin_address: Address,
+        collaborator_address: Address,
+        payer_address: Address,
+    ) -> (i128, i128) {
+        require_admin(&env, &admin);
+        let split_bps = load_default_split_bps(&env);
+        record_received_record(
+            &env,
+            &admin,
+            &id,
+            total_amount,
+            token_contract,
+            admin_address,
+            collaborator_address,
+            split_bps,
+            payer_address,
         );
         split_record(&env, id)
     }
@@ -401,6 +575,7 @@ impl PaymentSplitter {
                     token_contract: payment.token_contract,
                     admin_address: payment.admin_address,
                     collaborator_address: payment.collaborator_address,
+                    payer_address: payment.payer_address,
                     created_at: payment.created_at,
                 });
             }
@@ -967,6 +1142,163 @@ mod test {
 
         // Per-payment override does not alter the default.
         assert_eq!(s.client.get_default_split_bps(), 2000);
+    }
+
+    #[test]
+    fn record_received_payment_uses_existing_contract_deposit_and_splits() {
+        let s = setup();
+        let payer = Address::generate(&s.env);
+        let id = String::from_str(&s.env, "received-split");
+        s.token_admin.mint(&payer, &1000);
+        token::Client::new(&s.env, &s.token).transfer(&payer, &s.client.address, &1000);
+
+        assert_eq!(s.balance.balance(&s.client.address), 1000);
+        assert_eq!(
+            s.client.record_received_and_split(
+                &s.admin, &id, &1000, &s.token, &s.recipient, &s.collaborator, &payer
+            ),
+            (700, 300)
+        );
+
+        assert_eq!(s.balance.balance(&s.client.address), 0);
+        assert_eq!(s.balance.balance(&payer), 0);
+        assert_eq!(s.balance.balance(&s.recipient), 700);
+        assert_eq!(s.balance.balance(&s.collaborator), 300);
+        let payment = s.client.get_payment(&id).unwrap();
+        assert_eq!(payment.payer_address, payer);
+        assert_eq!(payment.status, String::from_str(&s.env, "completed"));
+        assert!(s.client.try_cancel_payment(&s.admin, &id).is_err());
+    }
+
+    #[test]
+    fn cancel_received_payment_refunds_client_payer() {
+        let s = setup();
+        let payer = Address::generate(&s.env);
+        let id = String::from_str(&s.env, "received-cancel");
+        s.token_admin.mint(&payer, &500);
+        token::Client::new(&s.env, &s.token).transfer(&payer, &s.client.address, &500);
+
+        s.client.record_received_payment(
+            &s.admin, &id, &500, &s.token, &s.recipient, &s.collaborator, &payer,
+        );
+        assert_eq!(s.balance.balance(&s.client.address), 500);
+        assert_eq!(s.balance.balance(&payer), 0);
+        let payment = s.client.get_payment(&id).unwrap();
+        assert_eq!(payment.payer_address, payer);
+        assert_eq!(payment.status, String::from_str(&s.env, "pending"));
+
+        s.client.cancel_payment(&s.admin, &id);
+
+        assert_eq!(s.balance.balance(&s.client.address), 0);
+        assert_eq!(s.balance.balance(&payer), 500);
+        assert_eq!(s.balance.balance(&s.recipient), 0);
+        assert_eq!(s.balance.balance(&s.collaborator), 0);
+        assert_eq!(
+            s.client.get_status(&id).unwrap(),
+            String::from_str(&s.env, "cancelled")
+        );
+        assert!(s.client.try_execute_split(&s.admin, &id).is_err());
+        assert!(s.client.try_cancel_payment(&s.admin, &id).is_err());
+    }
+
+    #[test]
+    fn record_received_payment_rejects_duplicates_invalid_amounts_and_non_admin() {
+        let s = setup();
+        let payer = Address::generate(&s.env);
+        let id = String::from_str(&s.env, "received-guards");
+        s.token_admin.mint(&payer, &1000);
+        token::Client::new(&s.env, &s.token).transfer(&payer, &s.client.address, &1000);
+
+        assert!(s
+            .client
+            .try_record_received_payment(
+                &s.collaborator, &id, &500, &s.token, &s.recipient, &s.collaborator, &payer
+            )
+            .is_err());
+        assert!(!s.client.payment_exists(&id));
+
+        assert!(s
+            .client
+            .try_record_received_payment(
+                &s.admin, &id, &1, &s.token, &s.recipient, &s.collaborator, &payer
+            )
+            .is_err());
+        assert!(!s.client.payment_exists(&id));
+
+        s.client.record_received_payment(
+            &s.admin, &id, &500, &s.token, &s.recipient, &s.collaborator, &payer,
+        );
+        assert!(s
+            .client
+            .try_record_received_payment(
+                &s.admin, &id, &500, &s.token, &s.recipient, &s.collaborator, &payer
+            )
+            .is_err());
+        assert!(s
+            .client
+            .try_record_received_and_split(
+                &s.admin, &id, &500, &s.token, &s.recipient, &s.collaborator, &payer
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn received_payment_with_same_recipient_sends_full_amount_to_vendor() {
+        let s = setup();
+        let payer = Address::generate(&s.env);
+        let id = String::from_str(&s.env, "received-single-recipient");
+        s.token_admin.mint(&payer, &1000);
+        token::Client::new(&s.env, &s.token).transfer(&payer, &s.client.address, &1000);
+
+        assert_eq!(
+            s.client.record_received_and_split(
+                &s.admin, &id, &1000, &s.token, &s.recipient, &s.recipient, &payer
+            ),
+            (700, 300)
+        );
+        assert_eq!(s.balance.balance(&s.recipient), 1000);
+        assert_eq!(s.balance.balance(&s.collaborator), 0);
+        assert_eq!(s.balance.balance(&s.client.address), 0);
+    }
+
+    #[test]
+    fn received_payment_requires_unencumbered_contract_balance() {
+        let s = setup();
+        let payer = Address::generate(&s.env);
+        let id = String::from_str(&s.env, "received-no-balance");
+        assert!(s
+            .client
+            .try_record_received_payment(
+                &s.admin, &id, &500, &s.token, &s.recipient, &s.collaborator, &payer
+            )
+            .is_err());
+        assert!(!s.client.payment_exists(&id));
+
+        // Existing recorded escrow must not be consumed by another received record.
+        let first = String::from_str(&s.env, "received-reserved-1");
+        let second = String::from_str(&s.env, "received-reserved-2");
+        s.token_admin.mint(&payer, &1000);
+        token::Client::new(&s.env, &s.token).transfer(&payer, &s.client.address, &500);
+        s.client.record_received_payment(
+            &s.admin, &first, &500, &s.token, &s.recipient, &s.collaborator, &payer,
+        );
+        assert!(s
+            .client
+            .try_record_received_payment(
+                &s.admin, &second, &500, &s.token, &s.recipient, &s.collaborator, &payer
+            )
+            .is_err());
+        assert!(!s.client.payment_exists(&second));
+
+        // A second real deposit can be recorded and both remain independently refundable.
+        token::Client::new(&s.env, &s.token).transfer(&payer, &s.client.address, &500);
+        s.client.record_received_payment(
+            &s.admin, &second, &500, &s.token, &s.recipient, &s.collaborator, &payer,
+        );
+        s.client.cancel_payment(&s.admin, &first);
+        s.client.cancel_payment(&s.admin, &second);
+        assert_eq!(s.balance.balance(&payer), 1000);
+        assert_eq!(s.balance.balance(&s.client.address), 0);
     }
 
     // ============================================================================

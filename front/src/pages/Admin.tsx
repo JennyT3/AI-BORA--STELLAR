@@ -379,6 +379,7 @@ function AdminDashboard({ currentUser, logout }: AdminDashboardProps) {
               onNewInvoice={() => admin.openInvoice({} as any)}
               onNavigate={tab => setActiveTab(tab as AdminTab)}
               isMobile={isMobile}
+              isAdmin={currentUser.role === 'admin'}
             />
           )}
 

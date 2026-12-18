@@ -2,6 +2,7 @@ import { FileText, Users, Check, TrendingUp, Download } from "lucide-react";
 import { getStatusColorDashboard, getStatusLabelDashboard, getProposalStatusBadge } from "../../lib/labels";
 import { NewStatsCard } from "../../components/admin/NewStatsCard";
 import { WelcomeHero } from "../../components/admin/WelcomeHero";
+import { EscrowRefunds } from "../../components/admin/EscrowRefunds";
 
 interface DashboardProps {
   stats: { total: number; sent: number; respondidas: number; aceitas: number; reagendadas: number };
@@ -14,9 +15,10 @@ interface DashboardProps {
   onNewInvoice: () => void;
   onNavigate: (tab: string) => void;
   isMobile?: boolean;
+  isAdmin?: boolean;
 }
 
-export function Dashboard({ stats, proposals, requests, clients, onExport, onNewQuote, onNewClient, onNavigate, isMobile = false }: DashboardProps) {
+export function Dashboard({ stats, proposals, requests, clients, onExport, onNewQuote, onNewClient, onNavigate, isMobile = false, isAdmin = false }: DashboardProps) {
   const clientsActive = clients.filter(c => c.category === "client").length;
 
   return (
@@ -126,6 +128,8 @@ export function Dashboard({ stats, proposals, requests, clients, onExport, onNew
           </div>
         </button>
       </div>
+
+      {isAdmin && <EscrowRefunds />}
 
       {/* Conversion Trend Chart */}
       <div style={{

@@ -1,7 +1,7 @@
 import * as StellarSdk from '@stellar/stellar-sdk';
 import { NETWORK_PASSPHRASE, SOROBAN_RPC_URL as RPC_URL } from './stellarNetwork.js';
 
-const SPLIT_FUNCTION = 'create_and_execute_split';
+const SPLIT_FUNCTION = 'record_received_and_split';
 const SPLIT_INPUTS = [
   ['admin', 'scSpecTypeAddress'],
   ['id', 'scSpecTypeString'],
@@ -9,6 +9,7 @@ const SPLIT_INPUTS = [
   ['token_contract', 'scSpecTypeAddress'],
   ['admin_address', 'scSpecTypeAddress'],
   ['collaborator_address', 'scSpecTypeAddress'],
+  ['payer_address', 'scSpecTypeAddress'],
 ];
 
 type SplitDeployment = { vendor: string; contractId: string; tokenContractId: string; issuer: string };

@@ -49,6 +49,7 @@ type SplitJob = {
   collaboratorAddress: string | null;
   collaboratorExternalId: string;
   collaboratorEmail: string | null;
+  payerAddress?: string;
   attempts: number;
   destination?: { address: string; pollar: boolean };
   attempt?: SplitAttempt;
@@ -63,6 +64,55 @@ function isAccountId(value: unknown): value is string {
   return typeof value === 'string' && StellarSdk.StrKey.isValidEd25519PublicKey(value);
 }
 
+type PreparedContractCall = {
+  transaction: StellarSdk.Transaction;
+  txHash: string;
+  expiresAt: number;
+  minLedger: number;
+  maxLedger: number;
+};
+
+async function prepareSignedContractCall(
+  server: StellarSdk.rpc.Server,
+  signer: StellarSdk.Keypair,
+  vendor: string,
+  operation: StellarSdk.xdr.Operation,
+  label: string,
+): Promise<PreparedContractCall> {
+  const [account, ledger] = await Promise.all([server.getAccount(vendor), server.getLatestLedger()]);
+  const minLedger = ledger.sequence;
+  const maxLedger = minLedger + SPLIT_MAX_LEDGERS;
+  if (!Number.isSafeInteger(minLedger) || minLedger <= 0 || maxLedger > 0xffffffff) {
+    throw new Error('RPC returned an invalid ledger');
+  }
+  const tx = new StellarSdk.TransactionBuilder(account, {
+    fee: '1000000',
+    networkPassphrase: NETWORK_PASSPHRASE,
+  }).addOperation(operation)
+    .setLedgerbounds(minLedger, maxLedger)
+    .setTimeout(SPLIT_TIMEOUT_SECONDS)
+    .build();
+
+  const prepared = await server.prepareTransaction(tx);
+  if (!(prepared instanceof StellarSdk.Transaction)) {
+    throw new Error(`Prepared ${label} is not a standard transaction`);
+  }
+  const expiresAt = Number(prepared.timeBounds?.maxTime);
+  if (prepared.ledgerBounds?.minLedger !== minLedger ||
+      prepared.ledgerBounds?.maxLedger !== maxLedger ||
+      !Number.isSafeInteger(expiresAt) || expiresAt <= 0) {
+    throw new Error(`Prepared ${label} lost its expiration bounds`);
+  }
+  prepared.sign(signer);
+  return {
+    transaction: prepared,
+    txHash: Buffer.from(prepared.hash()).toString('hex'),
+    expiresAt,
+    minLedger,
+    maxLedger,
+  };
+}
+
 async function prepareSplit(
   server: StellarSdk.rpc.Server,
   job: SplitJob,
@@ -73,46 +123,96 @@ async function prepareSplit(
   const signer = StellarSdk.Keypair.fromSecret(VENDOR_SECRET);
   if (signer.publicKey() !== job.vendor) throw new Error('Split signer differs from the recorded vendor');
 
-  const [account, ledger] = await Promise.all([server.getAccount(job.vendor), server.getLatestLedger()]);
-  const minLedger = ledger.sequence;
-  const maxLedger = minLedger + SPLIT_MAX_LEDGERS;
-  if (!Number.isSafeInteger(minLedger) || minLedger <= 0 || maxLedger > 0xffffffff) {
-    throw new Error('RPC returned an invalid ledger');
-  }
   const contract = new StellarSdk.Contract(job.contractId);
-  const operation = contract.call(
-    'create_and_execute_split',
-    new StellarSdk.Address(job.vendor).toScVal(),
-    StellarSdk.nativeToScVal(invoiceId, { type: 'string' }),
-    StellarSdk.nativeToScVal(BigInt(job.amountStroops), { type: 'i128' }),
-    new StellarSdk.Address(job.tokenContractId).toScVal(),
-    new StellarSdk.Address(job.vendor).toScVal(),
-    new StellarSdk.Address(destination.address).toScVal(),
-  );
-  const tx = new StellarSdk.TransactionBuilder(account, {
-    fee: '1000000',
-    networkPassphrase: NETWORK_PASSPHRASE,
-  }).addOperation(operation)
-    .setLedgerbounds(minLedger, maxLedger)
-    .setTimeout(SPLIT_TIMEOUT_SECONDS)
-    .build();
-
-  const prepared = await server.prepareTransaction(tx);
-  const expiresAt = Number(prepared.timeBounds?.maxTime);
-  if (prepared.ledgerBounds?.minLedger !== minLedger ||
-      prepared.ledgerBounds?.maxLedger !== maxLedger ||
-      !Number.isSafeInteger(expiresAt) || expiresAt <= 0) {
-    throw new Error('Prepared split lost its expiration bounds');
+  let operation: StellarSdk.xdr.Operation;
+  if (job.payerAddress !== undefined) {
+    if (!isAccountId(job.payerAddress)) throw new Error('Stored escrow payer address is invalid');
+    operation = contract.call(
+      'record_received_and_split',
+      new StellarSdk.Address(job.vendor).toScVal(),
+      StellarSdk.nativeToScVal(invoiceId, { type: 'string' }),
+      StellarSdk.nativeToScVal(BigInt(job.amountStroops), { type: 'i128' }),
+      new StellarSdk.Address(job.tokenContractId).toScVal(),
+      new StellarSdk.Address(job.vendor).toScVal(),
+      new StellarSdk.Address(destination.address).toScVal(),
+      new StellarSdk.Address(job.payerAddress).toScVal(),
+    );
+  } else {
+    // Legacy jobs created before escrow deposits were sent to the contract.
+    operation = contract.call(
+      'create_and_execute_split',
+      new StellarSdk.Address(job.vendor).toScVal(),
+      StellarSdk.nativeToScVal(invoiceId, { type: 'string' }),
+      StellarSdk.nativeToScVal(BigInt(job.amountStroops), { type: 'i128' }),
+      new StellarSdk.Address(job.tokenContractId).toScVal(),
+      new StellarSdk.Address(job.vendor).toScVal(),
+      new StellarSdk.Address(destination.address).toScVal(),
+    );
   }
-  prepared.sign(signer);
+  const prepared = await prepareSignedContractCall(server, signer, job.vendor, operation, 'split');
   return {
-    txHash: Buffer.from(prepared.hash()).toString('hex'),
-    envelope: prepared.toXDR(),
-    minLedger,
-    maxLedger,
-    expiresAt,
+    txHash: prepared.txHash,
+    envelope: prepared.transaction.toXDR(),
+    minLedger: prepared.minLedger,
+    maxLedger: prepared.maxLedger,
+    expiresAt: prepared.expiresAt,
     nextSubmissionAt: 0,
   };
+}
+
+async function invokeAdminContract(
+  server: StellarSdk.rpc.Server,
+  signer: StellarSdk.Keypair,
+  vendor: string,
+  contractId: string,
+  functionName: string,
+  args: StellarSdk.xdr.ScVal[],
+  label: string,
+): Promise<string> {
+  const contract = new StellarSdk.Contract(contractId);
+  const operation = contract.call(functionName, ...args);
+  const prepared = await prepareSignedContractCall(server, signer, vendor, operation, label);
+  const sent = await server.sendTransaction(prepared.transaction);
+  if (sent.status === 'ERROR') throw new Error(`RPC rejected the ${label} transaction`);
+  for (let poll = 0; poll < 8; poll += 1) {
+    const result = await server.getTransaction(prepared.txHash);
+    if (result.status === 'SUCCESS') return prepared.txHash;
+    if (result.status === 'FAILED') throw new Error(`The ${label} transaction failed on-chain`);
+    if (poll < 7) await new Promise(resolve => setTimeout(resolve, 1500));
+  }
+  throw new Error(`The ${label} transaction is still pending; check its status before retrying`);
+}
+
+function optionStringFromScVal(value: StellarSdk.xdr.ScVal | undefined): string | null {
+  if (!value) return null;
+  if ((value as { switch?: () => { name?: string } }).switch?.().name === 'scvVoid') return null;
+  const native = StellarSdk.scValToNative(value);
+  if (native == null) return null;
+  if (typeof native === 'string') return native;
+  if (Array.isArray(native)) return native.length ? String(native[0]) : null;
+  return String(native);
+}
+
+async function readContractPaymentStatus(
+  server: StellarSdk.rpc.Server,
+  vendor: string,
+  contractId: string,
+  invoiceId: string,
+): Promise<string | null> {
+  const account = await server.getAccount(vendor);
+  const contract = new StellarSdk.Contract(contractId);
+  const tx = new StellarSdk.TransactionBuilder(account, {
+    fee: '100',
+    networkPassphrase: NETWORK_PASSPHRASE,
+  }).addOperation(contract.call('get_status', StellarSdk.nativeToScVal(invoiceId, { type: 'string' })))
+    .setTimeout(30)
+    .build();
+  const simulation = await server.simulateTransaction(tx) as {
+    error?: unknown;
+    result?: { retval?: StellarSdk.xdr.ScVal };
+  };
+  if (simulation.error) throw new Error(`Contract status simulation failed: ${String(simulation.error)}`);
+  return optionStringFromScVal(simulation.result?.retval);
 }
 
 const horizon = new StellarSdk.Horizon.Server(HORIZON_URL);
@@ -124,20 +224,24 @@ type PaymentAttempt = {
   expiresAt: number;
   paymentLinkId: string | null;
   amountStroops: number;
+  payerAddress?: string;
   splitConfig?: { vendor: string; contractId: string | null; tokenContractId: string | null };
 };
 
 async function checkoutSplitConfig(invoice: DocumentData, vendor: string): Promise<NonNullable<PaymentAttempt['splitConfig']> | null> {
-  if (!invoice.collaboratorAddress && !invoice.collaboratorExternalId) {
-    return { vendor, contractId: null, tokenContractId: null };
-  }
   const contractId = PAYMENT_SPLITTER_CONTRACT;
   const tokenContractId = USDC_CONTRACT_ID;
-  if (!VENDOR_SECRET || !isContractId(contractId) || !isContractId(tokenContractId)) return null;
+  if (!VENDOR_SECRET || !isContractId(contractId) || !isContractId(tokenContractId) || !isAccountId(USDC_ISSUER)) {
+    return null;
+  }
 
   // A recorded wallet or configured Pollar account is needed before a split can be prepared.
-  if (!isAccountId(invoice.collaboratorAddress) &&
-      !(typeof invoice.collaboratorExternalId === 'string' && invoice.collaboratorExternalId && isPollarConfigured())) return null;
+  const hasCollaborator = !!(invoice.collaboratorAddress || invoice.collaboratorExternalId);
+  if (hasCollaborator &&
+      !isAccountId(invoice.collaboratorAddress) &&
+      !(typeof invoice.collaboratorExternalId === 'string' && invoice.collaboratorExternalId && isPollarConfigured())) {
+    return null;
+  }
   try {
     if (StellarSdk.Keypair.fromSecret(VENDOR_SECRET).publicKey() !== vendor) return null;
   } catch {
@@ -150,7 +254,7 @@ async function checkoutSplitConfig(invoice: DocumentData, vendor: string): Promi
 }
 
 const SPLIT_UNAVAILABLE = {
-  error: 'Collaborator payments are temporarily unavailable. Try again later.',
+  error: 'Escrow payments are temporarily unavailable. Try again later.',
   code: 'split_unavailable',
 };
 
@@ -348,11 +452,14 @@ function paymentStatus(invoice: DocumentData) {
 async function releaseFailedAttempt(db: Database, invoiceId: string, attempt: PaymentAttempt) {
   const invoice = db.collection('invoices').doc(invoiceId);
   const memo = db.collection('used_memos').doc(memoDocumentId(paymentMemo(`AI-BORA:invoice:${invoiceId}`)));
+  const txClaim = db.collection('used_payment_txs').doc(attempt.txHash);
   await db.runTransaction(async transaction => {
     const current = await transaction.get(invoice);
+    const txClaimDoc = await transaction.get(txClaim);
     if (current.get('paymentAttempt.txHash') === attempt.txHash && current.get('status') !== 'paid') {
       transaction.update(invoice, { paymentAttempt: FieldValue.delete() });
       transaction.delete(memo);
+      if (txClaimDoc.exists) transaction.delete(txClaim);
     }
   });
 }
@@ -373,25 +480,33 @@ async function settlePayment(db: Database, invoiceId: string, attempt: PaymentAt
     const collaboratorAddress = current.get('collaboratorAddress');
     const collaboratorEmail = current.get('collaboratorEmail');
     const needsSplit = !!(collaboratorExternalId || collaboratorAddress);
-    const splitConfig = attempt.splitConfig ?? {
+    const storedConfig = attempt.splitConfig ?? {
       vendor, contractId: PAYMENT_SPLITTER_CONTRACT, tokenContractId: USDC_CONTRACT_ID,
     };
+    const configVendor = isAccountId(storedConfig.vendor) ? storedConfig.vendor : null;
+    const configContract = isContractId(storedConfig.contractId) ? storedConfig.contractId : null;
+    const configToken = isContractId(storedConfig.tokenContractId) ? storedConfig.tokenContractId : null;
+    const validConfig = !!(configVendor && configContract && configToken);
+    const escrowPayment = validConfig && isAccountId(attempt.payerAddress);
+    const legacySplit = validConfig && needsSplit;
     let splitStatus = needsSplit ? 'failed' : 'not_required';
-    if (needsSplit && isAccountId(splitConfig.vendor) &&
-        isContractId(splitConfig.contractId) && isContractId(splitConfig.tokenContractId)) {
+    let splitContractId: string | null = null;
+    if (validConfig && (escrowPayment || legacySplit)) {
       const job: SplitJob = {
         depositHash: attempt.txHash,
-        vendor: splitConfig.vendor,
-        contractId: splitConfig.contractId,
-        tokenContractId: splitConfig.tokenContractId,
+        vendor: configVendor!,
+        contractId: configContract!,
+        tokenContractId: configToken!,
         amountStroops: attempt.amountStroops,
         collaboratorAddress: isAccountId(collaboratorAddress) ? collaboratorAddress : null,
         collaboratorExternalId: typeof collaboratorExternalId === 'string' ? collaboratorExternalId : '',
         collaboratorEmail: typeof collaboratorEmail === 'string' ? collaboratorEmail : null,
+        ...(escrowPayment ? { payerAddress: attempt.payerAddress } : {}),
         attempts: 0,
       };
       transaction.create(db.collection(SPLIT_JOBS).doc(invoiceId), job);
       splitStatus = 'pending';
+      splitContractId = configContract!;
     }
     const paidAt = new Date();
     transaction.update(invoice, {
@@ -402,7 +517,12 @@ async function settlePayment(db: Database, invoiceId: string, attempt: PaymentAt
       paymentTxHash: attempt.txHash,
       paymentAttempt: FieldValue.delete(),
       splitStatus,
-      ...(splitStatus === 'pending' ? { splitContractId: splitConfig.contractId } : {}),
+      ...(splitStatus === 'pending' ? { splitContractId } : {}),
+      ...(escrowPayment ? {
+        paymentEscrow: true,
+        payerAddress: attempt.payerAddress,
+        ...(isDocumentId(attempt.paymentLinkId) ? { paymentLinkId: attempt.paymentLinkId } : {}),
+      } : {}),
     });
     transaction.update(memo, { status: 'paid', paidAt });
     if (link?.get('invoiceId') === invoiceId) transaction.update(link.ref, { status: 'paid', paidAt });
@@ -415,6 +535,8 @@ async function settlePayment(db: Database, invoiceId: string, attempt: PaymentAt
 
 async function splitDestination(job: SplitJob): Promise<NonNullable<SplitJob['destination']>> {
   if (job.destination) return job.destination;
+  const hasCollaborator = !!(job.collaboratorExternalId || job.collaboratorAddress);
+  if (!hasCollaborator) return { address: job.vendor, pollar: false };
   if (job.collaboratorExternalId && isPollarConfigured()) {
     try {
       const user = await registerPollarUser({
@@ -569,7 +691,7 @@ async function finishPayment(
 ) {
   const settled = await settlePayment(db, snapshot.id, attempt, vendor);
   if (settled === 'not_required') {
-    console.warn('[StellarPay] Invoice has no collaborator. Vendor retains the payment.', { invoiceId: snapshot.id });
+    console.warn('[StellarPay] Legacy direct payment settled without an escrow split job', { invoiceId: snapshot.id });
   }
   const paid = await snapshot.ref.get();
   const split = paid.get('splitStatus') === 'pending' ? await reconcileSplit(db, paid) : null;
@@ -600,6 +722,176 @@ async function confirmedAttempt(attempt: PaymentAttempt): Promise<'success' | 'f
   }
 }
 
+function isTransactionHash(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value);
+}
+
+function isoString(value: unknown): string | null {
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === 'string') return value;
+  if (value && typeof value === 'object' && 'toDate' in value && typeof (value as { toDate?: () => Date }).toDate === 'function') {
+    return (value as { toDate: () => Date }).toDate().toISOString();
+  }
+  return null;
+}
+
+async function handleRefund(
+  req: VercelRequest,
+  res: VercelResponse,
+  db: Database,
+  session: VerifiedSession,
+) {
+  if (session.role !== 'admin') {
+    return res.status(403).json({ error: 'Admin access is required to refund escrowed payments' });
+  }
+  const invoiceId = req.body?.invoiceId;
+  if (!isDocumentId(invoiceId)) return res.status(400).json({ error: 'A valid invoiceId is required' });
+  const snapshot = await db.collection('invoices').doc(invoiceId).get();
+  const invoice = snapshot.data();
+  if (!invoice) return res.status(404).json({ error: 'Invoice not found' });
+
+  const existingRefundHash = isTransactionHash(invoice.refundTxHash) ? invoice.refundTxHash : null;
+  if (invoice.status === 'cancelled' && invoice.splitStatus === 'refunded') {
+    return res.status(200).json({
+      success: true,
+      status: 'cancelled',
+      splitStatus: 'refunded',
+      invoiceId,
+      refundTxHash: existingRefundHash,
+      refundedAt: isoString(invoice.refundedAt),
+      explorerUrl: existingRefundHash ? explorerTxUrl(existingRefundHash) : null,
+      alreadyRefunded: true,
+    });
+  }
+  if (invoice.status !== 'paid') {
+    return res.status(409).json({ error: 'Only paid escrowed invoices can be refunded' });
+  }
+  if (invoice.splitStatus === 'succeeded') {
+    return res.status(409).json({ error: 'Split already executed; the payment is no longer refundable' });
+  }
+  if (invoice.paymentEscrow !== true || !isAccountId(invoice.payerAddress)) {
+    return res.status(409).json({ error: 'Invoice was not paid into escrow and cannot be refunded' });
+  }
+
+  const vendor = isAccountId(VENDOR_PUBLIC) ? VENDOR_PUBLIC : null;
+  if (!vendor || !isAccountId(USDC_ISSUER)) return res.status(503).json({ error: 'Server configuration error' });
+  const contractId = isContractId(invoice.splitContractId)
+    ? invoice.splitContractId
+    : isContractId(PAYMENT_SPLITTER_CONTRACT) ? PAYMENT_SPLITTER_CONTRACT : null;
+  if (!contractId || !isContractId(USDC_CONTRACT_ID) || !VENDOR_SECRET) {
+    return res.status(503).json(SPLIT_UNAVAILABLE);
+  }
+  let signer: StellarSdk.Keypair;
+  try {
+    signer = StellarSdk.Keypair.fromSecret(VENDOR_SECRET);
+  } catch {
+    return res.status(503).json(SPLIT_UNAVAILABLE);
+  }
+  if (signer.publicKey() !== vendor) return res.status(503).json(SPLIT_UNAVAILABLE);
+  const tokenContractId = USDC_CONTRACT_ID;
+  if (!await verifySplitDeployment({ vendor, contractId, tokenContractId, issuer: USDC_ISSUER })) {
+    return res.status(503).json(SPLIT_UNAVAILABLE);
+  }
+
+  const server = new StellarSdk.rpc.Server(RPC_URL, { timeout: 6_000 });
+  let status = await readContractPaymentStatus(server, vendor, contractId, invoiceId);
+  if (status === 'completed') {
+    return res.status(409).json({ error: 'Split already executed; the payment is no longer refundable' });
+  }
+  if (status === null) {
+    const amountStroops = amountInStroops(invoice);
+    if (!Number.isFinite(amountStroops)) {
+      return res.status(422).json({ error: 'Invoice has an invalid amount' });
+    }
+    const collaboratorAddress = isAccountId(invoice.collaboratorAddress) ? invoice.collaboratorAddress : vendor;
+    await invokeAdminContract(server, signer, vendor, contractId, 'record_received_payment', [
+      new StellarSdk.Address(vendor).toScVal(),
+      StellarSdk.nativeToScVal(invoiceId, { type: 'string' }),
+      StellarSdk.nativeToScVal(BigInt(amountStroops), { type: 'i128' }),
+      new StellarSdk.Address(tokenContractId).toScVal(),
+      new StellarSdk.Address(vendor).toScVal(),
+      new StellarSdk.Address(collaboratorAddress).toScVal(),
+      new StellarSdk.Address(invoice.payerAddress).toScVal(),
+    ], 'escrow record');
+    status = await readContractPaymentStatus(server, vendor, contractId, invoiceId);
+    if (status === 'completed') {
+      return res.status(409).json({ error: 'Split already executed; the payment is no longer refundable' });
+    }
+    if (status !== 'pending' && status !== 'cancelled') {
+      throw new Error(`Unexpected contract payment status: ${String(status)}`);
+    }
+  }
+
+  let refundTxHash = existingRefundHash;
+  if (status === 'pending') {
+    try {
+      refundTxHash = await invokeAdminContract(server, signer, vendor, contractId, 'cancel_payment', [
+        new StellarSdk.Address(vendor).toScVal(),
+        StellarSdk.nativeToScVal(invoiceId, { type: 'string' }),
+      ], 'escrow refund');
+    } catch (error) {
+      const latest = await readContractPaymentStatus(server, vendor, contractId, invoiceId).catch(() => null);
+      if (latest === 'completed') {
+        return res.status(409).json({ error: 'Split already executed; the payment is no longer refundable' });
+      }
+      throw error;
+    }
+  }
+
+  const refundedAt = new Date();
+  const auditRef = db.collection('audit_logs').doc(`refund-${invoiceId}`);
+  await db.runTransaction(async transaction => {
+    const current = await transaction.get(snapshot.ref);
+    if (current.get('status') === 'cancelled' && current.get('splitStatus') === 'refunded') return;
+    transaction.update(snapshot.ref, {
+      status: 'cancelled',
+      splitStatus: 'refunded',
+      ...(refundTxHash ? { refundTxHash } : {}),
+      refundedAt,
+    });
+    const jobRef = db.collection(SPLIT_JOBS).doc(invoiceId);
+    const jobDoc = await transaction.get(jobRef);
+    if (jobDoc.exists) transaction.delete(jobRef);
+    const linkId = current.get('paymentLinkId');
+    if (isDocumentId(linkId)) {
+      const linkRef = db.collection('payment_links').doc(linkId);
+      const linkDoc = await transaction.get(linkRef);
+      if (linkDoc.exists && linkDoc.get('invoiceId') === invoiceId) {
+        transaction.update(linkRef, { status: 'cancelled', cancelledAt: refundedAt });
+      }
+    }
+    const taskId = current.get('taskId');
+    if (isDocumentId(taskId)) {
+      const taskRef = db.collection('tasks').doc(taskId);
+      const taskDoc = await transaction.get(taskRef);
+      if (taskDoc.exists && taskDoc.get('clientId') === current.get('clientId') && taskDoc.get('status') === 'paid') {
+        transaction.update(taskRef, { status: 'approved', paymentDate: FieldValue.delete() });
+      }
+    }
+    const auditDoc = await transaction.get(auditRef);
+    if (!auditDoc.exists) {
+      transaction.create(auditRef, {
+        action: 'invoice_refund',
+        invoiceId,
+        adminUid: session.uid,
+        refundTxHash: refundTxHash ?? null,
+        amountStroops: amountInStroops(invoice),
+        createdAt: refundedAt,
+      });
+    }
+  });
+
+  return res.status(200).json({
+    success: true,
+    status: 'cancelled',
+    splitStatus: 'refunded',
+    invoiceId,
+    refundTxHash,
+    refundedAt: refundedAt.toISOString(),
+    explorerUrl: refundTxHash ? explorerTxUrl(refundTxHash) : null,
+  });
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   applyCors(req, res);
   res.setHeader('Cache-Control', 'no-store');
@@ -613,6 +905,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const session = await verifyFirebaseIdToken(req);
     if (!session) return res.status(401).json({ error: 'Authentication required' });
     if (!await checkSharedRateLimit(req, res, { ...RATE_LIMIT, keyOverride: session.uid })) return;
+    if (req.method === 'POST' && req.body?.action === 'refund') {
+      return await handleRefund(req, res, db, session);
+    }
 
     const vendor = isAccountId(VENDOR_PUBLIC) ? VENDOR_PUBLIC : null;
 
@@ -647,8 +942,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (invoice.collaboratorAddress != null && !isAccountId(invoice.collaboratorAddress)) {
           return res.status(422).json({ error: 'Invoice has an invalid collaborator address' });
         }
-        if (!vendor || !isAccountId(USDC_ISSUER)) return res.status(503).json({ error: 'Server configuration error' });
-        if (!await checkoutSplitConfig(invoice, vendor)) return res.status(503).json(SPLIT_UNAVAILABLE);
       } else {
         try {
           resolved = await resolveInvoicePayment(invoice, { verifyLiveRate: false });
@@ -656,6 +949,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           if (!(error instanceof InvoicePaymentError)) throw error;
         }
       }
+      if (!vendor || !isAccountId(USDC_ISSUER)) return res.status(503).json({ error: 'Server configuration error' });
+      const splitConfig = await checkoutSplitConfig(invoice, vendor);
+      if (!splitConfig) return res.status(503).json(SPLIT_UNAVAILABLE);
 
       const usdcStroops = resolved?.amountStroops ?? null;
       return res.status(200).json({
@@ -673,7 +969,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         exchangeRate: resolved?.exchangeRate ?? null,
         rateTimestamp: resolved?.rateTimestamp ?? null,
         rateSource: resolved?.rateSource ?? null,
-        recipient: vendor ?? '',
+        recipient: splitConfig.contractId ?? '',
         usdcIssuer: USDC_ISSUER,
       });
     }
@@ -720,15 +1016,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(422).json({ error: 'Transaction must contain one payment from your wallet' });
     }
     const operation = tx.operations[0];
-    const expectedMemo = paymentMemo(`AI-BORA:invoice:${invoiceId}`);
-    if (operation.type !== 'payment' || (operation.source && operation.source !== clientAddress) ||
-        operation.destination !== vendor || operation.asset.code !== 'USDC' ||
-        operation.asset.issuer !== USDC_ISSUER || Math.round(Number(operation.amount) * STROOPS) !== amountStroops ||
-        tx.memo.type !== 'hash' || !Buffer.from(tx.memo.value as Uint8Array).equals(expectedMemo)) {
-      return res.status(422).json({ error: 'Transaction does not match the invoice' });
-    }
     const splitConfig = await checkoutSplitConfig(invoice, vendor);
     if (!splitConfig) return res.status(503).json(SPLIT_UNAVAILABLE);
+    if (operation.source && operation.source !== clientAddress) {
+      return res.status(422).json({ error: 'Transaction must contain one payment from your wallet' });
+    }
+    if (operation.type !== 'invokeHostFunction' ||
+        operation.func.type !== 'hostFunctionTypeInvokeContract') {
+      return res.status(422).json({ error: 'Transaction must transfer USDC to the PaymentSplitter escrow contract' });
+    }
+    const invocation = operation.func.invokeContract;
+    let invokedContract = '';
+    try {
+      invokedContract = StellarSdk.Address.fromScAddress(invocation.contractAddress).toString();
+    } catch {
+      return res.status(422).json({ error: 'Transaction has an invalid token contract invocation' });
+    }
+    const args = invocation.args.map(arg => StellarSdk.scValToNative(arg));
+    if (invokedContract !== splitConfig.tokenContractId ||
+        invocation.functionName.toString() !== 'transfer' ||
+        args.length !== 3 ||
+        args[0] !== clientAddress ||
+        args[1] !== splitConfig.contractId ||
+        typeof args[2] !== 'bigint' ||
+        args[2] !== BigInt(amountStroops)) {
+      return res.status(422).json({ error: 'Transaction does not match the invoice escrow transfer' });
+    }
     const expiresAt = Number(tx.timeBounds?.maxTime);
     const now = Date.now() / 1000;
     if (!Number.isSafeInteger(expiresAt) || expiresAt <= now || expiresAt > now + 300) {
@@ -740,14 +1053,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       expiresAt,
       paymentLinkId: linkSnapshot?.id ?? null,
       amountStroops,
+      payerAddress: clientAddress,
       splitConfig,
     };
+    const expectedMemo = paymentMemo(`AI-BORA:invoice:${invoiceId}`);
     const memoRef = db.collection('used_memos').doc(memoDocumentId(expectedMemo));
+    const txClaimRef = db.collection('used_payment_txs').doc(attempt.txHash);
     const claimed = await db.runTransaction(async transaction => {
       const current = await transaction.get(snapshot.ref);
       const memo = await transaction.get(memoRef);
-      if (!snapshot.updateTime || !current.updateTime?.isEqual(snapshot.updateTime) || memo.exists) return false;
+      const txClaim = await transaction.get(txClaimRef);
+      if (!snapshot.updateTime || !current.updateTime?.isEqual(snapshot.updateTime) || memo.exists || txClaim.exists) return false;
       transaction.create(memoRef, { status: 'confirming', invoiceId, txHash: attempt.txHash, usedAt: new Date() });
+      transaction.create(txClaimRef, { invoiceId, txHash: attempt.txHash, usedAt: new Date() });
       transaction.update(snapshot.ref, { paymentAttempt: attempt });
       return true;
     });

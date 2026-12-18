@@ -38,6 +38,7 @@ const mockGetSplit = mock.method(sdk.rpc.Server.prototype, 'getTransaction', une
 const mockContractInstance = mock.method(sdk.rpc.Server.prototype, 'getContractInstance', unexpectedNetworkCall);
 const mockContractWasm = mock.method(sdk.rpc.Server.prototype, 'getContractWasmByHash', unexpectedNetworkCall);
 const mockFetch = mock.method(globalThis, 'fetch', unexpectedNetworkCall);
+const mockSimulate = mock.method(sdk.rpc.Server.prototype, 'simulateTransaction', unexpectedNetworkCall);
 
 mock.module('firebase-admin/firestore', { namedExports: { FieldValue: { delete: () => mockDeleteField } } });
 mock.module('./api/_lib/firebaseAdmin.ts', { namedExports: { getFirebaseAdminDb: mockGetDb } });
@@ -64,6 +65,11 @@ function firestoreFixture(seed: Record<string, Data> = {}) {
     rows.set(path, { data, version: 1 });
   }
 
+  function remove(path: string) {
+    if (!rows.has(path)) throw new Error(`Missing document ${path}`);
+    rows.delete(path);
+  }
+
   function update(path: string, patch: Data) {
     const current = rows.get(path);
     if (!current) throw new Error(`Missing document ${path}`);
@@ -81,6 +87,7 @@ function firestoreFixture(seed: Record<string, Data> = {}) {
       get: async () => snapshot(path),
       create: async (data: Data) => create(path, data),
       update: async (data: Data) => update(path, data),
+      delete: async () => remove(path),
     };
   }
 
@@ -104,12 +111,14 @@ function firestoreFixture(seed: Record<string, Data> = {}) {
       get: (doc: ReturnType<typeof ref>) => ReturnType<typeof snapshot>;
       create: (doc: ReturnType<typeof ref>, data: Data) => void;
       update: (doc: ReturnType<typeof ref>, data: Data) => void;
+      delete: (doc: ReturnType<typeof ref>) => void;
     }) => Promise<T>) {
       const writes: Array<{ path: string; apply: () => void }> = [];
       const result = await callback({
         get: (doc) => snapshot(doc.path),
         create: (doc, data) => { writes.push({ path: doc.path, apply: () => create(doc.path, data) }); },
         update: (doc, data) => { writes.push({ path: doc.path, apply: () => update(doc.path, data) }); },
+        delete: (doc) => { writes.push({ path: doc.path, apply: () => remove(doc.path) }); },
       });
       for (const write of writes) write.apply();
       commits.push(writes.map(({ path }) => path));
@@ -128,7 +137,8 @@ let settleInvoice: typeof import('./api/stellar-pay.ts').default;
 let verifyAgentPayment: typeof import('./handlers/verify-payment.ts').default;
 
 // XDR ABI entries extracted from the repo-compiled PaymentSplitter Wasm.
-const ATOMIC_SPEC = 'AAAAAAAAAERSZWdpc3RlciBhbmQgZGlzdHJpYnV0ZSBhIHBheW1lbnQgaW4gb25lIGF0b21pYyBjb250cmFjdCBpbnZvY2F0aW9uLgAAABhjcmVhdGVfYW5kX2V4ZWN1dGVfc3BsaXQAAAAGAAAAAAAAAAVhZG1pbgAAAAAAABMAAAAAAAAAAmlkAAAAAAAQAAAAAAAAAAx0b3RhbF9hbW91bnQAAAALAAAAAAAAAA50b2tlbl9jb250cmFjdAAAAAAAEwAAAAAAAAANYWRtaW5fYWRkcmVzcwAAAAAAABMAAAAAAAAAFGNvbGxhYm9yYXRvcl9hZGRyZXNzAAAAEwAAAAEAAAPtAAAAAgAAAAsAAAAL';
+const OLD_ATOMIC_SPEC = 'AAAAAAAAAERSZWdpc3RlciBhbmQgZGlzdHJpYnV0ZSBhIHBheW1lbnQgaW4gb25lIGF0b21pYyBjb250cmFjdCBpbnZvY2F0aW9uLgAAABhjcmVhdGVfYW5kX2V4ZWN1dGVfc3BsaXQAAAAGAAAAAAAAAAVhZG1pbgAAAAAAABMAAAAAAAAAAmlkAAAAAAAQAAAAAAAAAAx0b3RhbF9hbW91bnQAAAALAAAAAAAAAA50b2tlbl9jb250cmFjdAAAAAAAEwAAAAAAAAANYWRtaW5fYWRkcmVzcwAAAAAAABMAAAAAAAAAFGNvbGxhYm9yYXRvcl9hZGRyZXNzAAAAEwAAAAEAAAPtAAAAAgAAAAsAAAAL';
+const ATOMIC_SPEC = 'AAAAAAAAAItSZWNvcmQgYSBwYXltZW50IHdob3NlIGZ1bmRzIGFscmVhZHkgYXJyaXZlZCBpbiB0aGUgY29udHJhY3QgYW5kCmRpc3RyaWJ1dGUgaXQgYXRvbWljYWxseSB1c2luZyB0aGUgY29udHJhY3QncyBjdXJyZW50IGRlZmF1bHQgc3BsaXQgcmF0aW8uAAAAABlyZWNvcmRfcmVjZWl2ZWRfYW5kX3NwbGl0AAAAAAAABwAAAAAAAAAFYWRtaW4AAAAAAAATAAAAAAAAAAJpZAAAAAAAEAAAAAAAAAAMdG90YWxfYW1vdW50AAAACwAAAAAAAAAOdG9rZW5fY29udHJhY3QAAAAAABMAAAAAAAAADWFkbWluX2FkZHJlc3MAAAAAAAATAAAAAAAAABRjb2xsYWJvcmF0b3JfYWRkcmVzcwAAABMAAAAAAAAADXBheWVyX2FkZHJlc3MAAAAAAAATAAAAAQAAA+0AAAACAAAACwAAAAs=';
 const LEGACY_SPEC = 'AAAAAAAAAEJDcmVhdGUgYSBwYXltZW50IHJlY29yZC4gQW1vdW50cyBhcmUgaW4gdGhlIHRva2VuJ3Mgc21hbGxlc3QgdW5pdC4AAAAAAA5jcmVhdGVfcGF5bWVudAAAAAAABgAAAAAAAAAFYWRtaW4AAAAAAAATAAAAAAAAAAJpZAAAAAAAEAAAAAAAAAAMdG90YWxfYW1vdW50AAAACwAAAAAAAAAOdG9rZW5fY29udHJhY3QAAAAAABMAAAAAAAAADWFkbWluX2FkZHJlc3MAAAAAAAATAAAAAAAAABRjb2xsYWJvcmF0b3JfYWRkcmVzcwAAABMAAAABAAAAEA==';
 
 function wasmWithSpec(spec: string) {
@@ -173,14 +183,26 @@ beforeEach(() => {
   mockContractInstance.mock.mockImplementation(async id => contractInstance(String(id)));
   mockContractWasm.mock.mockImplementation(async () => wasmWithSpec(ATOMIC_SPEC));
   mockFetch.mock.mockImplementation(unexpectedNetworkCall);
+  mockSimulate.mock.mockImplementation(unexpectedNetworkCall);
 });
 
-function signedPayment(asset: sdk.Asset, amount: string, memo: Buffer) {
+function classicPayment(asset: sdk.Asset, amount: string, memo: Buffer, destination = vendor.publicKey()) {
   const tx = new sdk.TransactionBuilder(new sdk.Account(payer.publicKey(), '1'), {
     fee: '100',
     networkPassphrase: sdk.Networks.TESTNET,
-  }).addOperation(sdk.Operation.payment({ asset, amount, destination: vendor.publicKey() }))
+  }).addOperation(sdk.Operation.payment({ asset, amount, destination }))
     .addMemo(sdk.Memo.hash(memo))
+    .setTimeout(60)
+    .build();
+  tx.sign(payer);
+  return tx;
+}
+
+function sorobanPayment(asset: sdk.Asset, stroops: string, destination = splitter) {
+  const tx = new sdk.TransactionBuilder(new sdk.Account(payer.publicKey(), '1'), {
+    fee: sdk.BASE_FEE,
+    networkPassphrase: sdk.Networks.TESTNET,
+  }).addSacTransferOperation(destination, asset, stroops)
     .setTimeout(60)
     .build();
   tx.sign(payer);
@@ -192,7 +214,7 @@ test('claims and settles a USDC invoice, then submits one atomic 70/30 split', a
   const memo = paymentMemo(`AI-BORA:invoice:${invoiceId}`);
   const memoPath = `used_memos/${memoDocumentId(memo)}`;
   const invoicePath = `invoices/${invoiceId}`;
-  const tx = signedPayment(new sdk.Asset('USDC', issuer), '12.5000000', memo);
+  const tx = sorobanPayment(new sdk.Asset('USDC', issuer), '125000000', splitter);
   const txHash = Buffer.from(tx.hash()).toString('hex');
   const db = firestoreFixture({
     [invoicePath]: { clientId: 'client-1', status: 'pending', totalAmount: 12.5, taskId: 'task-1', collaboratorAddress: collaborator },
@@ -209,7 +231,7 @@ test('claims and settles a USDC invoice, then submits one atomic 70/30 split', a
     assert.equal(Buffer.from(payment.hash()).toString('hex'), txHash);
     assert.partialDeepStrictEqual(db.data(memoPath), { invoiceId, txHash, status: 'confirming' });
     assert.partialDeepStrictEqual(db.data(invoicePath), {
-      paymentAttempt: { txHash, splitConfig: { vendor: vendor.publicKey(), contractId: splitter, tokenContractId: token } },
+      paymentAttempt: { txHash, payerAddress: payer.publicKey(), splitConfig: { vendor: vendor.publicKey(), contractId: splitter, tokenContractId: token } },
     });
     return { hash: txHash };
   });
@@ -221,9 +243,9 @@ test('claims and settles a USDC invoice, then submits one atomic 70/30 split', a
     const fn = body.invokeHostFunctionOp.hostFunction;
     if (fn.type !== 'hostFunctionTypeInvokeContract') throw new Error('Expected a split function');
     assert.equal(transaction.operations.length, 1);
-    assert.equal(fn.invokeContract.functionName.toString(), 'create_and_execute_split');
+    assert.equal(fn.invokeContract.functionName.toString(), 'record_received_and_split');
     assert.deepEqual(fn.invokeContract.args.map(sdk.scValToNative), [
-      vendor.publicKey(), invoiceId, 125000000n, token, vendor.publicKey(), collaborator,
+      vendor.publicKey(), invoiceId, 125000000n, token, vendor.publicKey(), collaborator, payer.publicKey(),
     ]);
     return transaction;
   });
@@ -247,7 +269,7 @@ test('claims and settles a USDC invoice, then submits one atomic 70/30 split', a
   assert.equal(db.data('payment_links/link-1')?.status, 'paid');
   assert.equal(db.data('tasks/task-1')?.status, 'paid');
   assert.deepEqual(db.commits.slice(0, 2), [
-    [memoPath, invoicePath],
+    [memoPath, `used_payment_txs/${txHash}`, invoicePath],
     ['invoice_split_jobs/inv-1', invoicePath, memoPath, 'payment_links/link-1', 'tasks/task-1'],
   ]);
   assert.equal(mockHorizonSubmit.mock.callCount(), 1);
@@ -288,7 +310,7 @@ test('blocks a collaborator invoice before accepting a deposit if the deployed A
   await handler(checkout.request, checkout.response);
   assert.partialDeepStrictEqual(checkout.sent, { status: 503, body: { code: 'split_unavailable' } });
 
-  const tx = signedPayment(new sdk.Asset('USDC', issuer), '12.5000000', paymentMemo(`AI-BORA:invoice:${invoiceId}`));
+  const tx = sorobanPayment(new sdk.Asset('USDC', issuer), '125000000', splitter);
   const submission = createRequest({ body: { paymentLinkId: 'link-1', clientAddress: payer.publicKey(), txSignedXdr: tx.toXDR() } });
   const sends = mockHorizonSubmit.mock.callCount();
   await handler(submission.request, submission.response);
@@ -323,7 +345,7 @@ test('validates signer, canonical token and deployed admin before offering colla
   assert.equal(mockContractWasm.mock.callCount(), specs);
 });
 
-test('ordinary checkout and an existing split recovery bypass new-deposit checks', async () => {
+test('ordinary checkout requires contract configuration while legacy split recovery still reconciles', async () => {
   const handler = await checkoutWithConfig('no-split-configuration', {
     VENDOR_SECRET: undefined, PAYMENT_SPLITTER_CONTRACT: undefined, USDC_CONTRACT_ID: undefined,
   });
@@ -339,18 +361,69 @@ test('ordinary checkout and an existing split recovery bypass new-deposit checks
   const reads = mockContractInstance.mock.callCount();
   const checkout = createRequest({ method: 'GET', query: { paymentLinkId: 'link-1' } });
   await handler(checkout.request, checkout.response);
-  assert.equal(checkout.sent.status, 200);
-  const tx = signedPayment(new sdk.Asset('USDC', issuer), '12.5000000', paymentMemo('AI-BORA:invoice:ordinary-invoice'));
-  mockHorizonSubmit.mock.mockImplementation(async () => ({ hash: Buffer.from(tx.hash()).toString('hex') }));
+  assert.partialDeepStrictEqual(checkout.sent, { status: 503, body: { code: 'split_unavailable' } });
+  const tx = sorobanPayment(new sdk.Asset('USDC', issuer), '125000000', splitter);
+  const sends = mockHorizonSubmit.mock.callCount();
   const submission = createRequest({ body: { paymentLinkId: 'link-1', clientAddress: payer.publicKey(), txSignedXdr: tx.toXDR() } });
   await handler(submission.request, submission.response);
-  assert.partialDeepStrictEqual(submission.sent, { status: 200, body: { status: 'paid', splitStatus: 'not_required' } });
+  assert.partialDeepStrictEqual(submission.sent, { status: 503, body: { code: 'split_unavailable' } });
+  assert.equal(mockHorizonSubmit.mock.callCount(), sends);
 
   mockGetSplit.mock.mockImplementation(async () => ({ status: 'SUCCESS' }));
   const recovery = createRequest({ body: { action: 'check', invoiceId: 'legacy-paid-invoice' } });
   await handler(recovery.request, recovery.response);
   assert.partialDeepStrictEqual(recovery.sent, { status: 200, body: { splitStatus: 'succeeded', splitTxHash: legacySplitHash } });
   assert.equal(mockContractInstance.mock.callCount(), reads);
+});
+
+test('ordinary invoice without collaborator pays the contract and splits 100% to vendor', async () => {
+  const invoiceId = 'ordinary-escrow';
+  const memo = paymentMemo(`AI-BORA:invoice:${invoiceId}`);
+  const tx = sorobanPayment(new sdk.Asset('USDC', issuer), '125000000', splitter);
+  const txHash = Buffer.from(tx.hash()).toString('hex');
+  const db = firestoreFixture({
+    [`invoices/${invoiceId}`]: { clientId: 'client-1', status: 'pending', totalAmount: 12.5 },
+  });
+  mockGetDb.mock.mockImplementation(() => db);
+  mockHorizonSubmit.mock.mockImplementation(async () => ({ hash: txHash }));
+  mockPrepareSplit.mock.mockImplementation(async (transaction: sdk.Transaction) => {
+    const body = transaction.toEnvelope().v1.tx.operations[0].body;
+    if (body.type !== 'invokeHostFunction') throw new Error('Expected a split contract invocation');
+    const fn = body.invokeHostFunctionOp.hostFunction;
+    if (fn.type !== 'hostFunctionTypeInvokeContract') throw new Error('Expected a split function');
+    assert.equal(fn.invokeContract.functionName.toString(), 'record_received_and_split');
+    assert.deepEqual(fn.invokeContract.args.map(sdk.scValToNative), [
+      vendor.publicKey(), invoiceId, 125000000n, token, vendor.publicKey(), vendor.publicKey(), payer.publicKey(),
+    ]);
+    return transaction;
+  });
+  mockSendSplit.mock.mockImplementation(async (transaction: sdk.Transaction) => ({ status: 'PENDING', hash: Buffer.from(transaction.hash()).toString('hex') }));
+  mockGetSplit.mock.mockImplementation(async () => ({ status: 'SUCCESS' }));
+
+  const { request, response, sent } = createRequest({
+    body: { invoiceId, clientAddress: payer.publicKey(), txSignedXdr: tx.toXDR() },
+  });
+  await settleInvoice(request, response);
+  assert.partialDeepStrictEqual(sent, { status: 200, body: { status: 'paid', splitStatus: 'succeeded' } });
+  assert.partialDeepStrictEqual(db.data('invoice_split_jobs/' + invoiceId), { payerAddress: payer.publicKey() });
+  assert.partialDeepStrictEqual(db.data(`invoices/${invoiceId}`), {
+    status: 'paid', splitStatus: 'succeeded', paymentEscrow: true, payerAddress: payer.publicKey(),
+    splitContractId: splitter, paymentTxHash: txHash,
+  });
+});
+
+test('rejects a deployed contract supporting only the legacy direct-deposit split ABI', async () => {
+  const legacyAtomicContract = sdk.StrKey.encodeContract(Buffer.alloc(32, 5));
+  const handler = await checkoutWithConfig('old-atomic-abi', { PAYMENT_SPLITTER_CONTRACT: legacyAtomicContract });
+  mockContractWasm.mock.mockImplementation(async () => wasmWithSpec(OLD_ATOMIC_SPEC));
+  const db = firestoreFixture({
+    'invoices/old-abi': { clientId: 'client-1', status: 'pending', totalAmount: 12.5 },
+    'payment_links/link-old': { invoiceId: 'old-abi', clientId: 'client-1', status: 'pending' },
+  });
+  mockGetDb.mock.mockImplementation(() => db);
+  const read = createRequest({ method: 'GET', query: { paymentLinkId: 'link-old' } });
+  await handler(read.request, read.response);
+  assert.partialDeepStrictEqual(read.sent, { status: 503, body: { code: 'split_unavailable' } });
 });
 
 const recoveryInvoice = 'invoices/recovery-1';
@@ -490,12 +563,12 @@ test('discloses checkout details only to the invoice owner or staff with the adm
     const { request, response, sent } = createRequest({ method: 'GET', query: { paymentLinkId: 'link-1' } });
     await settleInvoice(request, response);
     assert.equal(sent.status, expected);
-    if (expected === 200) assert.partialDeepStrictEqual(sent.body, { invoiceId, recipient: vendor.publicKey() });
+    if (expected === 200) assert.partialDeepStrictEqual(sent.body, { invoiceId, recipient: splitter });
   }
   assert.deepEqual(db.commits, []);
 });
 
-test('uses a Firestore-safe memo key and rejects an invoice memo mismatch before submission', async () => {
+test('uses a Firestore-safe memo key and rejects a non-matching escrow transfer before submission', async () => {
   const memo = Buffer.alloc(32, 255);
   assert.ok(memo.toString('base64').includes('/'));
   assert.match(memoDocumentId(memo), /^[a-f0-9]{64}$/);
@@ -504,7 +577,7 @@ test('uses a Firestore-safe memo key and rejects an invoice memo mismatch before
     'invoices/inv-2': { clientId: 'client-1', status: 'pending', totalAmount: 12.5 },
   });
   mockGetDb.mock.mockImplementation(() => db);
-  const tx = signedPayment(new sdk.Asset('USDC', issuer), '12.5000000', memo);
+  const tx = sorobanPayment(new sdk.Asset('USDC', issuer), '125000001', splitter);
   const { request, response, sent } = createRequest({
     body: { invoiceId: 'inv-2', clientAddress: payer.publicKey(), txSignedXdr: tx.toXDR() },
   });
@@ -671,7 +744,7 @@ test('verifies an XLM agent payment and creates the order claim', async () => {
   const serviceId = 'marketing-plan';
   const orderId = '19ea94fa-5e7b-4fc7-9721-168a65b07c35';
   const memo = paymentMemo(`AI-BORA:${serviceId}:${orderId}`);
-  const tx = signedPayment(sdk.Asset.native(), '0.0500000', memo);
+  const tx = classicPayment(sdk.Asset.native(), '0.0500000', memo);
   const txHash = Buffer.from(tx.hash()).toString('hex');
   const db = firestoreFixture();
   mockGetDb.mock.mockImplementation(() => db);
@@ -692,10 +765,181 @@ test('verifies an XLM agent payment and creates the order claim', async () => {
 
   const nextOrder = '28384278-b4b5-420c-87af-220261595762';
   const nextMemo = paymentMemo(`AI-BORA:${serviceId}:${nextOrder}`);
-  const nextTx = signedPayment(sdk.Asset.native(), '0.0500000', nextMemo);
+  const nextTx = classicPayment(sdk.Asset.native(), '0.0500000', nextMemo);
   const nextHash = Buffer.from(nextTx.hash()).toString('hex');
   mockHorizonRecord.mock.mockImplementation(async () => ({ successful: true, envelope_xdr: nextTx.toXDR() }));
   const nextPayment = createRequest({ body: { serviceId, orderId: nextOrder, txHash: nextHash } });
   await verifyAgentPayment(nextPayment.request, nextPayment.response);
   assert.equal(nextPayment.sent.status, 200);
+});
+
+function simulateStatus(status: string | null) {
+  return {
+    result: {
+      retval: status === null
+        ? sdk.xdr.ScVal.scvVoid()
+        : sdk.xdr.ScVal.scvVec([sdk.nativeToScVal(status, { type: 'string' })]),
+    },
+  };
+}
+
+function invokedContract(transaction: sdk.Transaction) {
+  const body = transaction.toEnvelope().v1.tx.operations[0].body;
+  if (body.type !== 'invokeHostFunction') throw new Error('Expected a contract invocation');
+  const fn = body.invokeHostFunctionOp.hostFunction;
+  if (fn.type !== 'hostFunctionTypeInvokeContract') throw new Error('Expected a contract function');
+  return {
+    name: fn.invokeContract.functionName.toString(),
+    args: fn.invokeContract.args.map(sdk.scValToNative),
+  };
+}
+
+test('admin refund cancels a pending escrow payment, marks records coherently, and is idempotent', async () => {
+  const invoiceId = 'refund-pending';
+  const invoicePath = `invoices/${invoiceId}`;
+  const jobPath = `invoice_split_jobs/${invoiceId}`;
+  const db = firestoreFixture({
+    [invoicePath]: {
+      clientId: 'client-1', status: 'paid', totalAmount: 12.5, paymentTxHash: depositHash,
+      payerAddress: payer.publicKey(), paymentEscrow: true, splitStatus: 'pending',
+      splitContractId: splitter, paymentLinkId: 'link-1', taskId: 'task-1',
+    },
+    [jobPath]: {
+      depositHash, vendor: vendor.publicKey(), contractId: splitter, tokenContractId: token,
+      amountStroops: 125000000, collaboratorAddress: collaborator,
+      collaboratorExternalId: '', collaboratorEmail: null, payerAddress: payer.publicKey(), attempts: 0,
+    },
+    'payment_links/link-1': { invoiceId, clientId: 'client-1', status: 'paid' },
+    'tasks/task-1': { clientId: 'client-1', status: 'paid', paymentDate: new Date().toISOString() },
+  });
+  mockGetDb.mock.mockImplementation(() => db);
+  session = { uid: 'staff-admin', role: 'admin' };
+  mockSimulate.mock.mockImplementation(async (transaction: sdk.Transaction) => {
+    assert.deepEqual(invokedContract(transaction), { name: 'get_status', args: [invoiceId] });
+    return simulateStatus('pending');
+  });
+  const preparedCalls: Array<{ name: string; args: unknown[] }> = [];
+  let preparedHash = '';
+  mockPrepareSplit.mock.mockImplementation(async (transaction: sdk.Transaction) => {
+    preparedCalls.push(invokedContract(transaction));
+    preparedHash = Buffer.from(transaction.hash()).toString('hex');
+    return transaction;
+  });
+  mockSendSplit.mock.mockImplementation(async () => ({ status: 'PENDING' }));
+  mockGetSplit.mock.mockImplementation(async () => ({ status: 'SUCCESS' }));
+
+  const refund = createRequest({ body: { action: 'refund', invoiceId } });
+  await settleInvoice(refund.request, refund.response);
+  assert.equal(refund.sent.status, 200);
+  assert.partialDeepStrictEqual(refund.sent.body, {
+    success: true, status: 'cancelled', splitStatus: 'refunded', invoiceId, refundTxHash: preparedHash,
+  });
+  assert.deepEqual(preparedCalls, [
+    { name: 'cancel_payment', args: [vendor.publicKey(), invoiceId] },
+  ]);
+  assert.match(preparedHash, /^[a-f0-9]{64}$/);
+  const updated = db.data(invoicePath) as Data;
+  assert.partialDeepStrictEqual(updated, {
+    status: 'cancelled', splitStatus: 'refunded', refundTxHash: preparedHash,
+  });
+  assert.ok(updated.refundedAt instanceof Date);
+  assert.equal(db.data(jobPath), undefined);
+  assert.partialDeepStrictEqual(db.data('payment_links/link-1'), { status: 'cancelled' });
+  const task = db.data('tasks/task-1') as Data;
+  assert.equal(task.status, 'approved');
+  assert.equal(task.paymentDate, undefined);
+  assert.partialDeepStrictEqual(db.data(`audit_logs/refund-${invoiceId}`), {
+    action: 'invoice_refund', invoiceId, adminUid: 'staff-admin', refundTxHash: preparedHash,
+  });
+
+  const repeats = mockSendSplit.mock.callCount();
+  const prepares = mockPrepareSplit.mock.callCount();
+  const idempotent = createRequest({ body: { action: 'refund', invoiceId } });
+  await settleInvoice(idempotent.request, idempotent.response);
+  assert.partialDeepStrictEqual(idempotent.sent, { status: 200, body: {
+    success: true, status: 'cancelled', splitStatus: 'refunded', invoiceId,
+    refundTxHash: preparedHash, alreadyRefunded: true,
+  } });
+  assert.equal(mockSendSplit.mock.callCount(), repeats);
+  assert.equal(mockPrepareSplit.mock.callCount(), prepares);
+});
+
+test('refund rejects a payment whose split already completed on-chain', async () => {
+  const invoiceId = 'refund-completed';
+  const db = firestoreFixture({
+    [`invoices/${invoiceId}`]: {
+      clientId: 'client-1', status: 'paid', totalAmount: 12.5, paymentTxHash: depositHash,
+      payerAddress: payer.publicKey(), paymentEscrow: true, splitStatus: 'pending',
+      splitContractId: splitter,
+    },
+  });
+  mockGetDb.mock.mockImplementation(() => db);
+  session = { uid: 'staff-admin', role: 'admin' };
+  mockSimulate.mock.mockImplementation(async () => simulateStatus('completed'));
+  const prepares = mockPrepareSplit.mock.callCount();
+  const sends = mockSendSplit.mock.callCount();
+  const refund = createRequest({ body: { action: 'refund', invoiceId } });
+  await settleInvoice(refund.request, refund.response);
+  assert.equal(refund.sent.status, 409);
+  assert.equal(mockPrepareSplit.mock.callCount(), prepares);
+  assert.equal(mockSendSplit.mock.callCount(), sends);
+  assert.equal((db.data(`invoices/${invoiceId}`) as Data).status, 'paid');
+});
+
+test('refund is restricted to admin sessions', async () => {
+  const invoiceId = 'refund-client';
+  const db = firestoreFixture({
+    [`invoices/${invoiceId}`]: {
+      clientId: 'client-1', status: 'paid', totalAmount: 12.5, paymentTxHash: depositHash,
+      payerAddress: payer.publicKey(), paymentEscrow: true, splitStatus: 'pending',
+      splitContractId: splitter,
+    },
+  });
+  mockGetDb.mock.mockImplementation(() => db);
+  for (const identity of [
+    { uid: 'client:client-1', role: 'client' },
+    { uid: 'staff-sales', role: 'salesRep' },
+  ]) {
+    session = identity;
+    const refund = createRequest({ body: { action: 'refund', invoiceId } });
+    await settleInvoice(refund.request, refund.response);
+    assert.equal(refund.sent.status, 403);
+  }
+});
+
+test('refund records an unrecorded escrow deposit before cancelling it', async () => {
+  const invoiceId = 'refund-unrecorded';
+  const invoicePath = `invoices/${invoiceId}`;
+  const db = firestoreFixture({
+    [invoicePath]: {
+      clientId: 'client-1', status: 'paid', totalAmount: 12.5, paymentTxHash: depositHash,
+      payerAddress: payer.publicKey(), paymentEscrow: true, splitStatus: 'failed',
+      splitContractId: splitter,
+    },
+  });
+  mockGetDb.mock.mockImplementation(() => db);
+  session = { uid: 'staff-admin', role: 'admin' };
+  let statusReads = 0;
+  mockSimulate.mock.mockImplementation(async () => {
+    statusReads += 1;
+    return simulateStatus(statusReads === 1 ? null : 'pending');
+  });
+  const calls: Array<{ name: string; args: unknown[] }> = [];
+  mockPrepareSplit.mock.mockImplementation(async (transaction: sdk.Transaction) => {
+    calls.push(invokedContract(transaction));
+    return transaction;
+  });
+  mockSendSplit.mock.mockImplementation(async () => ({ status: 'PENDING' }));
+  mockGetSplit.mock.mockImplementation(async () => ({ status: 'SUCCESS' }));
+
+  const refund = createRequest({ body: { action: 'refund', invoiceId } });
+  await settleInvoice(refund.request, refund.response);
+  assert.equal(refund.sent.status, 200);
+  assert.equal(statusReads, 2);
+  assert.deepEqual(calls.map(call => call.name), ['record_received_payment', 'cancel_payment']);
+  assert.deepEqual(calls[0].args, [
+    vendor.publicKey(), invoiceId, 125000000n, token, vendor.publicKey(), vendor.publicKey(), payer.publicKey(),
+  ]);
+  assert.deepEqual(calls[1].args, [vendor.publicKey(), invoiceId]);
+  assert.partialDeepStrictEqual(db.data(invoicePath), { status: 'cancelled', splitStatus: 'refunded' });
 });

@@ -199,17 +199,18 @@ function InvoiceCheckout({ paymentLinkId }: { paymentLinkId: string }) {
         setError('Your wallet does not have a USDC trustline. Open Freighter, go to Assets, and add USDC (issuer ' + shortAddr(invoice.usdcIssuer, 6) + ') before paying.');
         return;
       }
-      const memo = StellarSdk.hash(Buffer.from(`AI-BORA:invoice:${invoice.invoiceId}`));
+      // Classic payments cannot target Soroban contract addresses, so transfer
+      // USDC through the Stellar Asset Contract to the PaymentSplitter escrow.
+      // Soroban transactions cannot carry a memo; the authenticated checkout
+      // request binds this transfer to the invoice and the backend claims the
+      // transaction hash against replay.
+      const [whole, fraction = ''] = invoice.amount.split('.');
+      const amountStroops = BigInt(whole) * 10_000_000n + BigInt((fraction + '0000000').slice(0, 7));
       const tx = new StellarSdk.TransactionBuilder(account, {
         fee: StellarSdk.BASE_FEE,
         networkPassphrase: NETWORK_PASSPHRASE,
       })
-        .addOperation(StellarSdk.Operation.payment({
-          destination: invoice.recipient,
-          asset,
-          amount: invoice.amount,
-        }))
-        .addMemo(StellarSdk.Memo.hash(memo))
+        .addSacTransferOperation(invoice.recipient, asset, amountStroops)
         .setTimeout(60)
         .build();
 
@@ -265,9 +266,9 @@ function InvoiceCheckout({ paymentLinkId }: { paymentLinkId: string }) {
           <h1 style={{ fontSize: 26, color: '#68e0ee' }}>Payment confirmed</h1>
           <p className="ab-muted" style={{ margin: '8px 0 14px', fontSize: 14 }}>Your invoice was paid in USDC on Stellar testnet.</p>
           <span className={'ab-badge ' + (splitTxHash ? 'ab-badge-ok' : 'ab-badge-warn')}>
-            {splitStatus === 'succeeded' ? '70/30 split executed by PaymentSplitter'
-              : splitStatus === 'failed' ? 'Collaborator split requires review'
-              : splitStatus === 'pending' ? 'Collaborator split pending' : 'Payment recorded'}
+            {splitStatus === 'succeeded' ? 'Escrow split executed by PaymentSplitter'
+              : splitStatus === 'failed' ? 'Escrow split requires review'
+              : splitStatus === 'pending' ? 'Escrow split pending' : 'Payment recorded'}
           </span>
 
           {txHash && (
@@ -355,7 +356,7 @@ function InvoiceCheckout({ paymentLinkId }: { paymentLinkId: string }) {
           <div className="ab-center" style={{ marginBottom: 20 }}>
             <span className="ab-eyebrow"><Zap size={14} /> Invoice payment · USDC on Stellar testnet</span>
             <h1 style={{ fontSize: 26, marginTop: 10 }}>Pay your invoice</h1>
-            <p className="ab-muted" style={{ fontSize: 14, marginTop: 6 }}>Approve the payment with Freighter. If a collaborator is assigned, PaymentSplitter sends them 30% on-chain.</p>
+            <p className="ab-muted" style={{ fontSize: 14, marginTop: 6 }}>Approve the payment with Freighter. Your USDC is escrowed by the PaymentSplitter contract on-chain; if a collaborator is assigned, PaymentSplitter sends them 30%. Escrowed payments can be refunded to your wallet before the split executes.</p>
           </div>
 
           <ol style={{ listStyle: 'none', padding: 0, margin: '0 0 20px', display: 'flex', gap: 8, justifyContent: 'center', fontSize: 12 }}>
@@ -430,7 +431,7 @@ function InvoiceCheckout({ paymentLinkId }: { paymentLinkId: string }) {
             {!clientAddress ? <>Connect your wallet first</> : processing ? <><Loader2 size={17} className="ab-spin" /> Waiting for confirmation…</> : <><Zap size={17} /> Pay {usdcAmount != null ? formatUsdcAmount(usdcAmount) : ''} USDC</>}
           </button>
 
-          <p className="ab-center ab-faint" style={{ fontSize: 12, marginTop: 14 }}>Stellar testnet · USDC · Soroban PaymentSplitter 70/30</p>
+          <p className="ab-center ab-faint" style={{ fontSize: 12, marginTop: 14 }}>Stellar testnet · USDC · Soroban PaymentSplitter escrow · refundable before split</p>
 
           <div className="ab-center" style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
             <a href={'/c/' + invoice?.clientId} className="ab-muted" style={{ fontSize: 13 }}>Back to my area</a>
