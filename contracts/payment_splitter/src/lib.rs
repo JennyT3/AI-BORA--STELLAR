@@ -38,6 +38,12 @@ pub struct PaymentSplit {
     pub collaborator_amount: i128,
 }
 
+#[contractevent(topics = ["payment", "cancelled"], data_format = "vec")]
+pub struct PaymentCancelled {
+    pub id: String,
+    pub refund_amount: i128,
+}
+
 #[contract]
 pub struct PaymentSplitter;
 
@@ -67,8 +73,10 @@ fn extend_ttl(env: &Env, key: &DataKey, target: u32) {
     env.storage().instance().extend_ttl(threshold, target);
 }
 
+// Escrows total_amount from admin into the contract and records the payment as pending.
 fn create_record(
     env: &Env,
+    admin: &Address,
     id: &String,
     total_amount: i128,
     token_contract: Address,
@@ -84,6 +92,10 @@ fn create_record(
         admin_amount > 0 && collaborator_amount > 0,
         "Payment amount too small for split"
     );
+
+    // Escrow: lock funds inside the contract until execute_split or cancel_payment.
+    let token_client = token::Client::new(env, &token_contract);
+    token_client.transfer(admin, &env.current_contract_address(), &total_amount);
 
     let payment = Payment {
         total_amount,
@@ -104,21 +116,26 @@ fn create_record(
     .publish(env);
 }
 
-fn split_record(env: &Env, admin: &Address, id: String) -> (i128, i128) {
+// Distributes escrowed funds from the contract to the payment recipients.
+fn split_record(env: &Env, id: String) -> (i128, i128) {
     let key = DataKey::Payment(id.clone());
     let storage = env.storage().persistent();
     let mut payment: Payment = storage.get(&key).expect("Payment not found");
     let completed = String::from_str(env, "completed");
     assert!(payment.status != completed, "Payment already executed");
 
+    let cancelled = String::from_str(env, "cancelled");
+    assert!(payment.status != cancelled, "Payment was cancelled");
+
     payment.status = completed;
     storage.set(&key, &payment);
     extend_ttl(env, &key, COMPLETED_TTL_EXTEND);
 
+    let contract_addr = env.current_contract_address();
     let token_client = token::Client::new(env, &payment.token_contract);
-    token_client.transfer(admin, &payment.admin_address, &payment.admin_amount);
+    token_client.transfer(&contract_addr, &payment.admin_address, &payment.admin_amount);
     token_client.transfer(
-        admin,
+        &contract_addr,
         &payment.collaborator_address,
         &payment.collaborator_amount,
     );
@@ -137,7 +154,7 @@ impl PaymentSplitter {
         env.storage().instance().set(&DataKey::Admin, &admin);
     }
 
-    /// Create a payment record. Amounts are in the token's smallest unit.
+    /// Escrow total_amount from admin into the contract and record the payment.
     pub fn create_payment(
         env: Env,
         admin: Address,
@@ -150,6 +167,7 @@ impl PaymentSplitter {
         require_admin(&env, &admin);
         create_record(
             &env,
+            &admin,
             &id,
             total_amount,
             token_contract,
@@ -159,13 +177,42 @@ impl PaymentSplitter {
         id
     }
 
-    /// Distribute the payment from the splitter admin's token balance.
+    /// Distribute escrowed funds from the contract to the payment recipients.
     pub fn execute_split(env: Env, admin: Address, id: String) -> (i128, i128) {
         require_admin(&env, &admin);
-        split_record(&env, &admin, id)
+        split_record(&env, id)
     }
 
-    /// Register and distribute a payment in one atomic contract invocation.
+    /// Cancel a pending payment and refund the escrowed amount to admin.
+    pub fn cancel_payment(env: Env, admin: Address, id: String) {
+        require_admin(&env, &admin);
+        let key = DataKey::Payment(id.clone());
+        let storage = env.storage().persistent();
+        let mut payment: Payment = storage.get(&key).expect("Payment not found");
+
+        let completed = String::from_str(&env, "completed");
+        assert!(payment.status != completed, "Payment already executed");
+        let cancelled = String::from_str(&env, "cancelled");
+        assert!(payment.status != cancelled, "Payment already cancelled");
+
+        payment.status = cancelled;
+        storage.set(&key, &payment);
+        extend_ttl(&env, &key, COMPLETED_TTL_EXTEND);
+
+        let token_client = token::Client::new(&env, &payment.token_contract);
+        token_client.transfer(
+            &env.current_contract_address(),
+            &admin,
+            &payment.total_amount,
+        );
+        PaymentCancelled {
+            id,
+            refund_amount: payment.total_amount,
+        }
+        .publish(&env);
+    }
+
+    /// Escrow and distribute a payment atomically in one invocation.
     pub fn create_and_execute_split(
         env: Env,
         admin: Address,
@@ -178,13 +225,14 @@ impl PaymentSplitter {
         require_admin(&env, &admin);
         create_record(
             &env,
+            &admin,
             &id,
             total_amount,
             token_contract,
             admin_address,
             collaborator_address,
         );
-        split_record(&env, &admin, id)
+        split_record(&env, id)
     }
 
     pub fn get_payment(env: Env, id: String) -> Option<Payment> {
@@ -195,7 +243,7 @@ impl PaymentSplitter {
         Self::get_payment(env, id).map(|payment| payment.status)
     }
 
-    /// Refresh one payment and the splitter instance.
+    /// Refresh one payment's TTL and the splitter instance TTL.
     pub fn extend_payment_ttl(env: Env, admin: Address, id: String) {
         require_admin(&env, &admin);
         extend_ttl(&env, &DataKey::Payment(id), TTL_EXTEND);
@@ -217,8 +265,18 @@ mod test {
     use super::*;
     use soroban_sdk::testutils::{Address as _, Events as _};
 
-    #[test]
-    fn atomic_split_persists_only_after_both_transfers() {
+    struct Setup<'a> {
+        env: Env,
+        admin: Address,
+        recipient: Address,
+        collaborator: Address,
+        client: PaymentSplitterClient<'a>,
+        token: Address,
+        token_admin: token::StellarAssetClient<'a>,
+        balance: token::Client<'a>,
+    }
+
+    fn setup() -> Setup<'static> {
         let env = Env::default();
         env.mock_all_auths();
         let admin = Address::generate(&env);
@@ -231,100 +289,165 @@ mod test {
             .address();
         let token_admin = token::StellarAssetClient::new(&env, &token);
         let balance = token::Client::new(&env, &token);
-        let id = String::from_str(&env, "pay-atomic");
+        Setup {
+            env,
+            admin,
+            recipient,
+            collaborator,
+            client,
+            token,
+            token_admin,
+            balance,
+        }
+    }
 
-        token_admin.mint(&admin, &70);
-        assert!(client
-            .try_create_and_execute_split(&admin, &id, &100, &token, &recipient, &collaborator)
+    #[test]
+    fn atomic_split_persists_only_after_both_transfers() {
+        let s = setup();
+        let id = String::from_str(&s.env, "pay-atomic");
+
+        // Not enough funds — full escrow deposit of 100 should fail
+        s.token_admin.mint(&s.admin, &70);
+        assert!(s
+            .client
+            .try_create_and_execute_split(
+                &s.admin, &id, &100, &s.token, &s.recipient, &s.collaborator
+            )
             .is_err());
-        assert!(!client.payment_exists(&id));
-        assert_eq!(balance.balance(&recipient), 0);
+        assert!(!s.client.payment_exists(&id));
+        assert_eq!(s.balance.balance(&s.recipient), 0);
 
-        token_admin.mint(&admin, &30);
+        // Now fund fully and verify split
+        s.token_admin.mint(&s.admin, &30);
         assert_eq!(
-            client.create_and_execute_split(&admin, &id, &100, &token, &recipient, &collaborator),
+            s.client
+                .create_and_execute_split(&s.admin, &id, &100, &s.token, &s.recipient, &s.collaborator),
             (70, 30)
         );
+        let all = s.env.events().all();
+        let filtered = all.filter_by_contract(&s.client.address);
+        let events = filtered.events();
+        assert_eq!(events.len(), 2); // PaymentCreated + PaymentSplit
+        assert_eq!(s.balance.balance(&s.recipient), 70);
+        assert_eq!(s.balance.balance(&s.collaborator), 30);
+        assert!(s.client.try_execute_split(&s.admin, &id).is_err());
+    }
+
+    #[test]
+    fn funds_held_in_contract_between_create_and_execute() {
+        let s = setup();
+        let id = String::from_str(&s.env, "pay-escrow");
+        s.token_admin.mint(&s.admin, &1000);
+
+        s.client
+            .create_payment(&s.admin, &id, &1000, &s.token, &s.recipient, &s.collaborator);
+
+        // Contract holds the escrowed funds
+        assert_eq!(s.balance.balance(&s.client.address), 1000);
+        assert_eq!(s.balance.balance(&s.admin), 0);
+        assert_eq!(s.balance.balance(&s.recipient), 0);
+
+        s.client.execute_split(&s.admin, &id);
+
+        assert_eq!(s.balance.balance(&s.client.address), 0);
+        assert_eq!(s.balance.balance(&s.recipient), 700);
+        assert_eq!(s.balance.balance(&s.collaborator), 300);
+    }
+
+    #[test]
+    fn cancel_refunds_full_amount_to_admin() {
+        let s = setup();
+        let id = String::from_str(&s.env, "pay-cancel");
+        s.token_admin.mint(&s.admin, &500);
+
+        s.client
+            .create_payment(&s.admin, &id, &500, &s.token, &s.recipient, &s.collaborator);
+
+        assert_eq!(s.balance.balance(&s.client.address), 500);
+        assert_eq!(s.balance.balance(&s.admin), 0);
+
+        s.client.cancel_payment(&s.admin, &id);
+
+        assert_eq!(s.balance.balance(&s.client.address), 0);
+        assert_eq!(s.balance.balance(&s.admin), 500);
         assert_eq!(
-            env.events()
-                .all()
-                .filter_by_contract(&contract_id)
-                .events()
-                .len(),
-            2
+            s.client
+                .get_status(&id)
+                .unwrap(),
+            String::from_str(&s.env, "cancelled")
         );
-        assert_eq!(balance.balance(&recipient), 70);
-        assert_eq!(balance.balance(&collaborator), 30);
-        assert!(client.try_execute_split(&admin, &id).is_err());
+
+        // Cannot execute a cancelled payment
+        assert!(s.client.try_execute_split(&s.admin, &id).is_err());
+    }
+
+    #[test]
+    fn cannot_cancel_completed_payment() {
+        let s = setup();
+        let id = String::from_str(&s.env, "pay-done");
+        s.token_admin.mint(&s.admin, &100);
+
+        s.client
+            .create_and_execute_split(&s.admin, &id, &100, &s.token, &s.recipient, &s.collaborator);
+
+        assert!(s.client.try_cancel_payment(&s.admin, &id).is_err());
     }
 
     #[test]
     fn test_create_payment() {
-        let env = Env::default();
-        let admin = Address::generate(&env);
-        let contract_id = env.register(PaymentSplitter, (&admin,));
-        let client = PaymentSplitterClient::new(&env, &contract_id);
-        let token = Address::generate(&env);
-        let admin_receiver = Address::generate(&env);
-        let collaborator = Address::generate(&env);
+        let s = setup();
+        s.token_admin.mint(&s.admin, &1000000000);
+        let id = String::from_str(&s.env, "pay-001");
 
-        env.mock_all_auths();
-
-        let id = String::from_str(&env, "pay-001");
-        assert!(client
+        // Non-admin cannot create a payment
+        assert!(s
+            .client
             .try_create_payment(
-                &collaborator,
+                &s.collaborator,
                 &id,
                 &1000000000,
-                &token,
-                &admin_receiver,
-                &collaborator
+                &s.token,
+                &s.recipient,
+                &s.collaborator
             )
             .is_err());
-        let _payment_id = client.create_payment(
-            &admin,
+
+        s.client.create_payment(
+            &s.admin,
             &id,
             &1000000000,
-            &token,
-            &admin_receiver,
-            &collaborator,
+            &s.token,
+            &s.recipient,
+            &s.collaborator,
         );
 
-        let payment = client
-            .get_payment(&String::from_str(&env, "pay-001"))
+        let payment = s
+            .client
+            .get_payment(&String::from_str(&s.env, "pay-001"))
             .unwrap();
 
         assert_eq!(payment.total_amount, 1000000000);
         assert_eq!(payment.admin_amount, 700000000);
         assert_eq!(payment.collaborator_amount, 300000000);
-        assert_eq!(payment.status, String::from_str(&env, "pending"));
+        assert_eq!(payment.status, String::from_str(&s.env, "pending"));
     }
 
     #[test]
     fn test_70_30_split_precision() {
-        let env = Env::default();
-        let admin = Address::generate(&env);
-        let contract_id = env.register(PaymentSplitter, (&admin,));
-        let client = PaymentSplitterClient::new(&env, &contract_id);
-        let token = Address::generate(&env);
-        let admin_receiver = Address::generate(&env);
-        let collaborator = Address::generate(&env);
+        let s = setup();
+        s.token_admin.mint(&s.admin, &1234567891);
+        let id = String::from_str(&s.env, "pay-003");
 
-        env.mock_all_auths();
-
-        // Test with prime number - remainder must go to collaborator
-        client.create_payment(
-            &admin,
-            &String::from_str(&env, "pay-003"),
+        s.client.create_payment(
+            &s.admin,
+            &id,
             &1234567891,
-            &token,
-            &admin_receiver,
-            &collaborator,
+            &s.token,
+            &s.recipient,
+            &s.collaborator,
         );
 
-        let payment = client
-            .get_payment(&String::from_str(&env, "pay-003"))
-            .unwrap();
+        let payment = s.client.get_payment(&id).unwrap();
 
         assert_eq!(
             payment.admin_amount + payment.collaborator_amount,
@@ -340,28 +463,21 @@ mod test {
 
     #[test]
     fn test_extend_payment_ttl() {
-        let env = Env::default();
-        let admin = Address::generate(&env);
-        let contract_id = env.register(PaymentSplitter, (&admin,));
-        let client = PaymentSplitterClient::new(&env, &contract_id);
-        let token = Address::generate(&env);
-        let admin_receiver = Address::generate(&env);
-        let collaborator = Address::generate(&env);
+        let s = setup();
+        s.token_admin.mint(&s.admin, &1000000000);
+        let id = String::from_str(&s.env, "pay-004");
 
-        env.mock_all_auths();
-
-        client.create_payment(
-            &admin,
-            &String::from_str(&env, "pay-004"),
+        s.client.create_payment(
+            &s.admin,
+            &id,
             &1000000000,
-            &token,
-            &admin_receiver,
-            &collaborator,
+            &s.token,
+            &s.recipient,
+            &s.collaborator,
         );
 
-        client.extend_payment_ttl(&admin, &String::from_str(&env, "pay-004"));
-
-        assert!(client.payment_exists(&String::from_str(&env, "pay-004")));
+        s.client.extend_payment_ttl(&s.admin, &id);
+        assert!(s.client.payment_exists(&id));
     }
 
     #[test]
@@ -379,45 +495,35 @@ mod test {
     // ============================================================================
     // AUDIT TEST (27/Sep/2026): H1 Create-Only Guard Verification
     // ============================================================================
-    // H1 FINDING: execute_split was reejecutable without limit (PoC: 4 calls = 120% payout).
-    // FIX APPLIED: Guard at line 78-80 rejects duplicate payment_id.
+    // H1 FINDING: execute_split was re-executable without limit (PoC: 4 calls = 120% payout).
+    // FIX APPLIED: Guard at create_record rejects duplicate payment_id.
     // This test verifies the fix is present and functional.
 
     #[test]
     #[should_panic(expected = "Payment id already exists")]
     fn test_audit_h1_create_only_guard() {
-        // SECURITY FIX VERIFICATION: Payment records cannot be registered twice.
-        // If this test fails, H1 (double-payout) is NOT fixed.
-        let env = Env::default();
-        let admin = Address::generate(&env);
-        let contract_id = env.register(PaymentSplitter, (&admin,));
-        let client = PaymentSplitterClient::new(&env, &contract_id);
-        let token = Address::generate(&env);
-        let admin_receiver = Address::generate(&env);
-        let collaborator = Address::generate(&env);
-        let payment_id = String::from_str(&env, "audit-h1-duplicate");
+        let s = setup();
+        let payment_id = String::from_str(&s.env, "audit-h1-duplicate");
+        s.token_admin.mint(&s.admin, &2000000);
 
-        env.mock_all_auths();
-
-        // First create: should succeed
-        client.create_payment(
-            &admin,
+        // First create: should succeed and escrow 1_000_000
+        s.client.create_payment(
+            &s.admin,
             &payment_id,
             &1000000,
-            &token,
-            &admin_receiver,
-            &collaborator,
+            &s.token,
+            &s.recipient,
+            &s.collaborator,
         );
 
         // Second create with same ID: must panic (create-only guard)
-        // If this succeeds, the guard is not implemented and H1 is UNFIXED.
-        client.create_payment(
-            &admin,
+        s.client.create_payment(
+            &s.admin,
             &payment_id,
             &1000000,
-            &token,
-            &admin_receiver,
-            &collaborator,
+            &s.token,
+            &s.recipient,
+            &s.collaborator,
         );
     }
 }
