@@ -46,7 +46,7 @@ export function ClientFormModal(props: ClientFormModalProps) {
 
   return (
     <ModalDialog onClose={onClose} labelledBy={titleId} style={{ backgroundColor: "rgba(15, 23, 42, 0.6)", backdropFilter: "blur(8px)", padding: 20 }}>
-      <div style={{ backgroundColor: "#fff", borderRadius: 24, padding: 32, maxWidth: 640, width: "100%", maxHeight: "90vh", overflowY: "auto", boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)" }}>
+      <div style={{ backgroundColor: "#fff", borderRadius: 24, padding: "clamp(20px, 5vw, 32px)", maxWidth: 640, width: "100%", maxHeight: "90vh", overflowY: "auto", boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)" }}>
         
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
           <h3 id={titleId} style={{ fontSize: 22, fontWeight: 900, color: "#1b1c1b", display: "flex", alignItems: "center", gap: 12 }}>
@@ -70,9 +70,27 @@ export function ClientFormModal(props: ClientFormModalProps) {
                 <label style={labelStyle}>Full name *</label>
                 <input type="text" value={clientFormData.name} onChange={(e) => { onFieldChange("name", e.target.value); onClientSearchChange(e.target.value); }} style={inputStyle} placeholder="Client name" />
                 {showClientSuggestions && clientSearch.length > 0 && (
-                  <div style={{ position: "absolute", top: "100%", left: 0, right: 0, backgroundColor: "#fff", border: "1px solid #f0edeb", borderRadius: 10, boxShadow: "0 10px 25px rgba(0,0,0,0.1)", zIndex: 100, maxHeight: 150, overflow: "auto", marginTop: 4 }}>
+                  <div role="group" aria-label="Client suggestions" style={{ position: "absolute", top: "100%", left: 0, right: 0, backgroundColor: "#fff", border: "1px solid #f0edeb", borderRadius: 10, boxShadow: "0 10px 25px rgba(0,0,0,0.1)", zIndex: 100, maxHeight: 150, overflow: "auto", marginTop: 4 }}>
                     {clients.filter(c => c.name?.toLowerCase().includes(clientSearch.toLowerCase())).slice(0, 5).map(c => (
-                      <button type="button" key={c.id} onClick={() => onSuggestionSelect(c)} style={{ display: "block", width: "100%", textAlign: "left", padding: "10px 14px", cursor: "pointer", borderBottom: "1px solid #fcf9f7", fontSize: 12 }}>{c.name} <span style={{ color: "#8e7165" }}>| {c.email}</span></button>
+                      <button
+                        type="button"
+                        key={c.id}
+                        onClick={() => onSuggestionSelect(c)}
+                        style={{
+                          display: "block",
+                          width: "100%",
+                          textAlign: "left",
+                          padding: "10px 14px",
+                          cursor: "pointer",
+                          border: "none",
+                          borderBottom: "1px solid #fcf9f7",
+                          background: "#fff",
+                          fontSize: 12,
+                          fontFamily: "inherit",
+                        }}
+                      >
+                        {c.name} <span style={{ color: "#8e7165" }}>| {c.email}</span>
+                      </button>
                     ))}
                   </div>
                 )}
@@ -232,11 +250,11 @@ export function ClientFormModal(props: ClientFormModalProps) {
         </div>
         
         <div style={{ display: "flex", gap: 16, marginTop: 32 }}>
-          <button onClick={onSave} style={{ flex: 1, padding: "16px", borderRadius: 16, background: "linear-gradient(135deg, #F25C05 0%, #F22283 100%)", color: "#fff", border: "none", fontWeight: 800, fontSize: 15, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 10 }}>
+          <button type="button" onClick={onSave} style={{ flex: 1, padding: "16px", borderRadius: 16, background: "linear-gradient(135deg, #F25C05 0%, #F22283 100%)", color: "#fff", border: "none", fontWeight: 800, fontSize: 15, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 10 }}>
             <Save size={18} />
             {isEditing ? "Save changes" : "Create client"}
           </button>
-          <button onClick={onClose} style={{ flex: 1, padding: "16px", borderRadius: 16, backgroundColor: "#fcf9f7", color: "#5a4137", border: "1px solid rgba(0,0,0,0.05)", fontWeight: 700, fontSize: 15, cursor: "pointer" }}>
+          <button type="button" onClick={onClose} style={{ flex: 1, padding: "16px", borderRadius: 16, backgroundColor: "#fcf9f7", color: "#5a4137", border: "1px solid rgba(0,0,0,0.05)", fontWeight: 700, fontSize: 15, cursor: "pointer" }}>
             Cancel
           </button>
         </div>

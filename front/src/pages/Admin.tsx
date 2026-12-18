@@ -67,8 +67,8 @@ export function Admin() {
 
   if (!currentUser) {
     return (
-      <div style={{ minHeight: "100vh", background: "linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #0f172a 100%)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
-        <div style={{ backgroundColor: "rgba(30, 41, 59, 0.9)", backdropFilter: "blur(20px)", borderRadius: 24, padding: 48, maxWidth: 400, width: "100%", border: "1px solid rgba(242, 92, 5, 0.3)" }}>
+      <div style={{ minHeight: "100vh", background: "linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #0f172a 100%)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+        <div style={{ backgroundColor: "rgba(30, 41, 59, 0.9)", backdropFilter: "blur(20px)", borderRadius: 24, padding: "clamp(24px, 6vw, 48px)", maxWidth: 400, width: "100%", border: "1px solid rgba(242, 92, 5, 0.3)" }}>
           <div style={{ textAlign: "center", marginBottom: 32 }}>
             <img src="/logo.png" alt="AI BORA" style={{ height: 48, marginBottom: 16 }} />
             <h1 style={{ fontFamily: "Montserrat, sans-serif", fontWeight: 900, fontSize: 24, color: "#fff", marginBottom: 8 }}>
@@ -332,6 +332,8 @@ function AdminDashboard({ currentUser, logout }: AdminDashboardProps) {
         minHeight: '100vh',
         display: 'flex',
         flexDirection: 'column',
+        minWidth: 0,
+        maxWidth: '100%',
         width: isMobile ? '100%' : `calc(100% - ${sidebarWidth}px)`
       }}>
         <AdminHeader 
@@ -347,7 +349,9 @@ function AdminDashboard({ currentUser, logout }: AdminDashboardProps) {
           padding: isMobile ? '20px 16px' : '32px 40px', 
           flex: 1,
           overflowX: 'auto',
-          width: '100%'
+          width: '100%',
+          maxWidth: '100%',
+          minWidth: 0
         }}>
           {activeTab === 'dashboard' && (
             <>
@@ -463,11 +467,14 @@ function AdminDashboard({ currentUser, logout }: AdminDashboardProps) {
 
       {/* Chatbot Widget */}
       <button
+        type="button"
+        aria-label={showChatbot ? 'Close AI assistant' : 'Open AI assistant'}
+        aria-expanded={showChatbot}
         onClick={() => setShowChatbot(!showChatbot)}
         style={{
           position: 'fixed',
           bottom: 24,
-          right: 24,
+          right: isMobile ? 16 : 24,
           width: 56,
           height: 56,
           borderRadius: '50%',
@@ -481,25 +488,30 @@ function AdminDashboard({ currentUser, logout }: AdminDashboardProps) {
           zIndex: 1000
         }}
       >
-        <MessageCircle size={24} color="#fff" />
+        <MessageCircle size={24} color="#fff" aria-hidden="true" />
       </button>
 
       {/* Chatbot Panel */}
       {showChatbot && (
-        <div style={{
-          position: 'fixed',
-          bottom: 96,
-          right: 24,
-          width: 360,
-          maxHeight: 480,
-          background: '#fff',
-          borderRadius: 16,
-          boxShadow: '0 8px 40px rgba(0,0,0,0.15)',
-          display: 'flex',
-          flexDirection: 'column',
-          zIndex: 1000,
-          overflow: 'hidden'
-        }}>
+        <div
+          role="region"
+          aria-label="Bora AI Assistant"
+          style={{
+            position: 'fixed',
+            bottom: isMobile ? 88 : 96,
+            right: isMobile ? 16 : 24,
+            width: 'min(360px, calc(100vw - 32px))',
+            maxWidth: 'calc(100vw - 32px)',
+            maxHeight: 'min(480px, calc(100vh - 120px))',
+            background: '#fff',
+            borderRadius: 16,
+            boxShadow: '0 8px 40px rgba(0,0,0,0.15)',
+            display: 'flex',
+            flexDirection: 'column',
+            zIndex: 1000,
+            overflow: 'hidden'
+          }}
+        >
           <div style={{ 
             padding: '16px 20px', 
             background: 'linear-gradient(135deg, #F25C05, #F22283)', 
@@ -509,11 +521,11 @@ function AdminDashboard({ currentUser, logout }: AdminDashboardProps) {
             justifyContent: 'space-between'
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <Bot size={20} />
+              <Bot size={20} aria-hidden="true" />
               <span style={{ fontFamily: 'Montserrat', fontWeight: 700, fontSize: 14 }}>Bora AI Assistant</span>
             </div>
-            <button onClick={() => setShowChatbot(false)} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer' }}>
-              <X size={18} />
+            <button type="button" aria-label="Close AI assistant" onClick={() => setShowChatbot(false)} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer' }}>
+              <X size={18} aria-hidden="true" />
             </button>
           </div>
           
@@ -541,11 +553,13 @@ function AdminDashboard({ currentUser, logout }: AdminDashboardProps) {
           
           <form onSubmit={handleChatSubmit} style={{ padding: '12px 16px', borderTop: '1px solid #eee', display: 'flex', gap: 8 }}>
             <input
+              aria-label="Message Bora AI Assistant"
               value={chatMessage}
               onChange={e => setChatMessage(e.target.value)}
               placeholder="Ask about proposals, payments..."
               style={{
                 flex: 1,
+                minWidth: 0,
                 padding: '10px 14px',
                 borderRadius: 12,
                 border: '1px solid #ddd',
@@ -554,7 +568,7 @@ function AdminDashboard({ currentUser, logout }: AdminDashboardProps) {
                 outline: 'none'
               }}
             />
-            <button type="submit" style={{
+            <button type="submit" aria-label="Send message" style={{
               padding: '10px 16px',
               background: '#F25C05',
               color: '#fff',
@@ -562,7 +576,7 @@ function AdminDashboard({ currentUser, logout }: AdminDashboardProps) {
               borderRadius: 12,
               cursor: 'pointer'
             }}>
-              <Send size={16} />
+              <Send size={16} aria-hidden="true" />
             </button>
           </form>
         </div>

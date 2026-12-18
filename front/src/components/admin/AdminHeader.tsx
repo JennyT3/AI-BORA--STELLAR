@@ -41,7 +41,7 @@ export function AdminHeader({
       {/* Left: Search & Mobile Menu */}
       <div style={{ display: "flex", alignItems: "center", gap: 24, flex: 1 }}>
         {isMobile && onToggleSidebar && (
-          <button aria-label="Open staff navigation"
+          <button type="button" aria-label="Open staff navigation"
             onClick={onToggleSidebar}
             style={{ 
               background: "rgba(242, 92, 5, 0.05)", 
@@ -55,7 +55,7 @@ export function AdminHeader({
               color: "#F25C05"
             }}
           >
-            <Menu size={24} />
+            <Menu size={24} aria-hidden="true" />
           </button>
         )}
 
@@ -104,7 +104,9 @@ export function AdminHeader({
           <NotificationsBadge onNavigate={onNavigate} />
           
           <button
+            type="button"
             title="Help"
+            aria-label="Help"
             style={{
               width: 44,
               height: 44,
@@ -121,11 +123,13 @@ export function AdminHeader({
             onMouseEnter={(e) => e.currentTarget.style.backgroundColor = "rgba(255, 255, 255, 0.6)"}
             onMouseLeave={(e) => e.currentTarget.style.backgroundColor = "transparent"}
           >
-            <HelpCircle size={20} />
+            <HelpCircle size={20} aria-hidden="true" />
           </button>
 
           <button
+            type="button"
             title="Apps"
+            aria-label="Apps"
             style={{
               width: 44,
               height: 44,
@@ -142,7 +146,7 @@ export function AdminHeader({
             onMouseEnter={(e) => e.currentTarget.style.backgroundColor = "rgba(255, 255, 255, 0.6)"}
             onMouseLeave={(e) => e.currentTarget.style.backgroundColor = "transparent"}
           >
-            <Grid size={20} />
+            <Grid size={20} aria-hidden="true" />
           </button>
         </div>
 

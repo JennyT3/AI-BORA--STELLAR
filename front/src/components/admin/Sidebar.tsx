@@ -59,7 +59,7 @@ export function Sidebar({
                 <div style={{ fontSize: 9, fontWeight: 600, color: '#999', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Admin</div>
               </div>
             )}
-            {isMobile && <button aria-label="Close navigation" onClick={onCloseMobile} style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer' }}><X size={18} color="#666" /></button>}
+            {isMobile && <button type="button" aria-label="Close navigation" onClick={onCloseMobile} style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer', padding: 4 }}><X size={18} color="#666" aria-hidden="true" /></button>}
           </div>
         </div>
 
@@ -69,23 +69,31 @@ export function Sidebar({
             const Icon = item.icon;
             const isActive = activeTab === item.id;
             return (
-              <button key={item.id} aria-label={item.label} aria-current={isActive ? 'page' : undefined} onClick={() => onTabChange(item.id)} style={{
-                width: '100%',
-                padding: collapsed ? '10px' : '10px 12px',
-                background: isActive ? 'rgba(242, 92, 5, 0.1)' : 'transparent',
-                color: isActive ? '#F25C05' : '#666',
-                border: 'none',
-                borderRadius: 8,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: collapsed ? 'center' : 'flex-start',
-                gap: 8,
-                fontSize: 12,
-                fontWeight: isActive ? 700 : 500,
-                transition: 'all 0.2s',
-              }}>
-                <Icon size={16} strokeWidth={isActive ? 2.5 : 2} />
+              <button
+                type="button"
+                key={item.id}
+                aria-label={item.label}
+                aria-current={isActive ? 'page' : undefined}
+                title={collapsed ? item.label : undefined}
+                onClick={() => onTabChange(item.id)}
+                style={{
+                  width: '100%',
+                  padding: collapsed ? '10px' : '10px 12px',
+                  background: isActive ? 'rgba(242, 92, 5, 0.1)' : 'transparent',
+                  color: isActive ? '#F25C05' : '#666',
+                  border: 'none',
+                  borderRadius: 8,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: collapsed ? 'center' : 'flex-start',
+                  gap: 8,
+                  fontSize: 12,
+                  fontWeight: isActive ? 700 : 500,
+                  transition: 'all 0.2s',
+                }}
+              >
+                <Icon size={16} strokeWidth={isActive ? 2.5 : 2} aria-hidden="true" />
                 {!collapsed && <span>{item.label}</span>}
                 {!collapsed && (item.count ?? 0) > 0 && (
                   <span style={{ marginLeft: 'auto', background: isActive ? '#F25C05' : '#eee', color: isActive ? '#fff' : '#666', fontSize: 9, fontWeight: 700, padding: '2px 6px', borderRadius: 100 }}>
@@ -97,7 +105,7 @@ export function Sidebar({
           })}
 
           {!collapsed && (
-            <button onClick={() => window.location.href = '/admin/quote'} style={{
+            <button type="button" onClick={() => window.location.href = '/admin/quote'} style={{
               width: '100%',
               padding: '10px',
               background: 'linear-gradient(135deg, #F25C05, #F22283)',
@@ -113,14 +121,14 @@ export function Sidebar({
               gap: 6,
               marginTop: 12,
             }}>
-              <Plus size={14} /> New Proposal
+              <Plus size={14} aria-hidden="true" /> New Proposal
             </button>
           )}
         </nav>
 
         {/* Footer */}
         <div style={{ padding: '12px', borderTop: '1px solid #f0f0f0' }}>
-          <button aria-label="Sign out" onClick={onLogout} style={{
+          <button type="button" aria-label="Sign out" onClick={onLogout} style={{
             width: '100%',
             padding: '8px 12px',
             background: 'transparent',
@@ -135,7 +143,7 @@ export function Sidebar({
             fontSize: 12,
             fontWeight: 600,
           }}>
-            <LogOut size={16} />
+            <LogOut size={16} aria-hidden="true" />
             {!collapsed && <span>Sign out</span>}
           </button>
         </div>

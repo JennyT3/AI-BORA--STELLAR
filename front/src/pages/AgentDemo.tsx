@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'wouter';
-import { Bot, Play, Loader2, CheckCircle2, ExternalLink, AlertCircle, RotateCcw, Terminal, Store, ArrowRight } from 'lucide-react';
+import { Bot, Play, Loader2, CheckCircle2, ExternalLink, AlertCircle, RotateCcw, Terminal, Store, ArrowRight, X } from 'lucide-react';
 import { Layout, shortAddr, GITHUB_URL } from '../components/brand/Layout';
 import { PaymentsTable, PaymentsTableSkeleton } from '../components/PaymentsTable';
 import { Reveal, FlowLine, AnimatedCheck, motion, AnimatePresence, useReducedMotion } from '../components/brand/MotionBits';
 import { EXPLORER_URLS } from '../config/contracts';
+import { isTestnet, networkLabel } from '../config/network';
 import {
-  AGENT_DEMO_SERVICES, VENDOR_PUBLIC, runAgentPayment, fetchVendorPayments,
+  AGENT_DEMO_SERVICES, VENDOR_PUBLIC, runAgentPayment, fetchVendorPayments, DEMO_CANCELLED_MESSAGE,
   type AgentDemoServiceId, type AgentRunResult, type VendorPayment,
 } from '../lib/agentPayments';
 
@@ -15,7 +16,7 @@ type Phase = 'idle' | 'request' | 'wallet' | 'fund' | 'pay' | 'confirm' | 'done'
 const PROGRESS: { id: Phase; title: string; detail: string }[] = [
   { id: 'request', title: 'Request x402 service', detail: 'GET /api/x402/<service> receives HTTP 402 requirements.' },
   { id: 'wallet', title: 'Create agent wallet', detail: 'Temporary keypair, generated in your browser.' },
-  { id: 'fund', title: 'Fund on testnet', detail: 'Friendbot sends test XLM.' },
+  { id: 'fund', title: `Fund on ${networkLabel}`, detail: isTestnet ? 'Friendbot sends test XLM.' : 'Friendbot funding is testnet-only.' },
   { id: 'pay', title: 'Pay the provider', detail: 'XLM payment with the order memo hash.' },
   { id: 'confirm', title: 'Deliver service', detail: 'Retry with X-Payment proof and receive 200 OK.' },
 ];
@@ -33,8 +34,17 @@ export default function AgentDemo() {
   const [cooldownUntil, setCooldownUntil] = useState<number | null>(null);
   const [cooldownLeft, setCooldownLeft] = useState(0);
   const reduce = useReducedMotion();
+  const abortRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
 
   useEffect(() => { document.title = 'Live Demo · AI BORA'; }, []);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      abortRef.current?.abort();
+    };
+  }, []);
 
   // Tick the post-run cooldown so Friendbot isn't spammed
   useEffect(() => {
@@ -52,20 +62,42 @@ export default function AgentDemo() {
   const selected = AGENT_DEMO_SERVICES.find(s => s.id === service)!;
   const idx = ORDER.indexOf(phase === 'error' ? 'request' : phase);
 
-  const loadRecent = () => { fetchVendorPayments(5).then(setRecent).catch(() => setRecent([])); };
+  const loadRecent = () => {
+    fetchVendorPayments(5)
+      .then(payments => { if (mountedRef.current) setRecent(payments); })
+      .catch(() => { if (mountedRef.current) setRecent([]); });
+  };
   useEffect(loadRecent, []);
 
   const addLog = (m: string) => setLog(l => [...l, '[' + new Date().toISOString().slice(11, 19) + '] ' + m]);
 
+  function finishCancelled() {
+    if (!mountedRef.current) return;
+    addLog(DEMO_CANCELLED_MESSAGE);
+    setResult(null);
+    setError(DEMO_CANCELLED_MESSAGE);
+    setPhase('error');
+  }
+
   async function run() {
+    if (running) return;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     setLog([]); setExchangeLog([]); setResult(null); setError(null); setPhase('request');
     addLog('Service: ' + service + ' · price ' + selected.price + ' XLM');
     try {
       const r = await runAgentPayment(service, (step, msg, exchange) => {
+        if (controller.signal.aborted || !mountedRef.current) return;
         setPhase(step);
         addLog(msg);
         if (exchange) setExchangeLog(exchange);
-      });
+      }, { signal: controller.signal });
+      if (controller.signal.aborted) {
+        finishCancelled();
+        return;
+      }
+      if (!mountedRef.current) return;
       addLog('Confirmed in ledger ' + r.ledger + ' · tx ' + r.txHash);
       addLog('Delivered ' + r.serviceLabel + ' (' + r.serviceId + ')');
       setResult(r);
@@ -74,19 +106,38 @@ export default function AgentDemo() {
       setCooldownUntil(Date.now() + 15000);
       loadRecent();
     } catch (e: any) {
+      if (controller.signal.aborted) {
+        finishCancelled();
+        return;
+      }
+      if (!mountedRef.current) return;
       const msg = e?.message || 'Unexpected error';
       addLog('Error: ' + msg);
       setError(msg);
       setPhase('error');
+    } finally {
+      if (abortRef.current === controller) abortRef.current = null;
     }
   }
 
-  function reset() { setPhase('idle'); setLog([]); setExchangeLog([]); setResult(null); setError(null); }
+  function cancelRun() {
+    abortRef.current?.abort();
+  }
+
+  function reset() {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setPhase('idle');
+    setLog([]);
+    setExchangeLog([]);
+    setResult(null);
+    setError(null);
+  }
 
   return (
     <Layout>
       <section className="ab-page-head ab-center">
-        <span className="ab-eyebrow"><Bot size={14} /> Live demo · Stellar testnet</span>
+        <span className="ab-eyebrow"><Bot size={14} /> Live demo · {networkLabel}</span>
         <h1>Watch an AI agent <span className="ab-pill">pay</span></h1>
         <p className="ab-lead">Pick a service, press run, see the confirmed transaction.</p>
       </section>
@@ -96,8 +147,10 @@ export default function AgentDemo() {
           <div className="ab-alert ab-alert-warn" style={{ justifyContent: 'center', fontSize: 13 }}>
             <AlertCircle size={15} style={{ flexShrink: 0 }} />
             <span>
-              <strong>Testnet demo</strong> — the browser runs the real x402 flow (HTTP 402 → Stellar payment → retry with proof → HTTP 200).
-              Friendbot funds the temporary wallet with fake XLM. No real funds are used.
+              <strong>{networkLabel} demo</strong> — the browser runs the real x402 flow (HTTP 402 → Stellar payment → retry with proof → HTTP 200).
+              {isTestnet
+                ? ' Friendbot funds the temporary wallet with test XLM. No real funds are used.'
+                : ' This browser demo is only available on Stellar Testnet.'}
             </span>
           </div>
         </div>
@@ -139,11 +192,16 @@ export default function AgentDemo() {
               <span className="v"><a href={EXPLORER_URLS.account(VENDOR_PUBLIC)} target="_blank" rel="noopener noreferrer">{shortAddr(VENDOR_PUBLIC, 8)} <ExternalLink size={12} /></a></span>
             </div>
             <div className="ab-actions">
-              <button className="ab-btn ab-btn-primary" onClick={run} disabled={running || onCooldown} style={{ flex: 1 }}>
+              <button type="button" className="ab-btn ab-btn-primary" onClick={run} disabled={running || onCooldown} style={{ flex: 1 }}>
                 {running ? <><Loader2 size={16} className="ab-spin" /> Agent is paying…</> : onCooldown ? <>Wait {cooldownLeft}s…</> : <><Play size={16} /> 2. Run agent payment</>}
               </button>
+              {running && (
+                <button type="button" className="ab-btn ab-btn-ghost" onClick={cancelRun}>
+                  <X size={15} /> Cancel
+                </button>
+              )}
               {(phase === 'done' || phase === 'error') && (
-                <button className="ab-btn ab-btn-ghost" onClick={reset}><RotateCcw size={15} /> Reset</button>
+                <button type="button" className="ab-btn ab-btn-ghost" onClick={reset}><RotateCcw size={15} /> Reset</button>
               )}
             </div>
           </div>
@@ -166,9 +224,17 @@ export default function AgentDemo() {
 
               {phase === 'idle' && <div className="ab-alert ab-alert-info" style={{ marginTop: 16 }}>Ready. Pick a service and run the agent.</div>}
               {error && (
-                <div className="ab-alert ab-alert-err" style={{ marginTop: 16 }}>
+                <div
+                  className={'ab-alert ' + (error === DEMO_CANCELLED_MESSAGE ? 'ab-alert-info' : 'ab-alert-err')}
+                  style={{ marginTop: 16 }}
+                  role={error === DEMO_CANCELLED_MESSAGE ? 'status' : 'alert'}
+                >
                   <AlertCircle size={18} style={{ flexShrink: 0 }} />
-                  <span><strong>Payment not completed.</strong> {error}</span>
+                  <span>
+                    {error === DEMO_CANCELLED_MESSAGE
+                      ? <strong>{DEMO_CANCELLED_MESSAGE}</strong>
+                      : <><strong>Payment not completed.</strong> {error}</>}
+                  </span>
                 </div>
               )}
 

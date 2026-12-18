@@ -144,8 +144,19 @@ export function TasksKanban({ tasks, salesReps, isAdmin, salesRepId, onRefresh, 
   });
 
   return (
-    <div style={{ overflowX: "auto", paddingBottom: 16 }}>
-      <div style={{ display: "flex", gap: 12, alignItems: "flex-start", minWidth: 1200 }}>
+    <div
+      role="region"
+      aria-label="Tasks board"
+      tabIndex={0}
+      style={{
+        overflowX: "auto",
+        maxWidth: "100%",
+        minWidth: 0,
+        paddingBottom: 16,
+        WebkitOverflowScrolling: "touch",
+      }}
+    >
+      <div style={{ display: "flex", gap: 12, alignItems: "flex-start", minWidth: 1200, width: "max-content" }}>
         {COLUMNAS.map(col => {
           const cards = tasksFiltered.filter(t => getCol(t) === col.id);
           return (
@@ -185,7 +196,25 @@ export function TasksKanban({ tasks, salesReps, isAdmin, salesRepId, onRefresh, 
                       borderLeft: `3px solid ${col.color}`
                     }}
                   >
-                    <button type="button" onClick={() => setModalTask(t)} style={{ display: "block", width: "100%", textAlign: "left", fontSize: 12, fontWeight: 700, color: "#1A1A1A", marginBottom: 3 }}>
+                    <button
+                      type="button"
+                      aria-haspopup="dialog"
+                      onClick={() => setModalTask(t)}
+                      style={{
+                        display: "block",
+                        width: "100%",
+                        textAlign: "left",
+                        fontSize: 12,
+                        fontWeight: 700,
+                        color: "#1A1A1A",
+                        marginBottom: 3,
+                        padding: 0,
+                        background: "none",
+                        border: "none",
+                        cursor: "pointer",
+                        fontFamily: "inherit",
+                      }}
+                    >
                       {t.title}
                     </button>
                     <div style={{ fontSize: 11, color: "#666", marginBottom: 6 }}>{t.clientName}</div>
@@ -208,6 +237,8 @@ export function TasksKanban({ tasks, salesReps, isAdmin, salesRepId, onRefresh, 
                       </span>
                       {!isAdmin && col.id === "available" && (
                         <button
+                          type="button"
+                          aria-label={`${alreadyRequested ? "Requested" : "Request"} task: ${t.title}`}
                           onClick={() => handleRequest(t)}
                           style={{ ...btnStyle("#F25C05"), padding: "4px 10px", fontSize: 10 }}
                         >
@@ -229,14 +260,15 @@ export function TasksKanban({ tasks, salesReps, isAdmin, salesRepId, onRefresh, 
           <div style={{ backgroundColor: "#fff", borderRadius: 16, padding: 24, width: "100%", maxWidth: 500, maxHeight: "85vh", overflowY: "auto" }}>
             <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 16 }}>
               <h3 id={detailTitleId} style={{ fontSize: 16, fontWeight: 700, color: "#1A1A1A" }}>{modalTask.title}</h3>
-              <button aria-label="Close task details" onClick={() => setModalTask(null)} style={{ background: "none", border: "none", fontSize: 20, cursor: "pointer", color: "#888" }}>×</button>
+              <button type="button" aria-label="Close task details" onClick={() => setModalTask(null)} style={{ background: "none", border: "none", fontSize: 20, cursor: "pointer", color: "#888" }}>×</button>
             </div>
 
             <div style={{ fontSize: 13, color: "#444", marginBottom: 8, display: 'flex', alignItems: 'center', gap: 8 }}>
               👤 Client: <strong>{modalTask.clientName}</strong>
-              <button 
-                onClick={() => { setModalTask(null); onVerRecord?.(modalTask.clientId); }} 
-                style={{ background: 'none', border: 'none', color: '#F25C05', cursor: 'pointer', fontSize: 11, fontWeight: 700, textDecoration: 'underline' }}
+              <button
+                type="button"
+                onClick={() => { setModalTask(null); onVerRecord?.(modalTask.clientId); }}
+                style={{ background: 'none', border: 'none', color: '#F25C05', cursor: 'pointer', fontSize: 11, fontWeight: 700, textDecoration: 'underline', padding: 0 }}
               >
                 View profile
               </button>
@@ -264,13 +296,13 @@ export function TasksKanban({ tasks, salesReps, isAdmin, salesRepId, onRefresh, 
             {isAdmin && (
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
                 {modalTask.status === "available" && (
-                  <button onClick={() => { setAsignModal(modalTask); setModalTask(null); }} style={btnStyle("#F25C05")}>Assign collaborator</button>
+                  <button type="button" onClick={() => { setAsignModal(modalTask); setModalTask(null); }} style={btnStyle("#F25C05")}>Assign collaborator</button>
                 )}
                 {modalTask.status === "delivered" && (
-                  <button onClick={() => { handleApprove(modalTask); setModalTask(null); }} style={btnStyle("#059669")}>Approve delivery</button>
+                  <button type="button" onClick={() => { handleApprove(modalTask); setModalTask(null); }} style={btnStyle("#059669")}>Approve delivery</button>
                 )}
                 {modalTask.status === "approved_client" && (
-                  <button onClick={() => { handlePaid(modalTask); setModalTask(null); }} style={btnStyle("#9333EA")}>Mark as paid</button>
+                  <button type="button" onClick={() => { handlePaid(modalTask); setModalTask(null); }} style={btnStyle("#9333EA")}>Mark as paid</button>
                 )}
               </div>
             )}
@@ -296,8 +328,8 @@ export function TasksKanban({ tasks, salesReps, isAdmin, salesRepId, onRefresh, 
               </select>
             </div>
             <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-              <button onClick={handleAssign} disabled={loading || !selectedSalesRep || !prazo} style={btnStyle("#F25C05")}>Confirm</button>
-              <button onClick={() => setAsignModal(null)} style={{ ...btnStyle("#888"), backgroundColor: "#eee", color: "#444" }}>Cancel</button>
+              <button type="button" onClick={handleAssign} disabled={loading || !selectedSalesRep || !prazo} style={btnStyle("#F25C05")}>Confirm</button>
+              <button type="button" onClick={() => setAsignModal(null)} style={{ ...btnStyle("#888"), backgroundColor: "#eee", color: "#444" }}>Cancel</button>
             </div>
           </div>
         </ModalDialog>

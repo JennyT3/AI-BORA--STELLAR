@@ -21,6 +21,8 @@ export function NotificationsBadge({ onNavigate }: NotificationsBadgeProps) {
   return (
     <>
       <button
+        type="button"
+        aria-label={count > 0 ? `Notifications (${count > 99 ? '99+' : count} unread)` : 'Notifications'}
         onClick={() => setShowPanel(true)}
         style={{
           position: 'relative',

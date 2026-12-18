@@ -192,13 +192,19 @@ export default function PollarPayoutModal({
   };
 
   const titleId = useId();
+  const emailId = `${titleId}-email`;
+  const codeId = `${titleId}-code`;
+  const countryId = `${titleId}-country`;
+  const currencyId = `${titleId}-currency`;
+  const amountId = `${titleId}-amount`;
+  const railId = `${titleId}-rail`;
 
   if (!pollarConfigured || !pollarClient) {
     return (
       <ModalDialog onClose={onClose} labelledBy={titleId} style={{ padding: 20 }}>
         <div style={styles.card}>
-          <button onClick={onClose} style={styles.closeBtn} aria-label="Close">
-            <X size={20} />
+          <button type="button" onClick={onClose} style={styles.closeBtn} aria-label="Close">
+            <X size={20} aria-hidden="true" />
           </button>
           <h2 id={titleId} style={styles.title}>Pollar cash out</h2>
           <p style={styles.error}>
@@ -215,8 +221,8 @@ export default function PollarPayoutModal({
   return (
     <ModalDialog onClose={onClose} labelledBy={titleId} style={{ padding: 20 }}>
       <div style={styles.card}>
-        <button onClick={onClose} style={styles.closeBtn} aria-label="Close">
-          <X size={20} />
+        <button type="button" onClick={onClose} style={styles.closeBtn} aria-label="Close">
+          <X size={20} aria-hidden="true" />
         </button>
 
         <div style={styles.headerRow}>
@@ -234,8 +240,11 @@ export default function PollarPayoutModal({
 
         {!authenticated && (
           <div style={styles.group}>
-            <label style={styles.label}>Email</label>
+            <label htmlFor={emailId} style={styles.label}>Email</label>
             <input
+              id={emailId}
+              type="email"
+              autoComplete="email"
               style={styles.input}
               value={email}
               onChange={e => setEmail(e.target.value)}
@@ -244,27 +253,29 @@ export default function PollarPayoutModal({
             />
             {auth?.step === 'entering_code' && (
               <>
-                <label style={styles.label}>Verification code</label>
+                <label htmlFor={codeId} style={styles.label}>Verification code</label>
                 <input
+                  id={codeId}
                   style={styles.input}
                   value={code}
                   onChange={e => setCode(e.target.value)}
                   placeholder="123456"
                   inputMode="numeric"
+                  autoComplete="one-time-code"
                   maxLength={6}
                 />
               </>
             )}
-            {error && <p style={styles.error}>{error}</p>}
-            {status && !error && <p style={styles.status}>{status}</p>}
+            {error && <p role="alert" style={styles.error}>{error}</p>}
+            {status && !error && <p role="status" style={styles.status}>{status}</p>}
             {auth?.step === 'entering_code' ? (
-              <button onClick={verifyCode} style={styles.btnPrimary} disabled={processing}>
-                {processing ? <Loader2 size={16} className="spin" /> : <CheckCircle size={16} />}
+              <button type="button" onClick={verifyCode} style={styles.btnPrimary} disabled={processing}>
+                {processing ? <Loader2 size={16} className="spin" aria-hidden="true" /> : <CheckCircle size={16} aria-hidden="true" />}
                 Confirm code
               </button>
             ) : (
-              <button onClick={sendEmail} style={styles.btnPrimary} disabled={processing}>
-                {processing ? <Loader2 size={16} className="spin" /> : <Send size={16} />}
+              <button type="button" onClick={sendEmail} style={styles.btnPrimary} disabled={processing}>
+                {processing ? <Loader2 size={16} className="spin" aria-hidden="true" /> : <Send size={16} aria-hidden="true" />}
                 Send code
               </button>
             )}
@@ -286,10 +297,11 @@ export default function PollarPayoutModal({
               <span style={styles.balanceValue}>{balance !== null ? `${balance} USDC` : '…'}</span>
             </div>
 
-            <div style={styles.row}>
-              <div style={styles.col}>
-                <label style={styles.label}>Destination country</label>
+            <div style={{ ...styles.row, flexWrap: 'wrap' }}>
+              <div style={{ ...styles.col, minWidth: 140 }}>
+                <label htmlFor={countryId} style={styles.label}>Destination country</label>
                 <select
+                  id={countryId}
                   style={styles.input}
                   value={country}
                   onChange={e => chooseRegion(e.target.value)}
@@ -301,16 +313,17 @@ export default function PollarPayoutModal({
                   ))}
                 </select>
               </div>
-              <div style={styles.col}>
-                <label style={styles.label}>Currency</label>
-                <input style={styles.input} value={currency} readOnly />
+              <div style={{ ...styles.col, minWidth: 140 }}>
+                <label htmlFor={currencyId} style={styles.label}>Currency</label>
+                <input id={currencyId} style={styles.input} value={currency} readOnly />
               </div>
             </div>
 
-            <div style={styles.row}>
-              <div style={styles.col}>
-                <label style={styles.label}>Amount (USDC)</label>
+            <div style={{ ...styles.row, flexWrap: 'wrap' }}>
+              <div style={{ ...styles.col, minWidth: 140 }}>
+                <label htmlFor={amountId} style={styles.label}>Amount (USDC)</label>
                 <input
+                  id={amountId}
                   style={styles.input}
                   type="number"
                   min={0}
@@ -318,15 +331,15 @@ export default function PollarPayoutModal({
                   onChange={e => setAmount(e.target.value)}
                 />
               </div>
-              <div style={styles.col}>
-                <label style={styles.label}>Rail</label>
-                <input style={styles.input} value={region?.country === 'NG' ? 'Mobile Money' : region?.country === 'BR' ? 'PIX' : region?.country === 'MX' ? 'SPEI' : 'ACH'} readOnly />
+              <div style={{ ...styles.col, minWidth: 140 }}>
+                <label htmlFor={railId} style={styles.label}>Rail</label>
+                <input id={railId} style={styles.input} value={region?.country === 'NG' ? 'Mobile Money' : region?.country === 'BR' ? 'PIX' : region?.country === 'MX' ? 'SPEI' : 'ACH'} readOnly />
               </div>
             </div>
 
             {quotes.length === 0 && (
-              <button onClick={getQuote} style={styles.btnPrimary} disabled={processing || !amount}>
-                {processing ? <Loader2 size={16} className="spin" /> : <Send size={16} />}
+              <button type="button" onClick={getQuote} style={styles.btnPrimary} disabled={processing || !amount}>
+                {processing ? <Loader2 size={16} className="spin" aria-hidden="true" /> : <Send size={16} aria-hidden="true" />}
                 Get quote
               </button>
             )}
@@ -348,38 +361,45 @@ export default function PollarPayoutModal({
                   <span style={styles.balanceValue}>{selectedQuote.estimatedTime}</span>
                 </div>
 
-                {selectedQuote.requiredFields?.map((f: QuoteField) => (
-                  <div key={f.key} style={{ marginBottom: 10 }}>
-                    <label style={styles.label}>
-                      {f.label || f.key}
-                      {!f.optional && <span style={{ color: '#dc2626' }}> *</span>}
-                    </label>
-                    {(f.options?.length || 0) > 0 ? (
-                      <select
-                        style={styles.input}
-                        value={fields[f.key] || ''}
-                        onChange={e => setFields({ ...fields, [f.key]: e.target.value })}
-                      >
-                        <option value="">Select…</option>
-                        {f.options!.map(o => (
-                          <option key={o.value} value={o.value}>
-                            {o.label}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <input
-                        style={styles.input}
-                        value={fields[f.key] || ''}
-                        onChange={e => setFields({ ...fields, [f.key]: e.target.value })}
-                        placeholder={f.placeholder || f.hint || ''}
-                      />
-                    )}
-                  </div>
-                ))}
+                {selectedQuote.requiredFields?.map((f: QuoteField) => {
+                  const fieldId = `${titleId}-field-${f.key}`;
+                  return (
+                    <div key={f.key} style={{ marginBottom: 10 }}>
+                      <label htmlFor={fieldId} style={styles.label}>
+                        {f.label || f.key}
+                        {!f.optional && <span style={{ color: '#dc2626' }}> *</span>}
+                      </label>
+                      {(f.options?.length || 0) > 0 ? (
+                        <select
+                          id={fieldId}
+                          style={styles.input}
+                          value={fields[f.key] || ''}
+                          required={!f.optional}
+                          onChange={e => setFields({ ...fields, [f.key]: e.target.value })}
+                        >
+                          <option value="">Select…</option>
+                          {f.options!.map(o => (
+                            <option key={o.value} value={o.value}>
+                              {o.label}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          id={fieldId}
+                          style={styles.input}
+                          value={fields[f.key] || ''}
+                          required={!f.optional}
+                          onChange={e => setFields({ ...fields, [f.key]: e.target.value })}
+                          placeholder={f.placeholder || f.hint || ''}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
 
-                {error && <p style={styles.error}>{error}</p>}
-                {status && !error && <p style={styles.status}>{status}</p>}
+                {error && <p role="alert" style={styles.error}>{error}</p>}
+                {status && !error && <p role="status" style={styles.status}>{status}</p>}
 
                 {txId ? (
                   <div style={styles.successBox}>
@@ -391,8 +411,8 @@ export default function PollarPayoutModal({
                     </div>
                   </div>
                 ) : (
-                  <button onClick={startOffRamp} style={styles.btnPrimary} disabled={processing}>
-                    {processing ? <Loader2 size={16} className="spin" /> : <Send size={16} />}
+                  <button type="button" onClick={startOffRamp} style={styles.btnPrimary} disabled={processing}>
+                    {processing ? <Loader2 size={16} className="spin" aria-hidden="true" /> : <Send size={16} aria-hidden="true" />}
                     Send to {currency}
                   </button>
                 )}
