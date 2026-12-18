@@ -82,6 +82,18 @@ export default function AgentDemo() {
         <p className="ab-lead">Pick a service, press run, see the confirmed transaction.</p>
       </section>
 
+      <section style={{ padding: '0 0 8px' }}>
+        <div className="ab-container">
+          <div className="ab-alert ab-alert-warn" style={{ justifyContent: 'center', fontSize: 13 }}>
+            <AlertCircle size={15} style={{ flexShrink: 0 }} />
+            <span>
+              <strong>Testnet demo</strong> — Friendbot funds the wallet with fake XLM. No real funds are used.
+              This browser simulation shows how an AI agent invokes the Stellar SDK; it does not run the production agent CLI.
+            </span>
+          </div>
+        </div>
+      </section>
+
       <section style={{ padding: '8px 0 40px' }}>
         <div className="ab-container">
           <Reveal>
