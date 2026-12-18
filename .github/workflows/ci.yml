@@ -147,3 +147,34 @@ jobs:
       - name: Run contract tests (workspace + boveda)
         working-directory: contracts
         run: cargo test --workspace
+
+  deploy:
+    name: Deploy to production
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [gitleaks, lint-front, lint-back, firestore-rules, lint-ai, contracts]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install Vercel CLI
+        run: npm install -g vercel@latest
+
+      - name: Deploy front to production
+        working-directory: front
+        run: vercel --prod --yes
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_FRONT_PROJECT_ID }}
+
+      - name: Deploy back to production
+        working-directory: back
+        run: vercel --prod --yes
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_BACK_PROJECT_ID }}
