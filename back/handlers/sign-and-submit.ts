@@ -446,10 +446,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    console.log('[SignAndSubmit] Starting...');
-    console.log('[SignAndSubmit] Operation:', operation);
-    console.log('[SignAndSubmit] Proposal ID:', body.proposalId);
-
     const server = new StellarSdk.rpc.Server(config.sorobanRpcUrl);
     const keypair = StellarSdk.Keypair.fromSecret(serverSecret);
     const publicKey = keypair.publicKey();
@@ -462,7 +458,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     let account: StellarSdk.Account;
     try {
       account = await server.getAccount(publicKey);
-      console.log('[SignAndSubmit] Account loaded, sequence:', account.sequenceNumber());
     } catch (error) {
       console.error('[SignAndSubmit] Account load failed:', safeErrorMessage(error));
       await fail(
@@ -526,7 +521,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     const txHash = sendResult.hash;
-    console.log('[SignAndSubmit] Transaction submitted:', txHash);
 
     // Wait for confirmation
     let finalResult = await server.getTransaction(txHash);
@@ -535,7 +529,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       await new Promise(r => setTimeout(r, 2000));
       finalResult = await server.getTransaction(txHash);
       attempts++;
-      console.log(`[SignAndSubmit] Confirmation attempt ${attempts}, status: ${finalResult.status}`);
     }
 
     if (finalResult.status !== 'SUCCESS') {
@@ -552,8 +545,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       );
       return;
     }
-
-    console.log('[SignAndSubmit] ✅ Transaction confirmed!');
 
     const explorerUrl = `${config.explorerBase}/tx/${txHash}`;
     const payload = {

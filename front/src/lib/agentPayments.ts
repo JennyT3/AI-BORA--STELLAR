@@ -27,9 +27,9 @@ export const VENDOR_PUBLIC = configuredVendor && configuredVendor !== 'YOUR_VEND
   : isMainnet ? '' : TESTNET_VENDOR_PUBLIC;
 
 export const AGENT_DEMO_SERVICES = [
-  { id: 'marketing-plan', label: 'Marketing plan', price: '0.05' },
-  { id: 'sales-script', label: 'Sales script', price: '0.03' },
-  { id: 'contract-draft', label: 'Contract draft', price: '0.10' },
+  { id: 'marketing-plan', label: 'Marketing plan', price: '0.05', xlmPrice: '0.05' },
+  { id: 'sales-script', label: 'Sales script', price: '0.03', xlmPrice: '0.03' },
+  { id: 'contract-draft', label: 'Contract draft', price: '0.10', xlmPrice: '0.10' },
 ] as const;
 
 export type AgentDemoServiceId = typeof AGENT_DEMO_SERVICES[number]['id'];
@@ -263,10 +263,10 @@ export async function createAgentServiceMatchers(): Promise<AgentServiceMatchers
     return [toBase64(new Uint8Array(digest)), service.id] as const;
   })));
   // x402 memos include the order id, so their hash cannot be matched without
-  // the preimage. Demo service prices are fixed in XLM, so amount identifies
-  // them for native XLM payments.
+  // the preimage. Match native XLM payment amounts against the explicit
+  // on-chain `xlmPrice`, never a display-only fiat/USDC equivalent.
   const byPrice = new Map<number, AgentDemoServiceId>(
-    AGENT_DEMO_SERVICES.map(service => [Number(service.price), service.id] as [number, AgentDemoServiceId]),
+    AGENT_DEMO_SERVICES.map(service => [Number(service.xlmPrice), service.id] as [number, AgentDemoServiceId]),
   );
   return { byMemo, byPrice };
 }

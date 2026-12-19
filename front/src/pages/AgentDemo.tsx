@@ -85,7 +85,7 @@ export default function AgentDemo() {
     const controller = new AbortController();
     abortRef.current = controller;
     setLog([]); setExchangeLog([]); setResult(null); setError(null); setPhase('request');
-    addLog('Service: ' + service + ' · price ' + selected.price + ' XLM');
+    addLog('Service: ' + service + ' · price ' + selected.xlmPrice + ' XLM');
     try {
       const r = await runAgentPayment(service, (step, msg, exchange) => {
         if (controller.signal.aborted || !mountedRef.current) return;
@@ -183,7 +183,7 @@ export default function AgentDemo() {
                     <input type="radio" name="service" value={s.id} checked={service === s.id} disabled={running} onChange={() => setService(s.id)} />
                     <strong>{s.label}</strong>
                   </span>
-                  <span className="price">{s.price} XLM</span>
+                  <span className="price">{s.xlmPrice} XLM</span>
                 </label>
               ))}
             </div>
