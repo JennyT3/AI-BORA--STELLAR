@@ -27,14 +27,14 @@
 Run from the repository root on the release commit (record outputs/links in the evidence table below):
 
 ```bash
-# 0. Toolchain pin (Node 22.12.0 exact; Rust 1.95.0 + wasm32v1-none;
+# 0. Toolchain pin (Node 24.24.0 exact; Rust 1.95.0 + wasm32v1-none;
 #    Stellar CLI 30.0.1; @stellar/stellar-sdk 17.4.0; soroban-sdk = "=30.0.0")
 node --version
 cd contracts
 rustup show active-toolchain
 rustc --version
 stellar --version
-# Expected: Node 22.12.0 (CI/.nvmrc), rustc 1.95.0 overridden by contracts/rust-toolchain.toml, stellar 30.0.1
+# Expected: Node 24.24.0 (CI/.nvmrc), rustc 1.95.0 overridden by contracts/rust-toolchain.toml, stellar 30.0.1
 
 # 1. Soroban contract tests (workspace: 4 crates; expected 65 passed, 0 failed)
 cargo test --locked --workspace
@@ -115,7 +115,7 @@ git ls-files | grep -E '(^|/)\.env($|\.)|\.key$|\.pem$|credentials\.json|firebas
 
 ## Current local verification details (2026-12-18)
 
-- **Environment:** Linux x86_64; Node.js **22.12.0** exact pin in `.nvmrc` and CI (`back/package.json` engines `>=22.12.0`); `@stellar/stellar-sdk` **17.4.0** exact across `front`/`back`/`ai` (no caret); Rust **1.95.0** (`59807616e 2026-04-14`) selected via `contracts/rust-toolchain.toml`; exact Stellar CLI **30.0.1** (checksum-verified asset) used for WASM build; `soroban-sdk = "=30.0.0"` locked; Java 21 required by CI/docs for Firestore emulator (local audit used OpenJDK 25).
+- **Environment:** Linux x86_64; the current CI Node.js pin is recorded in `.nvmrc`; `@stellar/stellar-sdk` **17.4.0** exact across `front`/`back`/`ai` (no caret); Rust **1.95.0** (`59807616e 2026-04-14`) selected via `contracts/rust-toolchain.toml`; exact Stellar CLI **30.0.1** (checksum-verified asset) used for WASM build; `soroban-sdk = "=30.0.0"` locked; Java 21 required by CI/docs for Firestore emulator (local audit used OpenJDK 25).
 - **Contracts:** `cargo test --locked --workspace` (2026-12-18 local run) → **65 passed, 0 failed** (29 `payment_splitter`, 18 `agent_registry`, 9 `boveda`, 9 `proposal_registry`). Local pinned release build `stellar contract build --locked --out-dir target/deploy` (Stellar CLI 30.0.1, `wasm32v1-none`) + `node contracts/verify-expected-interface.mjs --all --wasm-dir contracts/target/deploy` passed; actual Bóveda output is `aibora_boveda.wasm`. Raw `cargo build --workspace --release --target wasm32v1-none` fails in `soroban-sdk` v30 because the build script requires Stellar CLI v30+ (`STELLAR_CLI_VERSION`); use `stellar contract build`. CI re-runs release build + expected-interface check on the release commit.
 - **Backend:** `npm --prefix back run lint` passed; `npm --prefix back test` → **53 unit + 74 stellar + 6 local = 133 passed**; `node scripts/validate-firestore-config.mjs` → `firebase.json -> 14 composite indexes, 0 field overrides`; Firestore emulator rules tests → **59 passed, 5/5 suites**. New coverage: API security headers/CORS/local dispatch (#178), Firestore config/index validation (#186), ProposalRegistry legacy/current/mainnet-no-fallback (#170), optional x402 LLM success/fallback/env toggling (#176), network overrides/cross-network rejection/mainnet strict validation (#148), signing endpoint mainnet opt-in/rate-limit/audit secret hygiene (#150), reconcile auth/metrics/alerts/webhook/guarded retry (#150), Firestore schema validation for wallets/payments/delegation requests (#147).
 - **Frontend/AI:** `npm --prefix front run lint` passed; `npm --prefix front run build` succeeded; `npm --prefix ai run lint` passed. CSP single-source local check passed (`front/index.html` has no CSP meta tag; `front/vercel.json` header has no `unsafe-eval` and exact origins including `https://sdk.api.pollar.xyz`). UI/accessibility fixes implemented (#53/#162/#171–#175/#181/#184/#187/#189); responsive layout verified at 375/800/1280 px; wallet UX/CSP/API header browser checks remain manual (#137/#145/#146/#178).

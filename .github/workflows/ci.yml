@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      deploy_production:
+        description: Deploy the frontend and API to production after CI passes
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -32,7 +38,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: '22.12.0'
+          node-version-file: '.nvmrc'
           cache: npm
           cache-dependency-path: front/package-lock.json
 
@@ -56,7 +62,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: '22.12.0'
+          node-version-file: '.nvmrc'
           cache: npm
           cache-dependency-path: |
             package-lock.json
@@ -85,7 +91,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: '22.12.0'
+          node-version-file: '.nvmrc'
           cache: npm
 
       - uses: actions/setup-java@v6
@@ -114,7 +120,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: '22.12.0'
+          node-version-file: '.nvmrc'
           cache: npm
           cache-dependency-path: ai/package-lock.json
 
@@ -188,7 +194,7 @@ jobs:
 
   deploy:
     name: Deploy to production
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy_production
     needs: [gitleaks, lint-front, lint-back, firestore-rules, lint-ai, contracts]
     runs-on: ubuntu-latest
     steps:
@@ -196,7 +202,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: '22.12.0'
+          node-version-file: '.nvmrc'
           cache: npm
           cache-dependency-path: package-lock.json
 

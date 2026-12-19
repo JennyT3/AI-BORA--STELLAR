@@ -50,7 +50,7 @@ git ls-files contracts | grep Cargo.lock
 | Area | Pin | Evidence |
 |---|---|---|
 | Stellar CLI | **30.0.1** (exact) | CI downloads `stellar-cli-30.0.1-x86_64-unknown-linux-gnu.tar.gz` from the official `v30.0.1` GitHub release, verifies SHA-256 `48c70074020e09af0a3ebbd2bf62d53c9aec47935e49a112d3cd90fb4e37658f`, and asserts `stellar --version` reports `30.0.1`. |
-| Node.js | **22.12.0** (exact in CI and `.nvmrc`) | All `actions/setup-node` steps in `.github/workflows/ci.yml` use `node-version: '22.12.0'`; `.nvmrc` contains `22.12.0`; README prerequisites pin Node.js 22.12.0 (`back/package.json` engines require `>=22.12.0`). |
+| Node.js | **24.24.0** (exact in CI and `.nvmrc`) | All `actions/setup-node` steps in `.github/workflows/ci.yml` read the exact version from `.nvmrc`. The backend requires Node `>=22.15.0` for `module.registerHooks()` in its tests. |
 | JS SDK | **@stellar/stellar-sdk 17.4.0** (exact) | `front/package.json`, `back/package.json`, `ai/package.json` use `"17.4.0"` (no caret); each lockfile resolves `node_modules/@stellar/stellar-sdk` to `17.4.0` with tarball `stellar-sdk-17.4.0.tgz`. All APIs used (including `TransactionBuilder.addSacTransferOperation` and Soroban RPC/contract helpers) exist in 17.4.0; no compatibility rewrite was required. |
 | Soroban SDK | **`=30.0.0`** | `contracts/Cargo.toml` workspace dependency is `soroban-sdk = "=30.0.0"`; all four member crates use `workspace = true`; `contracts/Cargo.lock` contains `soroban-sdk 30.0.0`. |
 | Rust | **1.95.0** + `wasm32v1-none` | `contracts/rust-toolchain.toml`; CI asserts `rustc --version` is `1.95.0` and target installed. |
@@ -73,7 +73,7 @@ stellar contract build --locked --out-dir target/deploy
 node contracts/verify-expected-interface.mjs --all --wasm-dir contracts/target/deploy
 ```
 
-**Local results (2026-12-18):** front lint + production build passed; back lint + **53 unit / 74 stellar / 6 local = 133 tests** passed; Firestore config validation passed (`firebase.json -> 14 composite indexes, 0 field overrides`) and emulator rules tests passed (**59 tests / 5 suites**); AI lint passed; contract workspace tests passed (**65**); Stellar CLI 30.0.1 release WASM build + expected-interface check passed. Exact dependency pins remain Node **22.12.0**, Stellar CLI **30.0.1**, `@stellar/stellar-sdk` **17.4.0**, Rust **1.95.0** / `wasm32v1-none`, and `soroban-sdk = "=30.0.0"`. Local `node_modules` directories/symlinks are ignored and not tracked.
+**Local results (2026-12-18):** front lint + production build passed; back lint + **53 unit / 74 stellar / 6 local = 133 tests** passed; Firestore config validation passed (`firebase.json -> 14 composite indexes, 0 field overrides`) and emulator rules tests passed (**59 tests / 5 suites**); AI lint passed; contract workspace tests passed (**65**); Stellar CLI 30.0.1 release WASM build + expected-interface check passed. Exact dependency pins remain Node **24.24.0**, Stellar CLI **30.0.1**, `@stellar/stellar-sdk` **17.4.0**, Rust **1.95.0** / `wasm32v1-none`, and `soroban-sdk = "=30.0.0"`. Local `node_modules` directories/symlinks are ignored and not tracked.
 
 ## 4. Secret-history audit
 

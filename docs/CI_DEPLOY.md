@@ -19,9 +19,8 @@ This document covers the production deploy job in `.github/workflows/ci.yml`
   npm install --package-lock-only --ignore-scripts --save-dev --save-exact vercel@<version>
   ```
 
-  Verify `package.json` and `package-lock.json`, then run the deploy workflow
-  on `main` (or a test branch) so the post-deploy smoke tests validate the new
-  CLI.
+  Verify `package.json` and `package-lock.json`. The post-deploy smoke tests
+  validate the new CLI during the next authorized production release.
 
 ## Required GitHub repository secrets
 
@@ -42,13 +41,15 @@ no secret is renamed.
 
 ## Deploy behavior
 
-- The `deploy` job only runs on pushes to `main` and still `needs` all CI jobs
+- Pushes to `main` run CI. To release to production, open **Actions → CI →
+  Run workflow**, select `main`, and enable `deploy_production`. The option
+  defaults to off. The `deploy` job waits for all CI jobs
   (`gitleaks`, `lint-front`, `lint-back`, `firestore-rules`, `lint-ai`,
   `contracts`). The `firestore-rules` job runs
   `node scripts/validate-firestore-config.mjs` (14 composite indexes +
   `firebase.json` wiring) before emulator tests; the `contracts` job runs Rust
   `1.95.0` + `wasm32v1-none`, Stellar CLI `30.0.1`, and expected-interface
-  verification (the JS jobs use pinned Node `22.12.0`, with
+  verification (the JS jobs use pinned Node `24.24.0`, with
   `@stellar/stellar-sdk` `17.4.0`). Repository Vercel secrets are still
   required and currently missing (#167).
 - `scripts/vercel-deploy-prod.sh` runs `npx --no-install vercel deploy --prod
