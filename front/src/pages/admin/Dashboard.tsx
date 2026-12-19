@@ -3,6 +3,7 @@ import { getStatusColorDashboard, getStatusLabelDashboard, getProposalStatusBadg
 import { NewStatsCard } from "../../components/admin/NewStatsCard";
 import { WelcomeHero } from "../../components/admin/WelcomeHero";
 import { EscrowRefunds } from "../../components/admin/EscrowRefunds";
+import { usePageTitle } from "../../hooks/usePageTitle";
 
 interface DashboardProps {
   stats: { total: number; sent: number; respondidas: number; aceitas: number; reagendadas: number };
@@ -19,6 +20,10 @@ interface DashboardProps {
 }
 
 export function Dashboard({ stats, proposals, requests, clients, onExport, onNewQuote, onNewClient, onNavigate, isMobile = false, isAdmin = false }: DashboardProps) {
+  usePageTitle(
+    'Admin Dashboard · AI BORA',
+    'AI BORA staff overview for managing proposals, clients, tasks, and invoices.',
+  );
   const clientsActive = clients.filter(c => c.category === "client").length;
 
   return (

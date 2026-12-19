@@ -7,6 +7,7 @@ import { HORIZON_URL, NETWORK_PASSPHRASE, networkLabel } from '../config/network
 import * as StellarSdk from '@stellar/stellar-sdk';
 import { auth } from '../services/firebase';
 import { useFreighter } from '../hooks/useFreighter';
+import { usePageTitle } from '../hooks/usePageTitle';
 
 const API_URL = import.meta.env.VITE_API_URL || '';
 const STATUS_POLL_INTERVAL_MS = 10_000;
@@ -91,6 +92,10 @@ async function paymentRequest<Result extends PaymentStatus>(paymentLinkId: strin
 
 export default function PaymentPage() {
   const [, params] = useRoute('/payment/:id');
+  usePageTitle(
+    'Invoice Payment · AI BORA',
+    'Review an AI BORA invoice and pay in USDC on Stellar with Freighter. Client USDC invoice splitting is pending a hardened PaymentSplitter redeploy.',
+  );
   return params ? <InvoiceCheckout key={params.id} paymentLinkId={params.id} /> : null;
 }
 

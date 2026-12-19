@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useLocation } from 'wouter';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Bot, Send } from 'lucide-react';
+import { usePageTitle } from '../hooks/usePageTitle';
 
 const colors = {
   orange: '#ff6f2e',
@@ -22,6 +23,10 @@ type Message = {
 
 export default function Onboarding() {
   const [, setLocation] = useLocation();
+  usePageTitle(
+    'Onboarding Assistant · AI BORA',
+    'Chat with Bora, the AI BORA assistant, to set up your profile for company, client, or collaborator onboarding.',
+  );
   const [messages, setMessages] = useState<Message[]>([]);
   const [isTyping, setIsTyping] = useState(false);
   const [inputValue, setInputValue] = useState('');

@@ -1,6 +1,7 @@
 import { getStatusColor, getStatusLabel } from "../../lib/labels";
 import { theme } from "../../styles/theme";
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
+import { usePageTitle } from "../../hooks/usePageTitle";
 
 interface ProposalsProps {
   proposals: any[];
@@ -18,6 +19,10 @@ interface ProposalsProps {
 }
 
 export function Proposals({ proposals, loading, editingId, editData, onEdit, onSave, onCancel, onUpdateEditData, onDelete, onMarkSent, onRegistrarResponse, onRefresh }: ProposalsProps) {
+  usePageTitle(
+    'Admin Proposals · AI BORA',
+    'Manage AI BORA client proposals, PDF links, and responses in the staff console.',
+  );
   const [isMobile, setIsMobile] = useState(false);
   const [status, setStatus] = useState('');
   const clientInput = useRef<HTMLInputElement>(null);

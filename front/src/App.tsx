@@ -4,6 +4,7 @@ import { Analytics } from "@vercel/analytics/react";
 import { Loader2 } from "lucide-react";
 import Landing from "./pages/Landing";
 import { isFirebaseConfigured } from "./config/firebase";
+import { usePageTitle } from "./hooks/usePageTitle";
 
 const AgentDemo = lazy(() => import("./pages/AgentDemo"));
 const VerifyPage = lazy(() => import("./pages/Verify"));
@@ -28,6 +29,10 @@ function firebasePage(Page: ComponentType) {
 }
 
 function FirebaseSetupRequired() {
+  usePageTitle(
+    'Firebase Setup Required · AI BORA',
+    'Configure Firebase to use the AI BORA operational pages locally.',
+  );
   return (
     <div className="ab">
       <div className="ab-center-page">
@@ -44,6 +49,7 @@ function FirebaseSetupRequired() {
 }
 
 function NotFound() {
+  usePageTitle('Page Not Found · AI BORA', 'The requested AI BORA page could not be found.');
   return (
     <div className="ab">
       <div className="ab-center-page">

@@ -6,6 +6,7 @@ import { PaymentsTable, PaymentsTableSkeleton } from '../components/PaymentsTabl
 import { Reveal, FlowLine, AnimatedCheck, motion, AnimatePresence, useReducedMotion } from '../components/brand/MotionBits';
 import { EXPLORER_URLS } from '../config/contracts';
 import { isTestnet, networkLabel } from '../config/network';
+import { usePageTitle } from '../hooks/usePageTitle';
 import {
   AGENT_DEMO_SERVICES, VENDOR_PUBLIC, runAgentPayment, fetchVendorPayments, DEMO_CANCELLED_MESSAGE,
   type AgentDemoServiceId, type AgentRunResult, type VendorPayment,
@@ -37,7 +38,10 @@ export default function AgentDemo() {
   const abortRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
 
-  useEffect(() => { document.title = 'Live Demo · AI BORA'; }, []);
+  usePageTitle(
+    'Live x402 Agent Payment Demo · AI BORA',
+    'Watch an AI agent wallet get funded on Stellar testnet, pay a service provider in XLM via x402, and receive the delivered service.',
+  );
   useEffect(() => {
     mountedRef.current = true;
     return () => {

@@ -5,6 +5,7 @@ import albedo from '@albedo-link/intent';
 import { Account, Address, BASE_FEE, Contract, Keypair, TransactionBuilder, rpc, scValToNative, xdr } from '@stellar/stellar-sdk';
 import { GITHUB_URL, Layout, shortAddr } from '../components/brand/Layout';
 import { BOVEDA } from '../config/boveda';
+import { usePageTitle } from '../hooks/usePageTitle';
 
 type WalletKind = 'freighter' | 'albedo';
 type Vault = { balance: bigint; claimed: boolean };
@@ -76,6 +77,10 @@ async function requestVoucher(code: string, recipient: string): Promise<string> 
 }
 
 export default function BovedaPage() {
+  usePageTitle(
+    'AI BORA Vault · Claim Voucher on Stellar',
+    'Connect Freighter or Albedo to check the AI BORA Vault balance and claim locked XLM with a voucher code. A fresh hardened vault deployment is required before new claims work.',
+  );
   const [vault, setVault] = useState<Vault | null>(null);
   const [vaultErr, setVaultErr] = useState<string | null>(null);
   const [wallet, setWallet] = useState<{ kind: WalletKind; address: string } | null>(null);

@@ -3,6 +3,7 @@ import { useRoute, useLocation } from 'wouter';
 import { Shield, CheckCircle2, AlertCircle, ExternalLink, Loader2, Clock } from 'lucide-react';
 import { Layout, shortAddr } from '../components/brand/Layout';
 import { networkLabel } from '../config/network';
+import { usePageTitle } from '../hooks/usePageTitle';
 
 interface VerificationData {
   documentHash: string;
@@ -32,7 +33,10 @@ export default function VerifyPage() {
   const error = matchesHash && !loading ? result?.error : null;
   const checkAgain = () => setAttempt(current => current + 1);
 
-  useEffect(() => { document.title = 'Verify Document · AI BORA'; }, []);
+  usePageTitle(
+    'Verify Document · AI BORA',
+    'Check whether an AI BORA proposal document SHA-256 hash is anchored and verified through the ProposalRegistry on Stellar.',
+  );
 
   useEffect(() => {
     if (!hash) return;

@@ -3,6 +3,7 @@ import { useLocation, useParams } from "wouter";
 import { getProposal, getProposalByToken, isProposalExpired, ProposalExpiredError, submitProposalResponse, type Proposal } from "../services/proposals";
 import { WHATSAPP_LINK, EMAIL } from "../lib/constants";
 import { isFirebaseConfigured } from "../config/firebase";
+import { usePageTitle } from "../hooks/usePageTitle";
 
 export function ProposalPage() {
   const [, setLocation] = useLocation();
@@ -80,12 +81,10 @@ export function ProposalPage() {
     }
   };
 
-  // Dynamic title
-  useEffect(() => {
-    if (proposal?.client) {
-      document.title = `Proposal for ${proposal.client} — AI BORA`;
-    }
-  }, [proposal]);
+  usePageTitle(
+    proposal?.client ? `Proposal for ${proposal.client} · AI BORA` : 'Proposal · AI BORA',
+    'Review an AI BORA proposal, inspect the proposed services and investment, and respond online.',
+  );
 
   if (loading) {
     return (

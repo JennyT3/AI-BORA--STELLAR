@@ -6,9 +6,14 @@ import { db } from '../services/firebase';
 import { collection, query, where, getDocs, orderBy } from 'firebase/firestore';
 import { Task, TaskStatus, startTask, executeTask, deliverTask, TASK_STATUSES } from '../services/tasks';
 import { EXPLORER_BASE, EXPLORER_URLS } from '../config/network';
+import { usePageTitle } from '../hooks/usePageTitle';
 
 export default function CollaboratorPage() {
   const [, params] = useRoute('/collaborator/:id');
+  usePageTitle(
+    'Collaborator Dashboard · AI BORA',
+    'Track assigned AI BORA tasks, delivery status, and 30% commissions, and cash out with Pollar.',
+  );
 
   const [loading, setLoading] = useState(true);
   const [tasks, setTasks] = useState<Task[]>([]);

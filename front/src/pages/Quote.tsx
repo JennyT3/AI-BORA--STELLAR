@@ -5,6 +5,7 @@ import { FileText, ExternalLink, Copy, CheckCircle, Loader2, Plus, Trash2 } from
 import type { jsPDF } from "jspdf";
 import { createProposal, getProposal, updateProposal } from "../services/proposals";
 import { isFirebaseConfigured } from "../config/firebase";
+import { usePageTitle } from "../hooks/usePageTitle";
 
 const colors = {
   orange: '#ff6f2e',
@@ -32,6 +33,10 @@ interface ClientData {
 
 export function Quote() {
   const isAdminMode = isFirebaseConfigured && window.location.href.includes("/admin");
+  usePageTitle(
+    'Quote & Proposal Builder · AI BORA',
+    'Build an AI BORA quote with services, VAT, and discounts, then generate a PDF proposal with a verifiable SHA-256 hash.',
+  );
 
   const [quoteNumberInput, setNumberQuoteInput] = useState("ORC-0001");
   const [totalPrice, setPriceTotal] = useState<number>(0);

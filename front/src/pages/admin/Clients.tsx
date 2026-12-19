@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useLayoutEffect, useRef } from "react";
 import { Play, Clock, Eye, CheckCircle, Phone, Mail, MapPin, Building, Calendar, FileText, Check, Image, Video, Layout, Send, BarChart3, PenTool, Sparkles, User, ExternalLink, Trash2, Edit, AlignJustify, Grid, Search, Filter, Target, Download } from "lucide-react";
 import { getCategoryLabel } from "../../lib/labels";
 import { listActiveSalesReps } from "../../services/salesReps";
+import { usePageTitle } from "../../hooks/usePageTitle";
 
 interface ClientsProps {
   clients: any[];
@@ -93,6 +94,10 @@ const SERVICE_TASKS: Record<string, { name: string; description: string; icon: a
 };
 
 export function Clients({ clients, proposalLinks, salesReps, search, onSearchChange, filterCategory, onFilterCategoryChange, filterSource, filterResponse, sortBy, onSortByChange, sortOrder, onSortOrderChange, selectedClient, onSelectClient, onNewClient, onLinkProposal, onEditProposal, onEdit, onInvoice, onDelete, onUpdateStage, onUpdateTasks }: ClientsProps) {
+  usePageTitle(
+    'Admin Clients · AI BORA',
+    'Manage AI BORA clients, proposals, project stages, and invoices in the staff console.',
+  );
   const [isMobile, setIsMobile] = useState(false);
   const [viewMode, setViewMode] = useState<"cards" | "table">(() => {
     return (localStorage.getItem("clientesViewMode") as "cards" | "table") || "cards";

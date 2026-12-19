@@ -3,6 +3,7 @@ import { useLocation } from 'wouter';
 import { Mail, ArrowRight, CheckCircle, AlertCircle, Loader } from 'lucide-react';
 import { signInWithCustomToken } from 'firebase/auth';
 import { auth } from '../services/firebase';
+import { usePageTitle } from '../hooks/usePageTitle';
 
 function readTokenFromHash(): string {
   const raw = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : '';
@@ -15,6 +16,10 @@ function readTokenFromHash(): string {
 }
 
 export default function ClientLoginPage() {
+  usePageTitle(
+    'Client Sign In · AI BORA',
+    'Request a secure magic sign-in link to open your AI BORA client area and view your service requests and payment links.',
+  );
   const [token] = useState(readTokenFromHash);
   const [, setLocation] = useLocation();
   const requestedPath = new URLSearchParams(window.location.search).get('returnTo');

@@ -1,4 +1,3 @@
-import { useEffect } from 'react';
 import { Link } from 'wouter';
 import {
   ArrowRight, Bot, Store, Wallet, Split, ExternalLink, Play, KeyRound, Send, CheckCircle2, Users, ScrollText, Boxes,
@@ -11,6 +10,7 @@ import WhyStellar from '../components/WhyStellar';
 import ProductMarketFit from '../components/ProductMarketFit';
 import { CONTRACT_IDS, EXPLORER_URLS } from '../config/contracts';
 import { VENDOR_PUBLIC } from '../lib/agentPayments';
+import { usePageTitle } from '../hooks/usePageTitle';
 
 const integerFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 
@@ -69,7 +69,10 @@ export default function Landing() {
   const reduce = useReducedMotion();
   const metrics = useOnchainMetrics();
 
-  useEffect(() => { document.title = 'AI BORA · x402 Agent Payments on Stellar'; }, []);
+  usePageTitle(
+    'AI BORA · x402 Agent Payments on Stellar',
+    'AI agents pay service providers in XLM via x402 on Stellar testnet. Client USDC 70/30 invoice splits await a hardened PaymentSplitter redeploy.',
+  );
 
   const heroIn = (delay: number) => ({
     initial: reduce ? false : { opacity: 0, y: 24 },

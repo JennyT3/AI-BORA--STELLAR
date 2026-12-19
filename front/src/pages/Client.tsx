@@ -5,6 +5,7 @@ import { ShoppingCart, CreditCard, ArrowLeft } from 'lucide-react';
 import { auth, db } from '../services/firebase';
 import { onIdTokenChanged, signOut } from 'firebase/auth';
 import { collection, query, where, getDocs } from 'firebase/firestore';
+import { usePageTitle } from '../hooks/usePageTitle';
 
 interface Request {
   id: string;
@@ -32,6 +33,11 @@ export default function ClientPage() {
   const [error, setError] = useState('');
   const [requests, setRequests] = useState<Request[]>([]);
   const [payments, setPayments] = useState<PaymentLink[]>([]);
+
+  usePageTitle(
+    'Client Dashboard · AI BORA',
+    'Sign in to the AI BORA client area to view your service requests and payment links.',
+  );
 
   useEffect(() => {
     let request = 0;

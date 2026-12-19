@@ -4,10 +4,15 @@ import { Loader2, Send } from 'lucide-react';
 import { db } from '../services/firebase';
 import { collection, query, where, getDocs, doc, getDoc } from 'firebase/firestore';
 import { Task, updateTask } from '../services/tasks';
+import { usePageTitle } from '../hooks/usePageTitle';
 
 export default function TasksPage() {
   const [, params] = useRoute('/tasks/:id');
   const proposalId = params?.id;
+  usePageTitle(
+    'Proposal Tasks · AI BORA',
+    'View the services and tasks created from an AI BORA proposal, assign tasks, and share the client payment link.',
+  );
 
   const [loading, setLoading] = useState(true);
   const [tasks, setTasks] = useState<Task[]>([]);

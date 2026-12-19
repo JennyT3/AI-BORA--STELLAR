@@ -4,6 +4,7 @@ import { FloatingWhatsApp } from "../components/FloatingWhatsApp";
 import { ServiceSimulator } from "../components/ServiceSimulator";
 import { SimpleRequestModal } from "../components/SimpleRequestModal";
 import { ArrowLeft, Building2, User } from "lucide-react";
+import { usePageTitle } from "../hooks/usePageTitle";
 
 const colors = {
   orange: '#ff6f2e',
@@ -31,6 +32,11 @@ export function Services() {
     companyName: '',
     hasCompany: false
   });
+
+  usePageTitle(
+    'Services & Portfolio · AI BORA',
+    'Explore AI BORA marketing, design, web, media, advertising, automation, and consulting services, build a package, and request a quote.',
+  );
 
   // Read onboarding data
   useEffect(() => {

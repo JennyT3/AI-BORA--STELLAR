@@ -15,8 +15,17 @@ import { ClientFormModal } from "../components/admin/ClientFormModal";
 import { InvoiceModal } from "../components/admin/InvoiceModal";
 import { Bot, Home, GraduationCap, ExternalLink, MessageCircle, X, Send } from "lucide-react";
 import { EXPLORER_BASE, networkLabel } from "../config/network";
+import { usePageTitle } from "../hooks/usePageTitle";
 
 type AdminTab = "dashboard" | "proposals" | "clients" | "tasks";
+
+function AdminSignInTitle() {
+  usePageTitle(
+    'Staff Sign In · AI BORA',
+    'Sign in to the AI BORA staff console to manage proposals, clients, tasks, and invoices.',
+  );
+  return null;
+}
 
 export function Admin() {
   const [error, setError] = useState("");
@@ -58,15 +67,20 @@ export function Admin() {
 
   if (authLoading) {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#F8F7F4' }}>
-        <div style={{ width: 40, height: 40, border: '3px solid rgba(242, 92, 5, 0.1)', borderTop: '3px solid #F25C05', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
-        <style>{`@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }`}</style>
-      </div>
+      <>
+        <AdminSignInTitle />
+        <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#F8F7F4' }}>
+          <div style={{ width: 40, height: 40, border: '3px solid rgba(242, 92, 5, 0.1)', borderTop: '3px solid #F25C05', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
+          <style>{`@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }`}</style>
+        </div>
+      </>
     );
   }
 
   if (!currentUser) {
     return (
+      <>
+        <AdminSignInTitle />
       <div style={{ minHeight: "100vh", background: "linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #0f172a 100%)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
         <div style={{ backgroundColor: "rgba(30, 41, 59, 0.9)", backdropFilter: "blur(20px)", borderRadius: 24, padding: "clamp(24px, 6vw, 48px)", maxWidth: 400, width: "100%", border: "1px solid rgba(242, 92, 5, 0.3)" }}>
           <div style={{ textAlign: "center", marginBottom: 32 }}>
@@ -102,6 +116,7 @@ export function Admin() {
           {error && <p role="alert" style={{ color: "#f87171", fontSize: 13, marginTop: 16, textAlign: "center" }}>{error}</p>}
         </div>
       </div>
+      </>
     );
   }
 

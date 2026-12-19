@@ -3,6 +3,7 @@ import { Task, Client, SalesRep } from "../../types";
 import { updateTask, assignTask, approveTask, markTaskPaid, requestTask, TaskStatus } from "../../services/tasks";
 import { sendDeliveryApprovalEmail } from "../../services/emailService";
 import { ModalDialog } from "../../components/ModalDialog";
+import { usePageTitle } from "../../hooks/usePageTitle";
 
 const COLUMNAS = [
   { id: "available", label: "Available", color: "#22c55e", bg: "#dcfce7" },
@@ -28,6 +29,10 @@ interface Props {
 }
 
 export function TasksKanban({ tasks, salesReps, isAdmin, salesRepId, onRefresh, clientIdFilter, onVerRecord }: Props) {
+  usePageTitle(
+    'Admin Tasks · AI BORA',
+    'Review, assign, approve, and pay AI BORA collaborator tasks in the staff console.',
+  );
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [overCol, setOverCol] = useState<string | null>(null);
   const [modalTask, setModalTask] = useState<Task | null>(null);
