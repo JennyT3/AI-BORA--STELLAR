@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import * as StellarSdk from '@stellar/stellar-sdk';
+import type * as StellarSdk from '@stellar/stellar-sdk';
 import { FieldValue, type DocumentData, type DocumentSnapshot } from 'firebase-admin/firestore';
 import { getFirebaseAdminDb } from './_lib/firebaseAdmin.js';
 import { memoDocumentId, paymentMemo } from './_lib/memoVerification.js';
@@ -70,11 +70,11 @@ type SplitJob = {
 };
 
 function isContractId(value: string | undefined | null): value is string {
-  return !!value && StellarSdk.StrKey.isValidContract(value);
+  return !!value && /^C[A-Z2-7]{55}$/.test(value);
 }
 
 function isAccountId(value: unknown): value is string {
-  return typeof value === 'string' && StellarSdk.StrKey.isValidEd25519PublicKey(value);
+  return typeof value === 'string' && /^G[A-Z2-7]{55}$/.test(value);
 }
 
 type PreparedContractCall = {
@@ -92,6 +92,7 @@ async function prepareSignedContractCall(
   operation: StellarSdk.xdr.Operation,
   label: string,
 ): Promise<PreparedContractCall> {
+  const StellarSdk = await import('@stellar/stellar-sdk');
   const [account, ledger] = await Promise.all([server.getAccount(vendor), server.getLatestLedger()]);
   const minLedger = ledger.sequence;
   const maxLedger = minLedger + SPLIT_MAX_LEDGERS;
@@ -133,6 +134,7 @@ async function prepareSplit(
   destination: NonNullable<SplitJob['destination']>,
 ): Promise<SplitAttempt> {
   if (!VENDOR_SECRET) throw new Error('Split signer is not configured');
+  const StellarSdk = await import('@stellar/stellar-sdk');
   const signer = StellarSdk.Keypair.fromSecret(VENDOR_SECRET);
   if (signer.publicKey() !== job.vendor) throw new Error('Split signer differs from the recorded vendor');
 
@@ -182,6 +184,7 @@ async function invokeAdminContract(
   args: StellarSdk.xdr.ScVal[],
   label: string,
 ): Promise<string> {
+  const StellarSdk = await import('@stellar/stellar-sdk');
   const contract = new StellarSdk.Contract(contractId);
   const operation = contract.call(functionName, ...args);
   const prepared = await prepareSignedContractCall(server, signer, vendor, operation, label);
@@ -196,10 +199,11 @@ async function invokeAdminContract(
   throw new Error(`The ${label} transaction is still pending; check its status before retrying`);
 }
 
-function optionStringFromScVal(value: StellarSdk.xdr.ScVal | undefined): string | null {
+async function optionStringFromScVal(value: StellarSdk.xdr.ScVal | undefined): Promise<string | null> {
   if (!value) return null;
   if ((value as { switch?: () => { name?: string } }).switch?.().name === 'scvVoid') return null;
-  const native = StellarSdk.scValToNative(value);
+  const sdk = await import('@stellar/stellar-sdk');
+  const native = sdk.scValToNative(value);
   if (native == null) return null;
   if (typeof native === 'string') return native;
   if (Array.isArray(native)) return native.length ? String(native[0]) : null;
@@ -212,6 +216,7 @@ async function readContractPaymentStatus(
   contractId: string,
   invoiceId: string,
 ): Promise<string | null> {
+  const StellarSdk = await import('@stellar/stellar-sdk');
   const account = await server.getAccount(vendor);
   const contract = new StellarSdk.Contract(contractId);
   const tx = new StellarSdk.TransactionBuilder(account, {
@@ -225,10 +230,18 @@ async function readContractPaymentStatus(
     result?: { retval?: StellarSdk.xdr.ScVal };
   };
   if (simulation.error) throw new Error(`Contract status simulation failed: ${String(simulation.error)}`);
-  return optionStringFromScVal(simulation.result?.retval);
+  return await optionStringFromScVal(simulation.result?.retval);
 }
 
-const horizon = new StellarSdk.Horizon.Server(HORIZON_URL);
+// Lazily initialized to avoid loading stellar-sdk at module level (CJS→ESM conflict).
+let _horizon: StellarSdk.Horizon.Server | undefined;
+async function getHorizon(): Promise<StellarSdk.Horizon.Server> {
+  if (!_horizon) {
+    const { Horizon } = await import('@stellar/stellar-sdk');
+    _horizon = new Horizon.Server(HORIZON_URL);
+  }
+  return _horizon;
+}
 const STROOPS = 10_000_000;
 
 type Database = ReturnType<typeof getFirebaseAdminDb>;
@@ -255,6 +268,7 @@ async function checkoutSplitConfig(invoice: DocumentData, vendor: string): Promi
       !(typeof invoice.collaboratorExternalId === 'string' && invoice.collaboratorExternalId && isPollarConfigured())) {
     return null;
   }
+  const StellarSdk = await import('@stellar/stellar-sdk');
   try {
     if (StellarSdk.Keypair.fromSecret(VENDOR_SECRET).publicKey() !== vendor) return null;
   } catch {
@@ -601,6 +615,7 @@ export async function reconcileSplit(db: Database, snapshot: DocumentSnapshot) {
     return state;
   });
 
+  const StellarSdk = await import('@stellar/stellar-sdk');
   const server = new StellarSdk.rpc.Server(RPC_URL, { timeout: 6_000 });
   if (job === null) {
     await reconcileLegacySplit(db, snapshot, server);
@@ -897,6 +912,8 @@ async function finishPayment(
 async function confirmedAttempt(attempt: PaymentAttempt): Promise<'success' | 'failed' | 'pending'> {
   // Wait for Horizon to ingest a ledger beyond the envelope's upper time bound
   // before treating an absent transaction as expired.
+  const StellarSdk = await import('@stellar/stellar-sdk');
+  const horizon = await getHorizon();
   let expired = false;
   if (Date.now() / 1000 > attempt.expiresAt) {
     const latest = (await horizon.ledgers().order('desc').limit(1).call()).records[0];
@@ -970,6 +987,7 @@ async function handleRefund(
   if (!contractId || !isContractId(USDC_CONTRACT_ID) || !VENDOR_SECRET) {
     return res.status(503).json(SPLIT_UNAVAILABLE);
   }
+  const StellarSdk = await import('@stellar/stellar-sdk');
   let signer: StellarSdk.Keypair;
   try {
     signer = StellarSdk.Keypair.fromSecret(VENDOR_SECRET);
@@ -1201,6 +1219,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (typeof txSignedXdr !== 'string' || txSignedXdr.length > 8192 || !isAccountId(clientAddress)) {
       return res.status(400).json({ error: 'A signed transaction and client wallet are required' });
     }
+    const StellarSdk = await import('@stellar/stellar-sdk');
     let tx: StellarSdk.Transaction | StellarSdk.FeeBumpTransaction;
     try {
       tx = StellarSdk.TransactionBuilder.fromXDR(txSignedXdr, NETWORK_PASSPHRASE);
@@ -1268,7 +1287,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!claimed) return res.status(409).json({ error: 'Invoice changed or a payment is already in progress' });
 
     try {
-      const submitted = await horizon.submitTransaction(tx);
+      const submitted = await (await getHorizon()).submitTransaction(tx);
       if (submitted.hash !== attempt.txHash) throw new Error('Horizon returned an unexpected transaction hash');
     } catch (error) {
       console.error('[StellarPay] Submission outcome requires confirmation', { invoiceId, txHash: attempt.txHash, error });

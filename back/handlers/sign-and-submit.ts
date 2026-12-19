@@ -23,7 +23,6 @@
 
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createHash } from 'node:crypto';
-import * as StellarSdk from '@stellar/stellar-sdk';
 import { writeAuditLog } from '../api/_lib/audit.js';
 import {
   applyCors,
@@ -356,6 +355,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return;
   }
 
+  // Load stellar-sdk lazily to avoid the CJS→ESM crash at module load time.
+  const StellarSdk = await import('@stellar/stellar-sdk');
+
   // Security check: Ensure signing key is available and valid before any RPC.
   const serverSecret = process.env.VENDOR_SECRET || process.env.STELLAR_ADMIN_SECRET;
   if (!serverSecret || !StellarSdk.StrKey.isValidEd25519SecretSeed(serverSecret)) {
@@ -452,10 +454,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // SECURITY: Transactions are ALWAYS built server-side from validated
     // parameters. Arbitrary client XDR is never accepted or signed.
-    const operationCall = storeProposalOperationForRegistry(registry, publicKey, body.proposalId, pdfHash, body.amount);
+    const operationCall = await storeProposalOperationForRegistry(registry, publicKey, body.proposalId, pdfHash, body.amount);
 
     // Load account only after all validation/configuration checks passed.
-    let account: StellarSdk.Account;
+    let account: Awaited<ReturnType<typeof server.getAccount>>;
     try {
       account = await server.getAccount(publicKey);
     } catch (error) {

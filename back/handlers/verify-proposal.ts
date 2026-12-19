@@ -1,6 +1,5 @@
 /** Public verification of a PDF hash against Firestore and ProposalRegistry. */
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import * as StellarSdk from '@stellar/stellar-sdk';
 import { getFirebaseAdminDb } from '../api/_lib/firebaseAdmin.js';
 import { readProposalHash, readableProposalRegistries } from '../api/_lib/proposalContract.js';
 import { applyCors, checkSharedRateLimit, requireJsonBody } from '../api/_lib/security.js';
@@ -8,27 +7,29 @@ import { NETWORK_PASSPHRASE, SOROBAN_RPC_URL, explorerTxUrl, validateStellarNetw
 
 const RATE_LIMIT = { name: 'verify-proposal', limit: 30, windowMs: 60_000 } as const;
 
-async function readChainProposal(
-  server: StellarSdk.rpc.Server,
-  contract: StellarSdk.Contract,
-  proposalId: string,
-) {
-  try {
-    const tx = new StellarSdk.TransactionBuilder(
-      new StellarSdk.Account('GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF', '0'),
-      { fee: '0', networkPassphrase: NETWORK_PASSPHRASE },
-    )
-      .addOperation(contract.call('get_proposal', StellarSdk.nativeToScVal(proposalId, { type: 'string' })))
-      .setTimeout(30)
-      .build();
-
-    return readProposalHash(await server.simulateTransaction(tx));
-  } catch {
-    return null;
-  }
-}
-
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  const StellarSdk = await import('@stellar/stellar-sdk');
+
+  async function readChainProposal(
+    server: InstanceType<typeof StellarSdk.rpc.Server>,
+    contract: InstanceType<typeof StellarSdk.Contract>,
+    proposalId: string,
+  ) {
+    try {
+      const tx = new StellarSdk.TransactionBuilder(
+        new StellarSdk.Account('GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF', '0'),
+        { fee: '0', networkPassphrase: NETWORK_PASSPHRASE },
+      )
+        .addOperation(contract.call('get_proposal', StellarSdk.nativeToScVal(proposalId, { type: 'string' })))
+        .setTimeout(30)
+        .build();
+
+      return await readProposalHash(await server.simulateTransaction(tx));
+    } catch {
+      return null;
+    }
+  }
+
   applyCors(req, res);
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'GET' && req.method !== 'POST') {

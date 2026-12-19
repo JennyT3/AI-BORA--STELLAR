@@ -1,6 +1,6 @@
 import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { X, Plus, Trash2, Send, CheckCircle } from 'lucide-react';
+import { X, Plus, Trash2, Send, CheckCircle, Clock, Zap } from 'lucide-react';
 import { generateAccessToken } from '../lib/ids';
 import { ModalDialog } from './ModalDialog';
 
@@ -128,23 +128,58 @@ export function QuoteModal({ isOpen, onClose, selectedServices }: Props) {
             }}
           >
             {step === 'success' ? (
-              <div style={{ padding: 48, textAlign: 'center' }}>
-                <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', delay: 0.1 }}>
-                  <CheckCircle size={64} color="#10B981" style={{ margin: '0 auto 24px' }} />
+              <div style={{ padding: '40px 32px 48px' }}>
+                <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', delay: 0.1 }} style={{ display: 'flex', justifyContent: 'center', marginBottom: 20 }}>
+                  <div style={{ width: 72, height: 72, borderRadius: '50%', backgroundColor: '#10B98115', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <CheckCircle size={40} color="#10B981" />
+                  </div>
                 </motion.div>
-                <h2 id={titleId} ref={successHeading} tabIndex={-1} style={{ fontFamily: 'Montserrat, sans-serif', fontWeight: 900, fontSize: 24, color: '#1A1A1A', marginBottom: 12 }}>
+                <h2 id={titleId} ref={successHeading} tabIndex={-1} style={{ fontFamily: 'Montserrat, sans-serif', fontWeight: 900, fontSize: 22, color: '#1A1A1A', marginBottom: 6, textAlign: 'center' }}>
                   Request sent! 🎉
                 </h2>
-                <p style={{ fontFamily: 'Montserrat, sans-serif', fontSize: 14, color: '#666', lineHeight: 1.6, marginBottom: 32 }}>
-                  Thank you, <strong>{formData.name}</strong>!<br />
-                  We will get back to you within 24 hours.
+                <p style={{ fontFamily: 'Montserrat, sans-serif', fontSize: 13, color: '#888', textAlign: 'center', marginBottom: 32, lineHeight: 1.5 }}>
+                  Got it, <strong>{formData.name}</strong>. Here's what happens next:
                 </p>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 0, marginBottom: 32 }}>
+                  {([
+                    { icon: <CheckCircle size={18} color="#10B981" />, dotColor: '#10B981', label: 'Quote received', sublabel: 'Your request is in. All done on your end.', status: 'done' },
+                    { icon: <Clock size={18} color="#F59E0B" />, dotColor: '#F59E0B', label: 'We send you a proposal', sublabel: 'Review, confirm scope, and get a payment link — within 24 h.', status: 'pending' },
+                    { icon: <Zap size={18} color="#8B5CF6" />, dotColor: '#8B5CF6', label: 'Pay in USDC · Freighter wallet', sublabel: 'One click. Instant Stellar settlement. 70/30 auto-split on-chain.', status: 'future' },
+                  ] as const).map((item, idx, arr) => (
+                    <div key={idx} style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: 36, flexShrink: 0 }}>
+                        <div style={{
+                          width: 36, height: 36, borderRadius: '50%',
+                          backgroundColor: item.status === 'future' ? '#F5F2F0' : item.dotColor + '18',
+                          border: `2px solid ${item.status === 'future' ? '#e0e0e0' : item.dotColor}`,
+                          display: 'flex', alignItems: 'center', justifyContent: 'center',
+                          opacity: item.status === 'future' ? 0.5 : 1,
+                        }}>
+                          {item.icon}
+                        </div>
+                        {idx < arr.length - 1 && (
+                          <div style={{ width: 2, flex: 1, minHeight: 20, backgroundColor: '#ececec', margin: '4px 0' }} />
+                        )}
+                      </div>
+                      <div style={{ paddingBottom: idx < arr.length - 1 ? 20 : 0, paddingTop: 6 }}>
+                        <div style={{ fontFamily: 'Montserrat, sans-serif', fontSize: 13, fontWeight: 700, color: item.status === 'future' ? '#aaa' : '#1A1A1A' }}>
+                          {item.label}
+                        </div>
+                        <div style={{ fontFamily: 'Montserrat, sans-serif', fontSize: 11, color: item.status === 'future' ? '#ccc' : '#888', lineHeight: 1.5, marginTop: 2 }}>
+                          {item.sublabel}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
                 <button onClick={handleClose} style={{
                   fontFamily: 'Montserrat, sans-serif', fontWeight: 700, fontSize: 14,
                   backgroundColor: '#F22283', color: '#fff', border: 'none',
-                  padding: '14px 32px', borderRadius: 100, cursor: 'pointer',
+                  padding: '14px 32px', borderRadius: 100, cursor: 'pointer', width: '100%',
                 }}>
-                  Close
+                  Got it — close
                 </button>
               </div>
             ) : (
@@ -233,13 +268,13 @@ export function QuoteModal({ isOpen, onClose, selectedServices }: Props) {
                     <label htmlFor="salesRepId" style={{ fontFamily: 'Montserrat, sans-serif', fontSize: 11, fontWeight: 700, color: '#1A1A1A', display: 'block', marginBottom: 6 }}>
                       Who referred you? <span style={{ fontSize: 10, color: '#999', fontWeight: 400 }}>(optional)</span>
                     </label>
-                    <input 
-                      id="salesRepId" 
+                    <input
+                      id="salesRepId"
                       maxLength={120}
-                      value={formData.salesRepId} 
-                      onChange={handleChange} 
+                      value={formData.salesRepId}
+                      onChange={handleChange}
                       placeholder="Partner name or code"
-                      style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid #ddd', fontFamily: 'Montserrat, sans-serif', fontSize: 13, boxSizing: 'border-box' }} 
+                      style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid #ddd', fontFamily: 'Montserrat, sans-serif', fontSize: 13, boxSizing: 'border-box' }}
                     />
                   </div>
 

@@ -3,7 +3,7 @@ import { useLocation } from "wouter";
 import { FloatingWhatsApp } from "../components/FloatingWhatsApp";
 import { ServiceSimulator } from "../components/ServiceSimulator";
 import { SimpleRequestModal } from "../components/SimpleRequestModal";
-import { ArrowLeft, Building2, User } from "lucide-react";
+import { ArrowLeft, Building2, User, Wallet, FileText, Zap } from "lucide-react";
 import { usePageTitle } from "../hooks/usePageTitle";
 
 const colors = {
@@ -51,7 +51,7 @@ export function Services() {
 
   return (
     <div style={{ minHeight: '100vh', backgroundColor: colors.light, fontFamily: 'Montserrat, sans-serif' }}>
-      
+
       {/* Header Minimalista - Sin Navbar */}
       <header style={{
         background: `linear-gradient(135deg, ${colors.dark} 0%, #2a2a2a 100%)`,
@@ -63,9 +63,9 @@ export function Services() {
         boxShadow: '0 2px 20px rgba(0,0,0,0.1)'
       }}>
         <div style={{ maxWidth: 1200, margin: '0 auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          
+
           {/* Back button */}
-          <button 
+          <button
             onClick={() => setLocation('/')}
             style={{
               display: 'flex',
@@ -134,7 +134,7 @@ export function Services() {
                 </div>
               </div>
             </div>
-            
+
             <button
               onClick={() => setLocation('/client')}
               style={{
@@ -170,14 +170,14 @@ export function Services() {
           textAlign: 'center'
         }}>
           <p style={{ margin: 0, fontSize: 14, color: colors.gray }}>
-            Browsing all available services • 
-            <button 
+            Browsing all available services •
+            <button
               onClick={() => setLocation('/onboarding')}
-              style={{ 
-                color: colors.orange, 
-                fontWeight: 700, 
-                border: 'none', 
-                background: 'none', 
+              style={{
+                color: colors.orange,
+                fontWeight: 700,
+                border: 'none',
+                background: 'none',
                 cursor: 'pointer',
                 marginLeft: 8
               }}
@@ -192,37 +192,90 @@ export function Services() {
         {/* Hero Section */}
         <section style={{ backgroundColor: colors.dark, padding: "80px 16px 60px" }}>
           <div style={{ maxWidth: 800, margin: "0 auto", textAlign: "center" }}>
-            <h1 style={{ 
-              fontWeight: 900, 
-              fontSize: "clamp(28px, 5vw, 48px)", 
-              color: "#ffffff", 
-              lineHeight: 1.1, 
-              margin: "0 0 16px" 
+            <h1 style={{
+              fontWeight: 900,
+              fontSize: "clamp(28px, 5vw, 48px)",
+              color: "#ffffff",
+              lineHeight: 1.1,
+              margin: "0 0 16px"
             }}>
               Our Services
             </h1>
-            <p style={{ 
-              fontSize: 16, 
-              color: "#aaaaaa", 
-              margin: 0, 
-              lineHeight: 1.5 
+            <p style={{
+              fontSize: 16,
+              color: "#aaaaaa",
+              margin: 0,
+              lineHeight: 1.5
             }}>
-              {userData.hasCompany 
-                ? `Services available from ${userData.companyName}` 
+              {userData.hasCompany
+                ? `Services available from ${userData.companyName}`
                 : "Select the services you need and request your quote with no obligation"}
             </p>
           </div>
         </section>
 
         {/* CTA Section */}
-        <div className="bg-gradient-to-r from-orange-500 to-fuchsia-600 py-8">
-          <div className="max-w-4xl mx-auto px-4 text-center">
-            <button
-              onClick={() => setShowRequestModal(true)}
-              className="px-10 py-5 bg-white text-gray-900 font-bold text-xl rounded-2xl flex items-center gap-4 mx-auto hover:scale-105 transition-transform shadow-lg"
-            >
-              🛒 Request Service {userData.hasCompany && `from ${userData.companyName}`}
-            </button>
+        <div style={{
+          background: `linear-gradient(135deg, ${colors.orange} 0%, ${colors.magenta} 100%)`,
+          padding: '32px 24px',
+          textAlign: 'center',
+        }}>
+          <button
+            onClick={() => setShowRequestModal(true)}
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: 12,
+              padding: '18px 40px', backgroundColor: '#ffffff', color: colors.dark,
+              fontFamily: 'Montserrat, sans-serif', fontWeight: 800, fontSize: 16,
+              borderRadius: 16, border: 'none', cursor: 'pointer',
+              boxShadow: '0 8px 24px rgba(0,0,0,0.15)', transition: 'transform 0.2s',
+            }}
+            onMouseEnter={e => (e.currentTarget.style.transform = 'scale(1.04)')}
+            onMouseLeave={e => (e.currentTarget.style.transform = 'scale(1)')}
+          >
+            🛒 Request Service{userData.hasCompany ? ` from ${userData.companyName}` : ''}
+          </button>
+        </div>
+
+        {/* How payment works — 3-step strip */}
+        <div style={{ backgroundColor: '#ffffff', borderBottom: '1px solid #ececec', padding: '36px 24px' }}>
+          <div style={{ maxWidth: 900, margin: '0 auto' }}>
+            <p style={{
+              textAlign: 'center', fontFamily: 'Montserrat, sans-serif',
+              fontSize: 11, fontWeight: 700, color: colors.gray,
+              textTransform: 'uppercase', letterSpacing: 1.2, marginBottom: 28,
+            }}>
+              How payment works
+            </p>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 0, justifyContent: 'center' }}>
+              {[
+                { icon: <FileText size={22} color={colors.orange} />, step: '01', title: 'Pick services & get a quote', detail: 'Select what you need. Confirm your total in USDC.', color: colors.orange },
+                { icon: <Wallet size={22} color={colors.magenta} />, step: '02', title: 'Receive proposal + payment link', detail: 'We review your request and send a formal proposal within 24 h.', color: colors.magenta },
+                { icon: <Zap size={22} color='#2ECC71' />, step: '03', title: 'Pay in USDC via Freighter', detail: 'One click in your Freighter wallet. Instant Stellar settlement. 70/30 auto-split.', color: '#2ECC71' },
+              ].map((item, idx, arr) => (
+                <div key={idx} style={{
+                  flex: '1 1 240px', display: 'flex', alignItems: 'flex-start', gap: 14,
+                  padding: '0 28px', borderRight: idx < arr.length - 1 ? '1px solid #ececec' : 'none',
+                }}>
+                  <div style={{
+                    width: 44, height: 44, borderRadius: 12, backgroundColor: item.color + '15',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+                  }}>
+                    {item.icon}
+                  </div>
+                  <div>
+                    <div style={{ fontFamily: 'Montserrat, sans-serif', fontSize: 10, fontWeight: 700, color: item.color, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 4 }}>
+                      Step {item.step}
+                    </div>
+                    <div style={{ fontFamily: 'Montserrat, sans-serif', fontSize: 14, fontWeight: 800, color: colors.dark, marginBottom: 4 }}>
+                      {item.title}
+                    </div>
+                    <div style={{ fontFamily: 'Montserrat, sans-serif', fontSize: 12, color: colors.gray, lineHeight: 1.5 }}>
+                      {item.detail}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -255,9 +308,9 @@ export function Services() {
 
         {/* Back to Home */}
         <div style={{ textAlign: 'center', padding: '40px 16px', backgroundColor: colors.dark }}>
-          <button 
+          <button
             onClick={() => setLocation('/')}
-            style={{ 
+            style={{
               display: 'inline-flex',
               alignItems: 'center',
               gap: 8,
@@ -276,10 +329,10 @@ export function Services() {
           </button>
         </div>
       </main>
-      
+
       <FloatingWhatsApp />
-      <SimpleRequestModal 
-        isOpen={showRequestModal} 
+      <SimpleRequestModal
+        isOpen={showRequestModal}
         onClose={() => setShowRequestModal(false)}
         selectedServices={selectedServices}
       />

@@ -1,0 +1,10 @@
+node_modules
+dist
+.env.local
+.env.*.local
+*.test.ts
+*.test.mts
+*.test.mjs
+test-*.ts
+test-*.mts
+test-*.mjs

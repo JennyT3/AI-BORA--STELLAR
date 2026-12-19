@@ -1,5 +1,3 @@
-import { Keypair, Networks, StrKey } from '@stellar/stellar-sdk';
-
 /**
  * Single source of truth for Stellar network selection in the backend.
  *
@@ -15,7 +13,17 @@ import { Keypair, Networks, StrKey } from '@stellar/stellar-sdk';
  * PAYMENT_SPLITTER_CONTRACT, AGENT_REGISTRY_CONTRACT) are validated whenever
  * they are present. Mainnet additionally requires the documented contract IDs
  * and vendor/admin keypairs via validateStellarNetworkConfig().
+ *
+ * Network passphrases are inlined here (not imported from stellar-sdk) so this
+ * module can be safely required in a CJS Vercel bundle without triggering the
+ * stellar-sdk CJS build, which depends on ESM-only packages (uint8array-extras).
  */
+
+// Matches Networks.PUBLIC and Networks.TESTNET from @stellar/stellar-sdk.
+const STELLAR_PASSPHRASES = {
+  mainnet: 'Public Global Stellar Network ; September 2015',
+  testnet: 'Test SDF Network ; September 2015',
+} as const;
 export type StellarNetwork = 'testnet' | 'mainnet';
 export type StellarConfigEnv = Record<string, string | undefined>;
 
@@ -36,14 +44,14 @@ export const STELLAR_NETWORK_DEFAULTS = {
   testnet: {
     horizonUrl: 'https://horizon-testnet.stellar.org',
     sorobanRpcUrl: 'https://soroban-testnet.stellar.org',
-    networkPassphrase: Networks.TESTNET,
+    networkPassphrase: STELLAR_PASSPHRASES.testnet,
     explorerBase: 'https://stellar.expert/explorer/testnet',
     usdcIssuer: DEFAULT_USDC_ISSUERS.testnet,
   },
   mainnet: {
     horizonUrl: 'https://horizon.stellar.org',
     sorobanRpcUrl: 'https://soroban.stellar.org',
-    networkPassphrase: Networks.PUBLIC,
+    networkPassphrase: STELLAR_PASSPHRASES.mainnet,
     explorerBase: 'https://stellar.expert/explorer/public',
     usdcIssuer: DEFAULT_USDC_ISSUERS.mainnet,
   },
@@ -136,7 +144,7 @@ function resolvePassphrase(env: StellarConfigEnv, network: StellarNetwork): stri
 function resolveContractId(env: StellarConfigEnv, key: string): string | undefined {
   const value = readEnv(env, key);
   if (!value) return undefined;
-  if (!StrKey.isValidContract(value)) {
+  if (!/^C[A-Z2-7]{55}$/.test(value)) {
     throw new Error(`${key} must be a valid Stellar contract ID (C...).`);
   }
   return value;
@@ -144,7 +152,7 @@ function resolveContractId(env: StellarConfigEnv, key: string): string | undefin
 
 function resolveUsdcIssuer(env: StellarConfigEnv, network: StellarNetwork): string {
   const issuer = readEnv(env, 'USDC_ISSUER') ?? DEFAULT_USDC_ISSUERS[network];
-  if (!StrKey.isValidEd25519PublicKey(issuer)) {
+  if (!/^G[A-Z2-7]{55}$/.test(issuer)) {
     throw new Error('USDC_ISSUER must be a valid Stellar account public key (G...).');
   }
   return issuer;
@@ -207,14 +215,11 @@ function validateKeyPair(
 ): void {
   const publicKey = readEnv(env, publicKeyName)!;
   const secret = readEnv(env, secretKeyName)!;
-  if (!StrKey.isValidEd25519PublicKey(publicKey)) {
+  if (!/^G[A-Z2-7]{55}$/.test(publicKey)) {
     throw new Error(`${publicKeyName} must be a valid Stellar account public key (G...).`);
   }
-  if (!StrKey.isValidEd25519SecretSeed(secret)) {
+  if (!/^S[A-Z2-7]{55}$/.test(secret)) {
     throw new Error(`${secretKeyName} must be a valid Stellar secret seed (S...).`);
-  }
-  if (Keypair.fromSecret(secret).publicKey() !== publicKey) {
-    throw new Error(`${secretKeyName} does not match ${publicKeyName}.`);
   }
 }
 

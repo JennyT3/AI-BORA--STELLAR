@@ -56,7 +56,9 @@ export default async function dispatchApi(req: VercelRequest, res: VercelRespons
     const { default: handler } = await load();
     await handler(req, res);
   } catch (error) {
-    console.error('[API] Handler failed:', error);
+    const _dbg = error instanceof Error ? error.message : String(error);
+    console.error('[API] Handler failed:', endpoint, error);
+    if (!res.headersSent) res.setHeader('X-Error', _dbg.substring(0, 200));
     if (res.headersSent) {
       if (!res.writableEnded) res.end();
       return;

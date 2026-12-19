@@ -1,4 +1,4 @@
-import * as StellarSdk from '@stellar/stellar-sdk';
+import type * as StellarSdk from '@stellar/stellar-sdk';
 import { NETWORK_PASSPHRASE, SOROBAN_RPC_URL as RPC_URL } from './stellarNetwork.js';
 
 const SPLIT_FUNCTION = 'record_received_and_split';
@@ -27,7 +27,8 @@ export function supportsAtomicSplit(spec: StellarSdk.contract.Spec): boolean {
 }
 
 async function readDeployment({ vendor, contractId, tokenContractId }: SplitDeployment) {
-  const server = new StellarSdk.rpc.Server(RPC_URL, { timeout: 4_000 });
+  const sdk = await import('@stellar/stellar-sdk');
+  const server = new sdk.rpc.Server(RPC_URL, { timeout: 4_000 });
   const [splitter, token] = await Promise.all([
     server.getContractInstance(contractId),
     server.getContractInstance(tokenContractId),
@@ -38,20 +39,21 @@ async function readDeployment({ vendor, contractId, tokenContractId }: SplitDepl
   // The Rust contract's instance key is DataKey::Admin, encoded as [Symbol("Admin")].
   const admin = splitter.storage?.find(({ key }) => key.type === 'scvVec' &&
     key.vec?.length === 1 && key.vec[0].type === 'scvSymbol' && key.vec[0].sym.toString() === 'Admin');
-  if (!admin || StellarSdk.scValToNative(admin.val) !== vendor) return false;
+  if (!admin || sdk.scValToNative(admin.val) !== vendor) return false;
 
   const wasm = await server.getContractWasmByHash(splitter.executable.wasmHash.value);
-  return supportsAtomicSplit(StellarSdk.contract.Spec.fromWasm(wasm));
+  return supportsAtomicSplit(sdk.contract.Spec.fromWasm(wasm));
 }
 
-export function verifySplitDeployment(deployment: SplitDeployment): Promise<boolean> {
-  if (!StellarSdk.StrKey.isValidEd25519PublicKey(deployment.issuer) ||
-      !StellarSdk.StrKey.isValidContract(deployment.contractId) ||
-      !StellarSdk.StrKey.isValidContract(deployment.tokenContractId)) {
-    return Promise.resolve(false);
+export async function verifySplitDeployment(deployment: SplitDeployment): Promise<boolean> {
+  const sdk = await import('@stellar/stellar-sdk');
+  if (!sdk.StrKey.isValidEd25519PublicKey(deployment.issuer) ||
+      !sdk.StrKey.isValidContract(deployment.contractId) ||
+      !sdk.StrKey.isValidContract(deployment.tokenContractId)) {
+    return false;
   }
-  const expectedToken = new StellarSdk.Asset('USDC', deployment.issuer).contractId(NETWORK_PASSPHRASE);
-  if (expectedToken !== deployment.tokenContractId) return Promise.resolve(false);
+  const expectedToken = new sdk.Asset('USDC', deployment.issuer).contractId(NETWORK_PASSPHRASE);
+  if (expectedToken !== deployment.tokenContractId) return false;
 
   // One entry per warm process, tied to the exact configured network identities.
   // Share the in-flight request and keep failures briefly to avoid hammering RPC.
