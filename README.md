@@ -311,7 +311,7 @@ The provider (`back/handlers/x402-provider.ts`, route `/api/x402/:service` plus 
 
 ## Contract addresses & API routes
 
-Contract IDs and explorer links are in [Deployed contracts](#deployed-contracts-stellar-testnet) above. Full function/event/storage reference for `PaymentSplitter`, `ProposalRegistry`, `AgentRegistry`, and `Bóveda` is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#2-smart-contract-interactions); exact typed signatures, status enums, metadata, migration notes, and expected-interface verification are in [docs/CONTRACT_INTERFACES.md](docs/CONTRACT_INTERFACES.md). All `/api/*` routes below receive the shared API security headers (#178), and Firestore index/TTL operations are documented in [docs/FIRESTORE_OPERATIONS.md](docs/FIRESTORE_OPERATIONS.md).
+Contract IDs and explorer links are in [Deployed contracts](#deployed-contracts-stellar-testnet) above. Full function/event/storage reference for `PaymentSplitter`, `ProposalRegistry`, `AgentRegistry`, and `Bóveda` is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#2-smart-contract-interactions); exact typed signatures, status enums, metadata, migration notes, and expected-interface verification are in [docs/CONTRACT_INTERFACES.md](docs/CONTRACT_INTERFACES.md). Per-endpoint request/response schemas, auth, rate limits, error codes, side effects, Soroban calls, and env vars are in **[docs/API.md](docs/API.md)**. All `/api/*` routes below receive the shared API security headers (#178), and Firestore index/TTL operations are documented in [docs/FIRESTORE_OPERATIONS.md](docs/FIRESTORE_OPERATIONS.md).
 
 | API route | Purpose |
 |---|---|
@@ -465,6 +465,7 @@ Security documentation: **[docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)** (assets
 | Document | What it covers |
 |---|---|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System overview, exact contract ABIs/events/storage (status enums + metadata), money flows (escrow/split/refund, x402, Pollar), Why Stellar, security model, deployment topology (incl. reconcile cron), API routes |
+| [docs/API.md](docs/API.md) | Per-endpoint backend API reference (#163): methods, auth (Firebase custom-claim roles, `x-api-key`, `CRON_SECRET`, magic-link tokens, staff passkeys), rate limits, request/response schemas, errors/codes, Firestore side effects, Soroban calls, and env vars |
 | [docs/CONTRACT_INTERFACES.md](docs/CONTRACT_INTERFACES.md) | Authoritative typed ABI reference for ProposalRegistry/PaymentSplitter (#152): status enums, `contract_version`/`contract_info`, storage/event shapes, migration notes, `verify-expected-interface.mjs` usage |
 | [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) | Assets, threat actors, threat matrix covering #120–#154 and #166–#189 technical fixes (T1–T44), implemented mitigations vs remaining deployment/manual verification, monitoring rules (MON-01–MON-10), incident response & key rotation (incl. `CRON_SECRET`) |
 | [docs/SIGNING_ENDPOINT.md](docs/SIGNING_ENDPOINT.md) | Hardened `/api/sign-and-submit`: network/mainnet opt-in (`ALLOW_MAINNET_SIGNING`), local+shared rate limits, sanitized `audit_logs` fields, no arbitrary XDR or secret logging |
