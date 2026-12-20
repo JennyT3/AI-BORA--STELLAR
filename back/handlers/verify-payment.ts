@@ -1,12 +1,10 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { Horizon, NotFoundError, StrKey, Transaction, TransactionBuilder } from '@stellar/stellar-sdk';
 import { getFirebaseAdminDb } from '../api/_lib/firebaseAdmin.js';
 import { memoDocumentId, paymentMemo } from '../api/_lib/memoVerification.js';
 import { applyCors, checkRateLimit, checkSharedRateLimit, requireJsonBody } from '../api/_lib/security.js';
 import { HORIZON_URL, NETWORK, NETWORK_PASSPHRASE } from '../api/_lib/stellarNetwork.js';
 
 const RATE_LIMIT = { name: 'verify-payment', limit: 30, windowMs: 60_000 } as const;
-const horizon = new Horizon.Server(HORIZON_URL);
 const PRICES = new Map([
   ['marketing-plan', '0.0500000'],
   ['sales-script', '0.0300000'],
@@ -28,13 +26,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   const vendor = process.env.VENDOR_PUBLIC;
-  if (!vendor || !StrKey.isValidEd25519PublicKey(vendor)) {
+  if (!vendor || !/^G[A-Z2-7]{55}$/.test(vendor)) {
     return res.status(503).json({ error: 'Server configuration error' });
   }
 
   try {
+    // Load stellar-sdk dynamically to avoid CJS→ESM conflicts with its dependencies.
+    const { Horizon, NotFoundError, Transaction, TransactionBuilder } = await import('@stellar/stellar-sdk');
     const db = getFirebaseAdminDb();
     if (!await checkSharedRateLimit(req, res, RATE_LIMIT)) return;
+    const horizon = new Horizon.Server(HORIZON_URL);
     const record = await horizon.transactions().transaction(txHash).call();
     const tx = TransactionBuilder.fromXDR(record.envelope_xdr, NETWORK_PASSPHRASE);
     const expectedMemo = paymentMemo(`AI-BORA:${serviceId}:${orderId}`);
@@ -59,11 +60,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     return res.status(200).json({ success: true, serviceId, orderId, txHash });
   } catch (error) {
+    const { NotFoundError } = await import('@stellar/stellar-sdk').catch(() => ({ NotFoundError: null }));
     const failure = error as { code?: unknown };
     if (failure.code === 6 || failure.code === 'already-exists') {
       return res.status(409).json({ success: false, error: 'Payment already verified' });
     }
-    if (error instanceof NotFoundError) {
+    if (NotFoundError && error instanceof NotFoundError) {
       return res.status(404).json({ success: false, error: `Transaction not found on Stellar ${NETWORK}` });
     }
     console.error('[VerifyPayment] Could not verify payment:', error);

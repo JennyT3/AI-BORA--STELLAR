@@ -6,7 +6,7 @@
  * flow (@pollar/core in `front/`) uses the publishable key.
  *
  * Purpose for AI BORA: after the on-chain 70/30 PaymentSplitter settles, the
- * collaborator's 30% lives as USDC on a Stellar wallet. Server-side we keep a
+ * collaborator's 70% lives as USDC on a Stellar wallet. Server-side we keep a
  * Pollar custodial wallet registered for each collaborator (so they can receive
  * the split) and we validate SDK access tokens so the frontend off-ramp
  * (SEP-24, `createOffRamp`) is authorized on our backend too.

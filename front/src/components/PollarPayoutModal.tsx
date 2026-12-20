@@ -230,7 +230,7 @@ export default function PollarPayoutModal({
           <h2 id={titleId} style={styles.title}>Cash out with Pollar</h2>
         </div>
         <p style={styles.subtitle}>
-          Turn your 30% Stellar payout (USDC) into local money — Mobile Money, PIX, SPEI, PSE, ACH
+          Turn your 70% Stellar payout (USDC) into local money — Mobile Money, PIX, SPEI, PSE, ACH
           or bank transfer.
         </p>
 

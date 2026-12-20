@@ -1,0 +1,13 @@
+node_modules
+front/node_modules
+back/node_modules
+ai/node_modules
+front/dist
+back/dist
+contracts/target
+contracts/*/target
+.vercel/output
+docs/screenshots
+*.wasm
+*.lock
+patches

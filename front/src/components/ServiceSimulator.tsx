@@ -37,22 +37,22 @@ const CATEGORY_LABEL: Record<string, string> = {
 };
 
 const SERVICES = [
-  { id: "redes-sociais", name: "Social media management", category: "Marketing", color: "#E1306C", description: "Full management of your social channels with strategy and growth.", detalhamento: ["Monthly content planning", "Publishing schedule", "Performance reports", "Growth strategy", "Daily support and engagement"] },
-  { id: "content", name: "Content creation", category: "Marketing", color: "#E1306C", description: "Persuasive, creative copy that drives engagement.", detalhamento: ["Post copy", "Creative captions", "Persuasive copywriting", "Blog content", "Newsletters"] },
-{ id: "design-posts", name: "Post design", category: "Design", color: "#F25C05", description: "Professional visual design for your social feeds.", detalhamento: ["Custom graphic posts", "Informative carousels", "Stories and Reels", "Banners and covers", "Brand templates"] },
-  { id: "logo", name: "Logo design", category: "Design", color: "#F25C05", description: "Distinctive, professional logo concepts.", detalhamento: ["3 initial concepts", "Unlimited revisions", "Multiple file formats", "Basic brand guidelines", "Commercial use"] },
-  { id: "identity", name: "Corporate identity", category: "Design", color: "#F25C05", description: "Complete visual identity for your brand.", detalhamento: ["Logo + variations", "Colour palette", "Typography", "Business card", "Corporate folder"] },
-  { id: "videos", name: "Video production", category: "Multimedia", color: "#E74C3C", description: "Professional video for marketing and ads.", detalhamento: ["Script and storyboard", "Professional filming", "Editing and post-production", "Motion graphics", "4K delivery"] },
-  { id: "reels", name: "Reels creation", category: "Multimedia", color: "#E74C3C", description: "High-impact Reels for Instagram and TikTok.", detalhamento: ["Creative concept", "Short script", "Dynamic editing", "Trending audio", "Reach-focused optimisation"] },
-  { id: "website", name: "Website / landing page", category: "Web", color: "#3498DB", description: "Modern, responsive websites.", detalhamento: ["Responsive design", "SEO-friendly structure", "Contact forms", "Analytics integration", "SSL included"] },
-  { id: "ecommerce", name: "Online store", category: "Web", color: "#3498DB", description: "Full e-commerce setup.", detalhamento: ["Product management", "Secure payments", "Integrated shipping", "Admin dashboard", "Professional template"] },
-  { id: "seo", name: "Local SEO", category: "Web", color: "#3498DB", description: "Optimisation for local search visibility.", detalhamento: ["Optimised business profile", "Local keywords", "Local backlinks", "Review management", "Monthly reports"] },
-  { id: "meta-ads", name: "Facebook/Instagram Ads", category: "Advertising", color: "#F39C12", description: "Meta Ads campaigns.", detalhamento: ["Advanced targeting", "Creative production", "A/B testing", "Pixel setup", "Results reporting"] },
-  { id: "email", name: "Email Marketing", category: "Marketing", color: "#E1306C", description: "Email programmes built to convert.", detalhamento: ["Template design", "Email automation", "List segmentation", "A/B testing", "Open-rate reporting"] },
-  { id: "chatbot", name: "WhatsApp chatbot", category: "Automation", color: "#2ECC71", description: "Automated WhatsApp assistant, 24/7.", detalhamento: ["Auto-replies", "Interactive menu", "Meeting booking", "CRM integration", "AI-powered flows"] },
-  { id: "ia-automacao", name: "AI & automation", category: "Automation", color: "#2ECC71", description: "Smart workflows across your stack.", detalhamento: ["Task automation", "App integrations", "Custom workflows", "Automated reporting", "Virtual assistant"] },
-  { id: "photography", name: "Professional photography", category: "Multimedia", color: "#E74C3C", description: "Professional photo sessions.", detalhamento: ["2h session", "20 edited photos", "Commercial use", "Multiple setups", "High resolution"] },
-  { id: "consulting", name: "Strategic consulting", category: "Consulting", color: "#1ABC9C", description: "Consulting focused on growth.", detalhamento: ["Business analysis", "Digital strategy", "Action plan", "Monthly sessions", "Priority support"] },
+  { id: "redes-sociais", name: "Social media management", category: "Marketing", color: "#E1306C", price: 299, priceNote: "/month", description: "Full management of your social channels with strategy and growth.", detalhamento: ["Monthly content planning", "Publishing schedule", "Performance reports", "Growth strategy", "Daily support and engagement"] },
+  { id: "content", name: "Content creation", category: "Marketing", color: "#E1306C", price: 149, priceNote: "/month", description: "Persuasive, creative copy that drives engagement.", detalhamento: ["Post copy", "Creative captions", "Persuasive copywriting", "Blog content", "Newsletters"] },
+  { id: "design-posts", name: "Post design", category: "Design", color: "#F25C05", price: 199, priceNote: "/month", description: "Professional visual design for your social feeds.", detalhamento: ["Custom graphic posts", "Informative carousels", "Stories and Reels", "Banners and covers", "Brand templates"] },
+  { id: "logo", name: "Logo design", category: "Design", color: "#F25C05", price: 299, priceNote: "", description: "Distinctive, professional logo concepts.", detalhamento: ["3 initial concepts", "Unlimited revisions", "Multiple file formats", "Basic brand guidelines", "Commercial use"] },
+  { id: "identity", name: "Corporate identity", category: "Design", color: "#F25C05", price: 599, priceNote: "", description: "Complete visual identity for your brand.", detalhamento: ["Logo + variations", "Colour palette", "Typography", "Business card", "Corporate folder"] },
+  { id: "videos", name: "Video production", category: "Multimedia", color: "#E74C3C", price: 499, priceNote: "", description: "Professional video for marketing and ads.", detalhamento: ["Script and storyboard", "Professional filming", "Editing and post-production", "Motion graphics", "4K delivery"] },
+  { id: "reels", name: "Reels creation", category: "Multimedia", color: "#E74C3C", price: 199, priceNote: "", description: "High-impact Reels for Instagram and TikTok.", detalhamento: ["Creative concept", "Short script", "Dynamic editing", "Trending audio", "Reach-focused optimisation"] },
+  { id: "website", name: "Website / landing page", category: "Web", color: "#3498DB", price: 799, priceNote: "", description: "Modern, responsive websites.", detalhamento: ["Responsive design", "SEO-friendly structure", "Contact forms", "Analytics integration", "SSL included"] },
+  { id: "ecommerce", name: "Online store", category: "Web", color: "#3498DB", price: 1299, priceNote: "", description: "Full e-commerce setup.", detalhamento: ["Product management", "Secure payments", "Integrated shipping", "Admin dashboard", "Professional template"] },
+  { id: "seo", name: "Local SEO", category: "Web", color: "#3498DB", price: 199, priceNote: "/month", description: "Optimisation for local search visibility.", detalhamento: ["Optimised business profile", "Local keywords", "Local backlinks", "Review management", "Monthly reports"] },
+  { id: "meta-ads", name: "Facebook/Instagram Ads", category: "Advertising", color: "#F39C12", price: 399, priceNote: "/month", description: "Meta Ads campaigns.", detalhamento: ["Advanced targeting", "Creative production", "A/B testing", "Pixel setup", "Results reporting"] },
+  { id: "email", name: "Email Marketing", category: "Marketing", color: "#E1306C", price: 199, priceNote: "/month", description: "Email programmes built to convert.", detalhamento: ["Template design", "Email automation", "List segmentation", "A/B testing", "Open-rate reporting"] },
+  { id: "chatbot", name: "WhatsApp chatbot", category: "Automation", color: "#2ECC71", price: 349, priceNote: "", description: "Automated WhatsApp assistant, 24/7.", detalhamento: ["Auto-replies", "Interactive menu", "Meeting booking", "CRM integration", "AI-powered flows"] },
+  { id: "ia-automacao", name: "AI & automation", category: "Automation", color: "#2ECC71", price: 499, priceNote: "", description: "Smart workflows across your stack.", detalhamento: ["Task automation", "App integrations", "Custom workflows", "Automated reporting", "Virtual assistant"] },
+  { id: "photography", name: "Professional photography", category: "Multimedia", color: "#E74C3C", price: 299, priceNote: "", description: "Professional photo sessions.", detalhamento: ["2h session", "20 edited photos", "Commercial use", "Multiple setups", "High resolution"] },
+  { id: "consulting", name: "Strategic consulting", category: "Consulting", color: "#1ABC9C", price: 199, priceNote: "/session", description: "Consulting focused on growth.", detalhamento: ["Business analysis", "Digital strategy", "Action plan", "Monthly sessions", "Priority support"] },
 ];
 
 const CATEGORIES = [
@@ -91,7 +91,7 @@ function DetailModal({ service, isSelected, onAdd, onClose }: {
               <button data-dialog-focus aria-label="Close service details" onClick={onClose} style={{ position: "absolute", top: 16, right: 16, background: "none", border: "none", cursor: "pointer", padding: 4, color: "#888" }}>
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
               </button>
-              
+
               <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
                 <div style={{ width: 56, height: 56, borderRadius: 16, backgroundColor: service.color + "15", display: "flex", alignItems: "center", justifyContent: "center", color: service.color }}>
                   <span dangerouslySetInnerHTML={{ __html: ICONS[service.name] }} style={{ width: 28, height: 28 }} />
@@ -105,8 +105,13 @@ function DetailModal({ service, isSelected, onAdd, onClose }: {
 
             {/* Content */}
             <div style={{ padding: 24 }}>
+              <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginBottom: 16 }}>
+                <span style={{ fontSize: 28, fontWeight: 900, color: service.color }}>{service.price}</span>
+                <span style={{ fontSize: 14, fontWeight: 700, color: service.color }}>USDC</span>
+                {service.priceNote && <span style={{ fontSize: 12, color: "#999" }}>{service.priceNote}</span>}
+              </div>
               <p style={{ fontSize: 14, color: "#666", lineHeight: 1.6, marginBottom: 20 }}>{service.description}</p>
-              
+
               <div style={{ backgroundColor: "#F8F7F4", borderRadius: 14, padding: 20 }}>
                 <h4 style={{ fontSize: 13, fontWeight: 700, color: "#1A1A1A", margin: "0 0 14px" }}>What is included:</h4>
                 <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -122,11 +127,11 @@ function DetailModal({ service, isSelected, onAdd, onClose }: {
 
             {/* Footer */}
             <div style={{ padding: "16px 24px 24px", display: "flex", gap: 10 }}>
-              <button 
+              <button
                 onClick={isSelected ? onClose : onAdd}
-                style={{ 
-                  flex: 1, padding: "14px", borderRadius: 12, border: "none", 
-                  backgroundColor: isSelected ? service.color : "#F22283", 
+                style={{
+                  flex: 1, padding: "14px", borderRadius: 12, border: "none",
+                  backgroundColor: isSelected ? service.color : "#F22283",
                   color: "#fff", fontSize: 14, fontWeight: 700, cursor: "pointer",
                   display: "flex", alignItems: "center", justifyContent: "center", gap: 8
                 }}
@@ -139,7 +144,7 @@ function DetailModal({ service, isSelected, onAdd, onClose }: {
                 ) : (
                   <>
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                    Add this
+                    Add · {service.price} USDC{service.priceNote}
                   </>
                 )}
               </button>
@@ -166,7 +171,7 @@ export function ServiceSimulator() {
     <>
       <section id="simulator" style={{ backgroundColor: "#F8F7F4", padding: "60px 16px" }}>
         <div style={{ maxWidth: 1200, margin: "0 auto" }}>
-          
+
           <div style={{ textAlign: "center", marginBottom: 32 }}>
             <div style={{ width: 50, height: 3, backgroundColor: "#F25C05", margin: "0 auto 16px", borderRadius: 2 }} />
             <h2 style={{ fontWeight: 900, fontSize: "clamp(24px, 5vw, 36px)", color: "#1A1A1A", margin: "0 0 10px" }}>
@@ -194,13 +199,13 @@ export function ServiceSimulator() {
           </div>
 
           <div style={{ display: "flex", flexWrap: "wrap", gap: 32 }}>
-            
+
             {/* Services grid */}
             <div style={{ flex: "1 1 650px" }}>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 14 }}>
                 {filteredServices.map(service => {
                   const isSelected = selected.includes(service.id);
-                  
+
                   return (
                     <motion.div
                         key={service.id}
@@ -239,6 +244,9 @@ export function ServiceSimulator() {
                         </span>
 
                         <span style={{ fontSize: 11, color: "#666", lineHeight: 1.4 }}>{service.description}</span>
+                        <span style={{ fontSize: 15, fontWeight: 800, color: service.color }}>
+                          {service.price} USDC<span style={{ fontSize: 10, fontWeight: 500, color: "#999" }}>{service.priceNote}</span>
+                        </span>
                         </motion.button>
 
                         <button type="button"
@@ -246,7 +254,7 @@ export function ServiceSimulator() {
                           onClick={() => setDetailModalService(service)}
                           style={{
                             display: "flex", alignItems: "center", justifyContent: "center", gap: 4, marginTop: "auto",
-                            padding: "6px 10px", borderRadius: 12, 
+                            padding: "6px 10px", borderRadius: 12,
                             backgroundColor: "#F5F5F5",
                             fontSize: 10, fontWeight: 600, color: "#888",
                             cursor: "pointer", alignSelf: "flex-start"
@@ -268,7 +276,7 @@ export function ServiceSimulator() {
                   <span dangerouslySetInnerHTML={{ __html: `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px;vertical-align:middle"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>` }} />
                   Your package
                 </h3>
-                
+
                 {selected.length === 0 ? (
                   <div style={{ textAlign: "center", padding: "24px 0" }}>
                     <div style={{ width: 48, height: 48, borderRadius: "50%", backgroundColor: "#F5F2F0", margin: "0 auto 10px", display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -289,11 +297,31 @@ export function ServiceSimulator() {
                         </div>
                       ))}
                     </div>
-                    <div style={{ padding: "10px", backgroundColor: "#F5F2F0", borderRadius: 10, marginBottom: 12 }}>
-                      <div style={{ display: "flex", justifyContent: "space-between" }}>
-                        <span style={{ fontSize: 11, fontWeight: 600 }}>Total:</span>
-                        <span style={{ fontSize: 14, fontWeight: 800, color: "#F22283" }}>{selected.length}</span>
+                    <div style={{ padding: "10px", backgroundColor: "#F5F2F0", borderRadius: 10, marginBottom: 8 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                        <span style={{ fontSize: 11, fontWeight: 600, color: "#666" }}>{selected.length} service{selected.length !== 1 ? 's' : ''}</span>
+                        <span style={{ fontSize: 18, fontWeight: 900, color: "#F22283" }}>
+                          {selectedServices.reduce((s, x) => s + x.price, 0)} <span style={{ fontSize: 11, fontWeight: 600 }}>USDC</span>
+                        </span>
                       </div>
+                    </div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
+                      {([
+                        { label: "Paid in USDC", color: "#2775CA" },
+                        { label: "Stellar network", color: "#7B2D8B" },
+                        { label: "Freighter wallet", color: "#10B981" },
+                      ] as const).map(badge => (
+                        <span key={badge.label} style={{
+                          display: "inline-flex", alignItems: "center", gap: 4,
+                          fontSize: 9, fontWeight: 700, color: badge.color,
+                          backgroundColor: badge.color + "12",
+                          border: `1px solid ${badge.color}30`,
+                          borderRadius: 20, padding: "4px 8px", letterSpacing: 0.3,
+                        }}>
+                          <span style={{ width: 5, height: 5, borderRadius: "50%", backgroundColor: badge.color, display: "inline-block", flexShrink: 0 }} />
+                          {badge.label}
+                        </span>
+                      ))}
                     </div>
                   </>
                 )}
@@ -305,13 +333,13 @@ export function ServiceSimulator() {
                     width: "100%", padding: "14px", borderRadius: 10,
                     fontWeight: 700, fontSize: 13, textAlign: "center", border: "none",
                     backgroundColor: selected.length > 0 ? "#F22283" : "#e5e5e5",
-                    color: selected.length > 0 ? "#fff" : "#999", 
+                    color: selected.length > 0 ? "#fff" : "#999",
                     cursor: selected.length > 0 ? "pointer" : "not-allowed",
                     boxShadow: selected.length > 0 ? "0 4px 16px rgba(242,34,131,0.3)" : "none",
                   }}
                 >
                   <span style={{ marginRight: 6 }} dangerouslySetInnerHTML={{ __html: `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="M12 15l-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.25-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/></svg>` }} />
-                  Request quote {selected.length > 0 && `(${selected.length})`}
+                  {selected.length > 0 ? `Get quote · ${selectedServices.reduce((s, x) => s + x.price, 0)} USDC` : 'Request quote'}
                 </button>
 
                 {selected.length > 0 && (

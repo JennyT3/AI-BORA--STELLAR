@@ -13,7 +13,6 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { Horizon, NotFoundError, StrKey, Transaction, TransactionBuilder } from '@stellar/stellar-sdk';
 import { getFirebaseAdminDb } from '../api/_lib/firebaseAdmin.js';
 import { memoDocumentId, paymentMemo } from '../api/_lib/memoVerification.js';
 import { applyCors, checkRateLimit, checkSharedRateLimit } from '../api/_lib/security.js';
@@ -39,7 +38,7 @@ const SALES_LINES = [
   'Hi [Name], thanks for making time today — I will keep this to five minutes.',
   'AI BORA helps agencies and SMBs get paid on Stellar without chasing invoices.',
   'Clients pay a fixed-price invoice in USDC from their own wallet.',
-  'PaymentSplitter settles 70% to the company and 30% to the collaborator automatically.',
+  'PaymentSplitter settles 70% to the collaborator and 30% to the company automatically.',
   'Proposals are anchored on-chain, so every document hash can be verified later.',
   'AI agents can also buy your services directly through the x402 protocol.',
   'Setup takes minutes: connect Freighter, create an invoice, share the payment link.',
@@ -425,7 +424,10 @@ const PAYMENT_RESPONSE_HEADERS = [
 
 const ALLOWED_REQUEST_HEADERS = 'Accept, Content-Type, X-Api-Key, Authorization, X-Payment, X-Payment-Order-Id';
 
-const horizon = new Horizon.Server(HORIZON_URL);
+// Stellar public key: Base32-encoded 32-byte key with 'G' prefix (56 chars).
+function isValidStellarPublicKey(key: string): boolean {
+  return /^G[A-Z2-7]{55}$/.test(key);
+}
 
 function singleValue(value: unknown): string | undefined {
   if (typeof value === 'string') return value;
@@ -487,7 +489,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   const vendor = process.env.VENDOR_PUBLIC?.trim();
-  if (!vendor || !StrKey.isValidEd25519PublicKey(vendor)) {
+  if (!vendor || !isValidStellarPublicKey(vendor)) {
     return res.status(503).json({ error: 'Server configuration error' });
   }
 
@@ -532,9 +534,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const expectedMemo = paymentMemo(`AI-BORA:${service.id}:${orderId}`);
   try {
+    // Load stellar-sdk dynamically to avoid CJS→ESM conflicts with its dependencies.
+    const { Horizon, NotFoundError, Transaction, TransactionBuilder } = await import('@stellar/stellar-sdk');
     const db = getFirebaseAdminDb();
     if (!await checkSharedRateLimit(req, res, VERIFY_RATE_LIMIT)) return;
 
+    const horizon = new Horizon.Server(HORIZON_URL);
     const record = await horizon.transactions().transaction(txHash).call();
     if (!record?.successful) {
       return res.status(422).json({ success: false, error: 'Transaction was not successful' });
@@ -578,11 +583,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       },
     });
   } catch (error) {
+    const { NotFoundError } = await import('@stellar/stellar-sdk').catch(() => ({ NotFoundError: null }));
     const failure = error as { code?: unknown };
     if (failure.code === 6 || failure.code === 'already-exists') {
       return res.status(409).json({ success: false, error: 'Payment already verified' });
     }
-    if (error instanceof NotFoundError) {
+    if (NotFoundError && error instanceof NotFoundError) {
       return res.status(404).json({ success: false, error: `Transaction not found on Stellar ${NETWORK}` });
     }
     console.error('[X402Provider] Could not verify payment:', error);

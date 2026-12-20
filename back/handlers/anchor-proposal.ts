@@ -21,7 +21,6 @@
  */
 
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import * as StellarSdk from '@stellar/stellar-sdk';
 import { getFirebaseAdminDb } from '../api/_lib/firebaseAdmin.js';
 import { resolveProposalRegistry, storeProposalOperationForRegistry } from '../api/_lib/proposalContract.js';
 import { applyCors, verifyFirebaseIdToken, requireInternalApiKey, PRIVILEGED_ROLES, checkSharedRateLimit, requireJsonBody } from '../api/_lib/security.js';
@@ -37,6 +36,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
+
+  const StellarSdk = await import('@stellar/stellar-sdk');
 
   if (!requireJsonBody(req, res)) return;
 
@@ -131,7 +132,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const keypair = StellarSdk.Keypair.fromSecret(SERVER_SECRET);
     const adminAddress = keypair.publicKey();
 
-    let account: StellarSdk.Account;
+    let account: Awaited<ReturnType<typeof server.getAccount>>;
     try {
       account = await server.getAccount(adminAddress);
     } catch {
@@ -144,7 +145,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
     }
 
-    const operationCall = storeProposalOperationForRegistry(registry, adminAddress, proposalId, providedHash, amount);
+    const operationCall = await storeProposalOperationForRegistry(registry, adminAddress, proposalId, providedHash, amount);
 
     const tx = new StellarSdk.TransactionBuilder(account, {
       fee: '100000',

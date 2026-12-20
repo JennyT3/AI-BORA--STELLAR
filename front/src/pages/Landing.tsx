@@ -15,14 +15,14 @@ import { usePageTitle } from '../hooks/usePageTitle';
 const integerFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 
 const STEPS = [
-  { icon: KeyRound, title: 'Agent wallet', text: 'The AI agent pays from its own Stellar testnet account — no browser wallet extension needed.' },
-  { icon: Store, title: 'Pick a service', text: 'Marketing plan 0.05, sales script 0.03, contract draft 0.10 XLM.' },
-  { icon: Send, title: 'Pay the provider', text: 'Signed XLM payment with a hash memo, AI-BORA:<service>.' },
-  { icon: CheckCircle2, title: 'Confirmed', text: 'Settled in seconds and verifiable on Stellar Expert.' },
+  { icon: KeyRound, title: 'Agent wallet', text: 'A temporary wallet is created in your browser and funded with Friendbot.' },
+  { icon: Store, title: 'Pick a service', text: 'Marketing brief 1.00 USDC · Sales script 0.50 USDC · Contract draft 2.00 USDC.' },
+  { icon: Send, title: 'Pay the provider', text: 'Signed payment with memo AI-BORA:<service>:<order>. Settles on Stellar in seconds.' },
+  { icon: CheckCircle2, title: 'Confirmed on-chain', text: 'The service is delivered only after the payment is verified on Stellar.' },
 ];
 
 const CONTRACTS = [
-  { name: 'PaymentSplitter', id: CONTRACT_IDS.PAYMENT_SPLITTER, icon: Split, text: '70% company · 30% collaborator' },
+  { name: 'PaymentSplitter', id: CONTRACT_IDS.PAYMENT_SPLITTER, icon: Split, text: '70% collaborator · 30% company' },
   { name: 'ProposalRegistry', id: CONTRACT_IDS.PROPOSAL_REGISTRY, icon: ScrollText, text: 'Anchors proposal PDF hashes' },
   { name: 'AgentRegistry', id: CONTRACT_IDS.AGENT_REGISTRY, icon: Boxes, text: 'On-chain AI agent registry' },
 ];
@@ -58,8 +58,8 @@ function SplitBar() {
         <motion.div style={{ background: 'var(--ab-cyan)' }} {...grow('30%', 0.2)} />
       </div>
       <div className="ab-split-legend">
-        <span><i style={{ background: 'var(--ab-orange)' }} />70% Company</span>
-        <span><i style={{ background: 'var(--ab-cyan)' }} />30% Collaborator</span>
+        <span><i style={{ background: 'var(--ab-orange)' }} />70% Collaborator</span>
+        <span><i style={{ background: 'var(--ab-cyan)' }} />30% Company</span>
       </div>
     </>
   );

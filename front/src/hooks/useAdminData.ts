@@ -280,7 +280,7 @@ export function useAdminData({ currentUserId }: UseAdminDataOptions) {
           console.error("Failed to send response email:", emailErr);
         }
       }
-      
+
       const clientLinked = clients.find(c => c.proposalId === proposal.id);
       if (clientLinked) {
         await updateClient(clientLinked.id, {
@@ -290,7 +290,7 @@ export function useAdminData({ currentUserId }: UseAdminDataOptions) {
         });
         loadClients();
       }
-      
+
       // Create tasks automatically if the proposal was accepted
       if (response === "yes" && proposal.services && proposal.services.length > 0) {
         const client = await getClientByProposalId(proposal.id);
@@ -305,14 +305,14 @@ export function useAdminData({ currentUserId }: UseAdminDataOptions) {
               status: 'available',
               recurring: true,
               periodicidade: 'monthly',
-              collaboratorPercentage: 30,
+              collaboratorPercentage: 70,
               salesRepPercentage: 10,
             });
           }
           loadTasks();
         }
       }
-      
+
       loadProposals();
     } catch (e) {
       alert("Error: " + e);

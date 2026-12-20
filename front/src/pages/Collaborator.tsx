@@ -12,7 +12,7 @@ export default function CollaboratorPage() {
   const [, params] = useRoute('/collaborator/:id');
   usePageTitle(
     'Collaborator Dashboard · AI BORA',
-    'Track assigned AI BORA tasks, delivery status, and 30% commissions, and cash out with Pollar.',
+    'Track assigned AI BORA tasks, delivery status, and 70% commissions, and cash out with Pollar.',
   );
 
   const [loading, setLoading] = useState(true);
@@ -26,7 +26,7 @@ export default function CollaboratorPage() {
 
   useEffect(() => {
     const id = params?.id;
-    
+
     if (id && id !== 'demo') {
       setCollaboratorId(id);
       loadCollaboratorData(id);
@@ -87,7 +87,7 @@ export default function CollaboratorPage() {
       );
       const snap = await getDocs(q);
       const assignedTasks = snap.docs.map(d => ({ id: d.id, ...d.data() } as Task));
-      
+
       // Load available tasks (disponivel)
       const qAvailable = query(
         collection(db, 'tasks'),
@@ -96,18 +96,18 @@ export default function CollaboratorPage() {
       );
       const snapAvailable = await getDocs(qAvailable);
       const available = snapAvailable.docs.map(d => ({ id: d.id, ...d.data() } as Task));
-      
+
       setTasks(assignedTasks);
       setAvailableTasks(available);
-      
+
       // Calculate total earned from paid tasks
       const paidTasks = assignedTasks.filter(t => t.status === 'paid');
       const earned = paidTasks.reduce((sum, t) => {
-        const commission = t.collaboratorCommissionAmount || (t.clientAmount || 0) * 0.3;
+        const commission = t.collaboratorCommissionAmount || (t.clientAmount || 0) * 0.7;
         return sum + commission;
       }, 0);
       setTotalEarned(earned);
-      
+
     } catch (err: any) {
       console.error('Error loading collaborator data:', err);
       setError('Could not load your tasks. Please try again.');
@@ -137,7 +137,7 @@ export default function CollaboratorPage() {
   const handleDeliver = async (taskId: string) => {
     const links = prompt('Enter delivery links (comma separated):');
     if (!links) return;
-    
+
     try {
       await deliverTask(taskId, [], links.split(',').map(l => l.trim()));
       loadCollaboratorData(collaboratorId!);
@@ -254,7 +254,7 @@ export default function CollaboratorPage() {
         <div style={styles.section}>
           <h2 style={styles.sectionTitle}>Available Tasks ({availableTasks.length})</h2>
           <p style={styles.sectionSubtitle}>Request to work on these tasks. Admin will approve your request.</p>
-          
+
           {availableTasks.map(task => (
             <div key={task.id} style={styles.taskCard}>
               <div style={styles.taskHeader}>
@@ -279,7 +279,7 @@ export default function CollaboratorPage() {
                 </div>
               </div>
 
-              <button 
+              <button
                 onClick={() => {
                   const name = prompt('Enter your name to request this task:');
                   if (name) {
@@ -373,7 +373,7 @@ export default function CollaboratorPage() {
                   <CheckCircle size={16} color="#22c55e" />
                   <span>Payment received on Stellar</span>
                   {task.proposalId && (
-                    <a 
+                    <a
                       href={EXPLORER_URLS.transaction(task.proposalId)}
                       target="_blank"
                       rel="noopener noreferrer"
@@ -400,8 +400,8 @@ export default function CollaboratorPage() {
             2. You complete the work<br/>
             3. Admin approves → Client receives invoice<br/>
             4. Client pays → <strong>PaymentSplitter</strong> auto-splits:<br/>
-            • 70% → Company (Admin)<br/>
-            • 30% → You (automatic via Stellar)<br/><br/>
+            • 70% → You (automatic via Stellar)<br/>
+            • 30% → Company<br/><br/>
             <a
               href={EXPLORER_BASE}
               target="_blank"

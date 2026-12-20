@@ -89,7 +89,7 @@ export default function AgentDemo() {
     const controller = new AbortController();
     abortRef.current = controller;
     setLog([]); setExchangeLog([]); setResult(null); setError(null); setPhase('request');
-    addLog('Service: ' + service + ' · price ' + selected.xlmPrice + ' XLM');
+    addLog('Service: ' + service + ' · price ' + selected.price + ' USDC (testnet: ' + selected.xlmTestnetPrice + ' XLM)');
     try {
       const r = await runAgentPayment(service, (step, msg, exchange) => {
         if (controller.signal.aborted || !mountedRef.current) return;
@@ -187,7 +187,10 @@ export default function AgentDemo() {
                     <input type="radio" name="service" value={s.id} checked={service === s.id} disabled={running} onChange={() => setService(s.id)} />
                     <strong>{s.label}</strong>
                   </span>
-                  <span className="price">{s.xlmPrice} XLM</span>
+                  <span className="price" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 1 }}>
+                    <span>{s.price} USDC</span>
+                    <span style={{ fontSize: 10, opacity: 0.5 }}>testnet: {s.xlmTestnetPrice} XLM</span>
+                  </span>
                 </label>
               ))}
             </div>
@@ -250,7 +253,7 @@ export default function AgentDemo() {
                       <h3>Payment confirmed</h3>
                     </div>
                     <div className="ab-kv"><span className="k">Service</span><span className="v">{selected.label}</span></div>
-                    <div className="ab-kv"><span className="k">Amount</span><span className="v">{result.amount} XLM</span></div>
+                    <div className="ab-kv"><span className="k">Amount</span><span className="v">{selected.price} USDC <span style={{ fontSize: 11, opacity: 0.5 }}>({result.amount} XLM testnet)</span></span></div>
                     <div className="ab-kv"><span className="k">Agent wallet</span><span className="v"><a href={EXPLORER_URLS.account(result.agentPublic)} target="_blank" rel="noopener noreferrer">{shortAddr(result.agentPublic, 8)} <ExternalLink size={12} /></a></span></div>
                     <div className="ab-kv"><span className="k">Ledger</span><span className="v">{result.ledger}</span></div>
                     <div className="ab-kv"><span className="k">Order</span><span className="v ab-mono" style={{ fontSize: 12 }}>{result.orderId}</span></div>

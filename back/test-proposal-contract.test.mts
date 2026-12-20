@@ -60,47 +60,47 @@ function optionWrapped(value: StellarSdk.xdr.ScVal): StellarSdk.xdr.ScVal {
   return StellarSdk.xdr.ScVal.scvVec([value]);
 }
 
-test('decodes a SHA-256 hash and legacy string status from the SDK simulation return value', () => {
+test('decodes a SHA-256 hash and legacy string status from the SDK simulation return value', async () => {
   const bytes = Buffer.alloc(32, 0x7f);
   const response = simulationResponse(StellarSdk.nativeToScVal({ pdf_hash: bytes, status: 'pending' }));
 
-  assert.deepEqual(readProposalHash(response), { hash: bytes.toString('hex'), status: 'pending' });
+  assert.deepEqual(await readProposalHash(response), { hash: bytes.toString('hex'), status: 'pending' });
 });
 
-test('decodes Option-wrapped legacy and current Proposal responses plus tuple fallbacks', () => {
+test('decodes Option-wrapped legacy and current Proposal responses plus tuple fallbacks', async () => {
   const bytes = Buffer.alloc(32, 0x7e);
 
   const legacyOption = simulationResponse(optionWrapped(
     StellarSdk.nativeToScVal({ pdf_hash: bytes, status: 'pending', client_email: proposalClientRef('p1') }),
   ));
-  assert.deepEqual(readProposalHash(legacyOption), { hash: bytes.toString('hex'), status: 'pending' });
+  assert.deepEqual(await readProposalHash(legacyOption), { hash: bytes.toString('hex'), status: 'pending' });
 
   const currentOption = simulationResponse(optionWrapped(
     proposalScVal(bytes, StellarSdk.xdr.ScVal.scvVec([StellarSdk.xdr.ScVal.scvSymbol('Accepted')])),
   ));
-  assert.deepEqual(readProposalHash(currentOption), { hash: bytes.toString('hex'), status: 'accepted' });
+  assert.deepEqual(await readProposalHash(currentOption), { hash: bytes.toString('hex'), status: 'accepted' });
 
   const tuple = simulationResponse(StellarSdk.xdr.ScVal.scvVec([
     StellarSdk.nativeToScVal(bytes, { type: 'bytes' }),
     StellarSdk.nativeToScVal('paid', { type: 'string' }),
   ]));
-  assert.deepEqual(readProposalHash(tuple), { hash: bytes.toString('hex'), status: 'paid' });
+  assert.deepEqual(await readProposalHash(tuple), { hash: bytes.toString('hex'), status: 'paid' });
 });
 
-test('decodes a contracttype enum status variant from the SDK simulation return value', () => {
+test('decodes a contracttype enum status variant from the SDK simulation return value', async () => {
   const bytes = Buffer.alloc(32, 0x7f);
   const pending = simulationResponse(
     proposalScVal(bytes, StellarSdk.xdr.ScVal.scvVec([StellarSdk.xdr.ScVal.scvSymbol('Pending')])),
   );
-  assert.deepEqual(readProposalHash(pending), { hash: bytes.toString('hex'), status: 'pending' });
+  assert.deepEqual(await readProposalHash(pending), { hash: bytes.toString('hex'), status: 'pending' });
 
   const accepted = simulationResponse(
     proposalScVal(bytes, StellarSdk.xdr.ScVal.scvVec([StellarSdk.xdr.ScVal.scvSymbol('Accepted')])),
   );
-  assert.deepEqual(readProposalHash(accepted), { hash: bytes.toString('hex'), status: 'accepted' });
+  assert.deepEqual(await readProposalHash(accepted), { hash: bytes.toString('hex'), status: 'accepted' });
 });
 
-test('ignores malformed proposal status encodings', () => {
+test('ignores malformed proposal status encodings', async () => {
   const bytes = Buffer.alloc(32, 0x7f);
   for (const status of [
     StellarSdk.xdr.ScVal.scvU32(1),
@@ -109,18 +109,18 @@ test('ignores malformed proposal status encodings', () => {
       StellarSdk.xdr.ScVal.scvSymbol('Accepted'),
     ]),
   ]) {
-    assert.deepEqual(readProposalHash(simulationResponse(proposalScVal(bytes, status))), {
+    assert.deepEqual(await readProposalHash(simulationResponse(proposalScVal(bytes, status))), {
       hash: bytes.toString('hex'),
       status: null,
     });
   }
 });
 
-test('anchors a hash and an opaque reference with the deployed admin signature', () => {
+test('anchors a hash and an opaque reference with the deployed admin signature', async () => {
   const contract = 'CBUTZRV7YSJAYQTVSP3NSEDW3URRVCH3WDJQOXYASYQRNZFSLSIGROU5';
   const admin = StellarSdk.Keypair.random().publicKey();
   const hash = 'abcdef12'.repeat(8);
-  const operation = storeProposalOperation(contract, admin, 'proposal-1', hash, 1.25);
+  const operation = await storeProposalOperation(contract, admin, 'proposal-1', hash, 1.25);
   const body = operation.body;
   if (body.type !== 'invokeHostFunction') throw new Error('Expected a contract invocation');
   const hostFunction = body.invokeHostFunctionOp.hostFunction;
@@ -137,10 +137,10 @@ test('anchors a hash and an opaque reference with the deployed admin signature',
   assert.equal(baseUnits, 12500000n);
 });
 
-test('builds the legacy 4-arg store_proposal call with a hashed client reference and no email/admin', () => {
+test('builds the legacy 4-arg store_proposal call with a hashed client reference and no email/admin', async () => {
   const admin = StellarSdk.Keypair.random().publicKey();
   const hash = 'abcdef12'.repeat(8);
-  const operation = storeLegacyProposalOperation(LEGACY_PROPOSAL_REGISTRY_ID, 'proposal-legacy', hash, 1.25);
+  const operation = await storeLegacyProposalOperation(LEGACY_PROPOSAL_REGISTRY_ID, 'proposal-legacy', hash, 1.25);
   const body = operation.body;
   if (body.type !== 'invokeHostFunction') throw new Error('Expected a contract invocation');
   const hostFunction = body.invokeHostFunctionOp.hostFunction;
@@ -160,7 +160,7 @@ test('builds the legacy 4-arg store_proposal call with a hashed client reference
   assert.equal(args[3], 12500000n);
 });
 
-test('resolves the testnet legacy fallback while preserving configured current registries', () => {
+test('resolves the testnet legacy fallback while preserving configured current registries', async () => {
   const current = contractId(41);
   const unset = resolveProposalRegistry({ STELLAR_NETWORK: 'testnet' });
   assert.deepEqual(unset, {
@@ -207,10 +207,10 @@ test('resolves the testnet legacy fallback while preserving configured current r
 
   const admin = StellarSdk.Keypair.random().publicKey();
   const hash = 'ab'.repeat(32);
-  const legacyOp = storeProposalOperationForRegistry(unset!, admin, 'p-legacy', hash, 1);
+  const legacyOp = await storeProposalOperationForRegistry(unset!, admin, 'p-legacy', hash, 1);
   const legacyFn = legacyOp.body.invokeHostFunctionOp.hostFunction.invokeContract;
   assert.equal(legacyFn.args.length, 4);
-  const currentOp = storeProposalOperationForRegistry(configuredCurrent!, admin, 'p-current', hash, 1);
+  const currentOp = await storeProposalOperationForRegistry(configuredCurrent!, admin, 'p-current', hash, 1);
   const currentFn = currentOp.body.invokeHostFunctionOp.hostFunction.invokeContract;
   assert.equal(currentFn.args.length, 5);
   assert.equal(StellarSdk.scValToNative(currentFn.args[0]), admin);

@@ -361,7 +361,7 @@ function InvoiceCheckout({ paymentLinkId }: { paymentLinkId: string }) {
           <div className="ab-center" style={{ marginBottom: 20 }}>
             <span className="ab-eyebrow"><Zap size={14} /> Invoice payment · USDC on {networkLabel}</span>
             <h1 style={{ fontSize: 26, marginTop: 10 }}>Pay your invoice</h1>
-            <p className="ab-muted" style={{ fontSize: 14, marginTop: 6 }}>Approve the payment with Freighter. Your USDC is escrowed by the PaymentSplitter contract on-chain; if a collaborator is assigned, PaymentSplitter sends them 30%. Escrowed payments can be refunded to your wallet before the split executes.</p>
+            <p className="ab-muted" style={{ fontSize: 14, marginTop: 6 }}>Approve the payment with Freighter. Your USDC is escrowed by the PaymentSplitter contract on-chain; if a collaborator is assigned, PaymentSplitter sends them 70%. Escrowed payments can be refunded to your wallet before the split executes.</p>
           </div>
 
           <ol style={{ listStyle: 'none', padding: 0, margin: '0 0 20px', display: 'flex', gap: 8, justifyContent: 'center', fontSize: 12 }}>

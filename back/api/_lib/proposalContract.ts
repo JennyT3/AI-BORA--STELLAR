@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import * as StellarSdk from '@stellar/stellar-sdk';
+import type * as StellarSdk from '@stellar/stellar-sdk';
 import { isMainnet, resolveStellarConfig } from './stellarNetwork.js';
 
 // Environment overrides are validated in resolveStellarConfig() so a malformed
@@ -101,23 +101,24 @@ export function proposalClientRef(proposalId: string): string {
   return createHash('sha256').update(`aibora/proposal-client-ref/v1:${proposalId}`).digest('hex');
 }
 
-export function storeProposalOperation(
+export async function storeProposalOperation(
   contractId: string,
   admin: string,
   proposalId: string,
   pdfHash: string,
   amount: number,
 ) {
+  const sdk = await import('@stellar/stellar-sdk');
   // Each proposal has its own reference. Deriving it from the proposal ID
   // keeps personal information out of both transaction arguments and storage.
   const clientRef = proposalClientRef(proposalId);
-  return new StellarSdk.Contract(contractId).call(
+  return new sdk.Contract(contractId).call(
     'store_proposal',
-    new StellarSdk.Address(admin).toScVal(),
-    StellarSdk.nativeToScVal(proposalId, { type: 'string' }),
-    StellarSdk.nativeToScVal(clientRef, { type: 'string' }),
-    StellarSdk.nativeToScVal(Buffer.from(pdfHash, 'hex'), { type: 'bytes' }),
-    StellarSdk.nativeToScVal(BigInt(Math.round(amount * 10_000_000)), { type: 'i128' }),
+    new sdk.Address(admin).toScVal(),
+    sdk.nativeToScVal(proposalId, { type: 'string' }),
+    sdk.nativeToScVal(clientRef, { type: 'string' }),
+    sdk.nativeToScVal(Buffer.from(pdfHash, 'hex'), { type: 'bytes' }),
+    sdk.nativeToScVal(BigInt(Math.round(amount * 10_000_000)), { type: 'i128' }),
   );
 }
 
@@ -138,23 +139,24 @@ export function storeProposalOperation(
  * Firestore verification; redeploying the current ABI is required for
  * admin-gated, unique on-chain writes.
  */
-export function storeLegacyProposalOperation(
+export async function storeLegacyProposalOperation(
   contractId: string,
   proposalId: string,
   pdfHash: string,
   amount: number,
 ) {
+  const sdk = await import('@stellar/stellar-sdk');
   const clientRef = proposalClientRef(proposalId);
-  return new StellarSdk.Contract(contractId).call(
+  return new sdk.Contract(contractId).call(
     'store_proposal',
-    StellarSdk.nativeToScVal(proposalId, { type: 'string' }),
-    StellarSdk.nativeToScVal(clientRef, { type: 'string' }),
-    StellarSdk.nativeToScVal(Buffer.from(pdfHash, 'hex'), { type: 'bytes' }),
-    StellarSdk.nativeToScVal(BigInt(Math.round(amount * 10_000_000)), { type: 'i128' }),
+    sdk.nativeToScVal(proposalId, { type: 'string' }),
+    sdk.nativeToScVal(clientRef, { type: 'string' }),
+    sdk.nativeToScVal(Buffer.from(pdfHash, 'hex'), { type: 'bytes' }),
+    sdk.nativeToScVal(BigInt(Math.round(amount * 10_000_000)), { type: 'i128' }),
   );
 }
 
-export function storeProposalOperationForRegistry(
+export async function storeProposalOperationForRegistry(
   registry: ProposalRegistryResolution,
   admin: string,
   proposalId: string,
@@ -197,9 +199,10 @@ function extractProposalFields(value: unknown): { pdf_hash?: unknown; status?: u
   return null;
 }
 
-export function readProposalHash(result: StellarSdk.rpc.Api.SimulateTransactionResponse) {
-  if (!StellarSdk.rpc.Api.isSimulationSuccess(result) || !result.result) return null;
-  const proposal = extractProposalFields(StellarSdk.scValToNative(result.result.retval));
+export async function readProposalHash(result: StellarSdk.rpc.Api.SimulateTransactionResponse) {
+  const sdk = await import('@stellar/stellar-sdk');
+  if (!sdk.rpc.Api.isSimulationSuccess(result) || !result.result) return null;
+  const proposal = extractProposalFields(sdk.scValToNative(result.result.retval));
   if (!(proposal?.pdf_hash instanceof Uint8Array) || proposal.pdf_hash.length !== 32) return null;
   return {
     hash: Buffer.from(proposal.pdf_hash).toString('hex'),

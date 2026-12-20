@@ -36,10 +36,10 @@ const PERSONAS: Persona[] = [
     highlight: '299 USDC',
     steps: [
       'Client in Spain will pay 299 USDC from Freighter once the hardened PaymentSplitter is deployed.',
-      'PaymentSplitter will route 209.30 USDC to the agency and 89.70 USDC to the designer.',
+      'PaymentSplitter will route 209.30 USDC to the designer and 89.70 USDC to the agency.',
       'Target: ~5 second settlement — no Spanish bank account, no international wire.',
     ],
-    body: 'Planned 70/30 on-chain split: 209.30 USDC (70%) for the agency, 89.70 USDC (30%) for the designer, in one atomic settlement. Not available on testnet yet.',
+    body: 'Planned 70/30 on-chain split: 209.30 USDC (70%) for the designer, 89.70 USDC (30%) for the agency, in one atomic settlement. Not available on testnet yet.',
   },
   {
     key: 'x402',
@@ -64,11 +64,11 @@ const PERSONAS: Persona[] = [
     region: 'Nigeria collaborator',
     status: 'planned',
     statusLabel: 'Planned · payout flow pending',
-    title: 'A Nigerian collaborator takes their 30% share locally',
-    highlight: '30% split',
+    title: 'A Nigerian collaborator takes their 70% share locally',
+    highlight: '70% split',
     steps: [
       'Invoice will settle in USDC on Stellar once the hardened splitter is live.',
-      'PaymentSplitter will send the collaborator 30% directly in USDC.',
+      'PaymentSplitter will send the collaborator 70% directly in USDC.',
       'Pollar SEP-24 off-ramp will cash out to Mobile Money NGN — no bank account needed.',
     ],
     body: 'Planned: global work paid in stablecoins, local cash-out via Pollar SEP-24 in 30+ countries for collaborators without a bank account.',
