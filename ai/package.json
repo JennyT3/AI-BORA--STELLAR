@@ -7,12 +7,12 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
-    "@stellar/stellar-sdk": "17.4.0",
+    "@stellar/stellar-sdk": "17.5.0",
     "dotenv": "^17.4.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
-    "tsx": "^4.21.0",
+    "tsx": "^4.23.16",
     "typescript": "~5.8.2"
   }
 }
