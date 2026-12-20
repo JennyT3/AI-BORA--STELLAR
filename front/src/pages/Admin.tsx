@@ -161,17 +161,17 @@ function AdminDashboard({ currentUser, logout }: AdminDashboardProps) {
   const handleChatSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!chatMessage.trim()) return;
-    
+
     setChatMessages(prev => [...prev, { role: 'user', text: chatMessage }]);
     const userMsg = chatMessage;
     setChatMessage("");
-    
+
     setTimeout(() => {
       let response = "I'm here to help! You can ask me about proposals, payments, or how the AI agent works.";
       if (userMsg.toLowerCase().includes('proposal') || userMsg.toLowerCase().includes('pdf')) {
         response = "To create a proposal: Click 'New Proposal' → Fill client details & services → Generate PDF with Stellar hash → Send to client.";
       } else if (userMsg.toLowerCase().includes('payment') || userMsg.toLowerCase().includes('collaborator')) {
-        response = "Payments work like this: Client accepts proposal → Tasks created → AI agent pays collaborators automatically → 70/30 split on-chain.";
+        response = "Payments work like this: Client accepts proposal → Tasks created → Client pays in USDC → PaymentSplitter auto-splits 70% to the collaborator and 30% to the company on-chain.";
       } else if (userMsg.toLowerCase().includes('agent') || userMsg.toLowerCase().includes('ai')) {
         response = "The AI agent uses x402 protocol: It discovers services, reads 402 Payment Required headers, and pays automatically via Stellar.";
       }
@@ -183,10 +183,10 @@ function AdminDashboard({ currentUser, logout }: AdminDashboardProps) {
 
   // Sample Proposal PDF Card
   const SampleProposalCard = () => (
-    <div style={{ 
-      background: 'white', 
-      borderRadius: 16, 
-      padding: 20, 
+    <div style={{
+      background: 'white',
+      borderRadius: 16,
+      padding: 20,
       marginBottom: 24,
       border: '1px solid rgba(0,0,0,0.06)'
     }}>
@@ -194,7 +194,7 @@ function AdminDashboard({ currentUser, logout }: AdminDashboardProps) {
         <h3 style={{ fontFamily: 'Montserrat', fontSize: 14, fontWeight: 700, color: '#1A1A1A', margin: 0 }}>
           📄 Sample Proposal (with Stellar Hash)
         </h3>
-<a 
+<a
            href={EXPLORER_BASE}
            target="_blank"
            rel="noopener noreferrer"
@@ -203,11 +203,11 @@ function AdminDashboard({ currentUser, logout }: AdminDashboardProps) {
            View on Stellar Explorer →
          </a>
       </div>
-      <div style={{ 
-        background: '#F8F7F4', 
-        borderRadius: 8, 
-        padding: 16, 
-        fontFamily: 'monospace', 
+      <div style={{
+        background: '#F8F7F4',
+        borderRadius: 8,
+        padding: 16,
+        fontFamily: 'monospace',
         fontSize: 11,
         color: '#666',
         marginBottom: 12,
@@ -215,7 +215,7 @@ function AdminDashboard({ currentUser, logout }: AdminDashboardProps) {
       }}>
         <div style={{ marginBottom: 8 }}><strong>Contract:</strong> CCP4JPWI33BC2XCDOLEDOIURMP7NPBY7I532H4N56ZDBCXX3A6BZNZ3P</div>
         <div style={{ marginBottom: 8 }}><strong>Transaction:</strong> 227828308b72a57f6df4ab4346ad7f9811a682bc3eee7cfc30c1011fe89de549</div>
-        <div style={{ marginBottom: 8 }}><strong>Split:</strong> 70% Company / 30% Collaborator</div>
+        <div style={{ marginBottom: 8 }}><strong>Split:</strong> 70% Collaborator / 30% Company</div>
         <div><strong>Network:</strong> {networkLabel}</div>
       </div>
       <p style={{ fontFamily: 'Montserrat', fontSize: 12, color: '#888', margin: 0 }}>
@@ -226,10 +226,10 @@ function AdminDashboard({ currentUser, logout }: AdminDashboardProps) {
 
   // Flow Explanation
   const FlowCard = () => (
-    <div style={{ 
-      background: 'linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%)', 
-      borderRadius: 16, 
-      padding: 20, 
+    <div style={{
+      background: 'linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%)',
+      borderRadius: 16,
+      padding: 20,
       marginBottom: 24,
       color: '#fff'
     }}>
@@ -244,9 +244,9 @@ function AdminDashboard({ currentUser, logout }: AdminDashboardProps) {
           { step: '4', title: 'AI Agent Pays', desc: 'Agent discovers services → Pays via x402 protocol', link: '/agent-x402-demo' },
           { step: '5', title: '70/30 Split', desc: 'PaymentSplitter contract → Auto distribution', link: '/agent-x402-demo' },
         ].map((item, i) => (
-          <a key={i} href={item.link} style={{ 
-            background: 'rgba(255,255,255,0.05)', 
-            borderRadius: 8, 
+          <a key={i} href={item.link} style={{
+            background: 'rgba(255,255,255,0.05)',
+            borderRadius: 8,
             padding: 12,
             textDecoration: 'none',
             color: 'inherit',
@@ -254,13 +254,13 @@ function AdminDashboard({ currentUser, logout }: AdminDashboardProps) {
             transition: 'all 0.2s'
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-              <span style={{ 
-                width: 24, 
-                height: 24, 
-                borderRadius: '50%', 
+              <span style={{
+                width: 24,
+                height: 24,
+                borderRadius: '50%',
                 background: 'linear-gradient(135deg, #F25C05, #F22283)',
-                display: 'flex', 
-                alignItems: 'center', 
+                display: 'flex',
+                alignItems: 'center',
                 justifyContent: 'center',
                 fontSize: 12,
                 fontWeight: 700
@@ -272,13 +272,13 @@ function AdminDashboard({ currentUser, logout }: AdminDashboardProps) {
         ))}
       </div>
       <div style={{ marginTop: 16, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-        <a href="/agent-x402-demo" style={{ 
-          padding: '8px 16px', 
-          background: '#F25C05', 
-          color: '#fff', 
-          borderRadius: 8, 
-          textDecoration: 'none', 
-          fontSize: 12, 
+        <a href="/agent-x402-demo" style={{
+          padding: '8px 16px',
+          background: '#F25C05',
+          color: '#fff',
+          borderRadius: 8,
+          textDecoration: 'none',
+          fontSize: 12,
           fontWeight: 600,
           display: 'flex',
           alignItems: 'center',
@@ -286,13 +286,13 @@ function AdminDashboard({ currentUser, logout }: AdminDashboardProps) {
         }}>
           <Bot size={14} /> Watch AI Agent
         </a>
-        <a href="https://github.com/JennyT3/AI-BORA--STELLAR" target="_blank" rel="noopener noreferrer" style={{ 
-          padding: '8px 16px', 
-          background: 'rgba(255,255,255,0.1)', 
-          color: '#fff', 
-          borderRadius: 8, 
-          textDecoration: 'none', 
-          fontSize: 12, 
+        <a href="https://github.com/JennyT3/AI-BORA--STELLAR" target="_blank" rel="noopener noreferrer" style={{
+          padding: '8px 16px',
+          background: 'rgba(255,255,255,0.1)',
+          color: '#fff',
+          borderRadius: 8,
+          textDecoration: 'none',
+          fontSize: 12,
           fontWeight: 600
         }}>
           📄 Documentation
@@ -340,9 +340,9 @@ function AdminDashboard({ currentUser, logout }: AdminDashboardProps) {
         onCloseMobile={() => setSidebarCollapsed(true)}
       />
 
-      <div style={{ 
-        flex: 1, 
-        marginLeft: sidebarWidth, 
+      <div style={{
+        flex: 1,
+        marginLeft: sidebarWidth,
         transition: "margin-left 0.3s ease",
         minHeight: '100vh',
         display: 'flex',
@@ -351,7 +351,7 @@ function AdminDashboard({ currentUser, logout }: AdminDashboardProps) {
         maxWidth: '100%',
         width: isMobile ? '100%' : `calc(100% - ${sidebarWidth}px)`
       }}>
-        <AdminHeader 
+        <AdminHeader
           userName={currentUser.name}
           userRole={currentUser.role === 'admin' ? 'ADMIN' : 'SALES REP'}
           onLogout={logout}
@@ -360,8 +360,8 @@ function AdminDashboard({ currentUser, logout }: AdminDashboardProps) {
           onNavigate={(tab) => setActiveTab(tab as any)}
         />
 
-        <main style={{ 
-          padding: isMobile ? '20px 16px' : '32px 40px', 
+        <main style={{
+          padding: isMobile ? '20px 16px' : '32px 40px',
           flex: 1,
           overflowX: 'auto',
           width: '100%',
@@ -448,7 +448,7 @@ function AdminDashboard({ currentUser, logout }: AdminDashboardProps) {
               onEdit={(c) => { admin.setClientFormData(c); admin.setShowClientForm(true); }}
               onDelete={admin.handleDeleteClient}
               onNavigateInvoicing={() => {}}
-              onUpdateStage={async (id, stage) => { 
+              onUpdateStage={async (id, stage) => {
                 try {
                   const { updateClient } = await import('../services/firebase');
                   await updateClient(id, { stage: stage as ClientStage });
@@ -527,9 +527,9 @@ function AdminDashboard({ currentUser, logout }: AdminDashboardProps) {
             overflow: 'hidden'
           }}
         >
-          <div style={{ 
-            padding: '16px 20px', 
-            background: 'linear-gradient(135deg, #F25C05, #F22283)', 
+          <div style={{
+            padding: '16px 20px',
+            background: 'linear-gradient(135deg, #F25C05, #F22283)',
             color: '#fff',
             display: 'flex',
             alignItems: 'center',
@@ -543,10 +543,10 @@ function AdminDashboard({ currentUser, logout }: AdminDashboardProps) {
               <X size={18} aria-hidden="true" />
             </button>
           </div>
-          
+
           <div style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
             {chatMessages.map((msg, i) => (
-              <div key={i} style={{ 
+              <div key={i} style={{
                 alignSelf: msg.role === 'user' ? 'flex-end' : 'flex-start',
                 maxWidth: '85%'
               }}>
@@ -565,7 +565,7 @@ function AdminDashboard({ currentUser, logout }: AdminDashboardProps) {
               </div>
             ))}
           </div>
-          
+
           <form onSubmit={handleChatSubmit} style={{ padding: '12px 16px', borderTop: '1px solid #eee', display: 'flex', gap: 8 }}>
             <input
               aria-label="Message Bora AI Assistant"

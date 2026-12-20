@@ -22,7 +22,7 @@ const STEPS = [
 ];
 
 const CONTRACTS = [
-  { name: 'PaymentSplitter', id: CONTRACT_IDS.PAYMENT_SPLITTER, icon: Split, text: '70% company · 30% collaborator' },
+  { name: 'PaymentSplitter', id: CONTRACT_IDS.PAYMENT_SPLITTER, icon: Split, text: '70% collaborator · 30% company' },
   { name: 'ProposalRegistry', id: CONTRACT_IDS.PROPOSAL_REGISTRY, icon: ScrollText, text: 'Anchors proposal PDF hashes' },
   { name: 'AgentRegistry', id: CONTRACT_IDS.AGENT_REGISTRY, icon: Boxes, text: 'On-chain AI agent registry' },
 ];
@@ -58,8 +58,8 @@ function SplitBar() {
         <motion.div style={{ background: 'var(--ab-cyan)' }} {...grow('30%', 0.2)} />
       </div>
       <div className="ab-split-legend">
-        <span><i style={{ background: 'var(--ab-orange)' }} />70% Company</span>
-        <span><i style={{ background: 'var(--ab-cyan)' }} />30% Collaborator</span>
+        <span><i style={{ background: 'var(--ab-orange)' }} />70% Collaborator</span>
+        <span><i style={{ background: 'var(--ab-cyan)' }} />30% Company</span>
       </div>
     </>
   );

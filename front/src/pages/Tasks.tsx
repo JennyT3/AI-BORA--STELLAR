@@ -55,7 +55,7 @@ export default function TasksPage() {
         dataAssignment: new Date().toISOString()
       });
 
-      setTasks(prev => prev.map(t => 
+      setTasks(prev => prev.map(t =>
         t.id === taskId ? { ...t, status: 'assigned', assignedName: colabName } : t
       ));
       alert("Task assigned successfully.");
@@ -91,7 +91,7 @@ export default function TasksPage() {
             <h1 style={styles.title}>Proposal Services</h1>
             <p style={styles.subtitle}>Proposal: {proposal?.quoteNumber || proposalId} - Client: {proposal?.client}</p>
           </div>
-          <button 
+          <button
             onClick={handleSendPaymentLink}
             style={styles.btnPayment}
           >
@@ -103,7 +103,7 @@ export default function TasksPage() {
 
       <div style={styles.tasksContainer}>
         <h2 style={styles.sectionTitle}>Available Services</h2>
-        
+
         {tasks.length === 0 ? (
           <p style={{ color: '#666', textAlign: 'center', padding: '40px' }}>No services created for this proposal.</p>
         ) : (
@@ -118,18 +118,18 @@ export default function TasksPage() {
                   {task.status.replace('_', ' ')}
                 </div>
               </div>
-              
+
               <div style={styles.taskInfo}>
                 <div>
                   <p style={styles.taskLabel}>Client Price</p>
                   <p style={styles.taskAmount}>${task.clientAmount || 0}</p>
                 </div>
                 <div style={{ backgroundColor: 'rgba(34, 197, 94, 0.05)', padding: '12px 20px', borderRadius: 12, border: '1px dashed #22c55e' }}>
-                  <p style={styles.taskLabel}>Your Commission (30%)</p>
-                  <p style={{ ...styles.taskAmount, color: '#22c55e' }}>${((task.clientAmount || 0) * 0.3).toFixed(2)}</p>
+                  <p style={styles.taskLabel}>Your Commission (70%)</p>
+                  <p style={{ ...styles.taskAmount, color: '#22c55e' }}>${((task.clientAmount || 0) * 0.7).toFixed(2)}</p>
                 </div>
               </div>
-              
+
               {task.status === 'available' ? (
                 <button
                   onClick={() => handleAssignMe(task.id)}
@@ -152,8 +152,8 @@ export default function TasksPage() {
         <div>
           <p style={styles.infoTitle}>Automatic 70/30 Distribution</p>
           <p style={styles.infoText}>
-            When using the payment link, the client pays in USDC via Stellar. 
-            The <strong>PaymentSplitter</strong> contract will send 70% to the company and 30% directly to your wallet once the task is completed.
+            When using the payment link, the client pays in USDC via Stellar.
+            The <strong>PaymentSplitter</strong> contract will send 70% directly to your wallet and 30% to the company once the task is completed.
           </p>
         </div>
       </div>

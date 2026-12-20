@@ -71,7 +71,6 @@ export function Quote() {
   const vatComDesconto = totalWithDescuento - vatBase;
   const subtotalComDesconto = vatBase;
 
-  // Obtener lista de servicios de forma segura
   const getAllServices = () => {
     try {
       if (!Array.isArray(SERVICES_BY_CATEGORY)) return [];

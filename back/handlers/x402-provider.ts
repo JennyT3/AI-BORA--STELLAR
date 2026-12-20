@@ -38,7 +38,7 @@ const SALES_LINES = [
   'Hi [Name], thanks for making time today — I will keep this to five minutes.',
   'AI BORA helps agencies and SMBs get paid on Stellar without chasing invoices.',
   'Clients pay a fixed-price invoice in USDC from their own wallet.',
-  'PaymentSplitter settles 70% to the company and 30% to the collaborator automatically.',
+  'PaymentSplitter settles 70% to the collaborator and 30% to the company automatically.',
   'Proposals are anchored on-chain, so every document hash can be verified later.',
   'AI agents can also buy your services directly through the x402 protocol.',
   'Setup takes minutes: connect Freighter, create an invoice, share the payment link.',
