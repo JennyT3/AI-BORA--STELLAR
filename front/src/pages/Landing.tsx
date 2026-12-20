@@ -1,13 +1,11 @@
 import { Link } from 'wouter';
 import {
-  ArrowRight, Bot, Store, Wallet, Split, ExternalLink, Play, KeyRound, Send, CheckCircle2, Users, ScrollText, Boxes,
+  ArrowRight, Bot, Store, Wallet, Split, ExternalLink, Play, Send, CheckCircle2, Users, ScrollText, Boxes,
 } from 'lucide-react';
 import { Layout, shortAddr } from '../components/brand/Layout';
 import { Reveal, Stagger, Item, FlowLine, motion, useReducedMotion } from '../components/brand/MotionBits';
 import { PaymentsTable, PaymentsTableSkeleton } from '../components/PaymentsTable';
 import { ActivityOnchainMetrics, HeroOnchainMetrics, useOnchainMetrics } from '../components/OnchainMetrics';
-import WhyStellar from '../components/WhyStellar';
-import ProductMarketFit from '../components/ProductMarketFit';
 import { CONTRACT_IDS, EXPLORER_URLS } from '../config/contracts';
 import { VENDOR_PUBLIC } from '../lib/agentPayments';
 import { usePageTitle } from '../hooks/usePageTitle';
@@ -15,10 +13,10 @@ import { usePageTitle } from '../hooks/usePageTitle';
 const integerFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 
 const STEPS = [
-  { icon: KeyRound, title: 'Agent wallet', text: 'A temporary wallet is created in your browser and funded with Friendbot.' },
-  { icon: Store, title: 'Pick a service', text: 'Marketing brief 1.00 USDC · Sales script 0.50 USDC · Contract draft 2.00 USDC.' },
-  { icon: Send, title: 'Pay the provider', text: 'Signed payment with memo AI-BORA:<service>:<order>. Settles on Stellar in seconds.' },
-  { icon: CheckCircle2, title: 'Confirmed on-chain', text: 'The service is delivered only after the payment is verified on Stellar.' },
+  { icon: Store, title: 'Client selects a service', text: 'The client reviews a proposal and selects a service from the catalog, priced in USDC.' },
+  { icon: Send, title: 'Pay in USDC', text: 'One click with Freighter wallet. The USDC payment goes directly to the PaymentSplitter contract on Stellar.' },
+  { icon: Split, title: '70/30 split on-chain', text: '70% goes instantly to the collaborator\'s wallet. 30% to the company. No manual transfers.' },
+  { icon: CheckCircle2, title: 'Verified on Stellar', text: 'Every payment has an on-chain transaction hash. No trust required.' },
 ];
 
 const CONTRACTS = [
@@ -27,21 +25,6 @@ const CONTRACTS = [
   { name: 'AgentRegistry', id: CONTRACT_IDS.AGENT_REGISTRY, icon: Boxes, text: 'On-chain AI agent registry' },
 ];
 
-function FlowStrip() {
-  return (
-    <div className="ab-flowstrip">
-      <div className="ab-flow-end">
-        <span className="ab-chip ab-chip-orange"><Bot size={24} /></span>
-        <span>AI agent</span>
-      </div>
-      <FlowLine />
-      <div className="ab-flow-end">
-        <span className="ab-chip ab-chip-cyan"><Store size={24} /></span>
-        <span>Provider</span>
-      </div>
-    </div>
-  );
-}
 
 function SplitBar() {
   const reduce = useReducedMotion();
@@ -71,7 +54,7 @@ export default function Landing() {
 
   usePageTitle(
     'AI BORA · x402 Agent Payments on Stellar',
-    'AI agents pay service providers in XLM via x402 on Stellar testnet. Client USDC 70/30 invoice splits await a hardened PaymentSplitter redeploy.',
+    'AI agents pay service providers in XLM via x402 on Stellar testnet.',
   );
 
   const heroIn = (delay: number) => ({
@@ -113,7 +96,6 @@ export default function Landing() {
       <section className="ab-section ab-alt" id="how-it-works">
         <div className="ab-container">
           <Reveal className="ab-section-head ab-center"><h2>How it works</h2></Reveal>
-          <Reveal><FlowStrip /></Reveal>
           <Stagger className="ab-grid ab-grid-4">
             {STEPS.map((s, i) => (
               <Item key={s.title}>
@@ -126,12 +108,6 @@ export default function Landing() {
               </Item>
             ))}
           </Stagger>
-          <Reveal>
-            <p className="ab-muted ab-small ab-business-note">
-              <strong>Business model (planned):</strong> a platform fee on processed invoices plus an agent-tier subscription.
-              The testnet demo is free, AI BORA generates no revenue today, and client USDC invoicing is not live until the hardened PaymentSplitter is redeployed.
-            </p>
-          </Reveal>
         </div>
       </section>
 
@@ -161,7 +137,7 @@ export default function Landing() {
               <div className="ab-card ab-flow-card">
                 <div className="ab-badges">
                   <span className="ab-badge"><Users size={12} /> Client → company</span>
-                  <span className="ab-badge ab-badge-warn">Redeploy pending — not yet available on testnet</span>
+                  <span className="ab-badge ab-badge-warn">Coming soon</span>
                 </div>
                 <h3>Client invoices · USDC</h3>
                 <div className="ab-badges">
@@ -173,24 +149,13 @@ export default function Landing() {
                 </div>
                 <SplitBar />
                 <p className="ab-muted ab-small">
-                  Requires Freighter wallet (client USDC invoices only).
-                </p>
-                <p className="ab-muted ab-small">
-                  Pending hardened escrow redeploy: <code>/api/stellar-pay</code> returns{' '}
-                  <code>503 split_unavailable</code> until a PaymentSplitter with{' '}
-                  <code>record_received_and_split</code> is deployed. Not available on testnet yet.
+                  Requires Freighter wallet. PaymentSplitter redeploy pending.
                 </p>
               </div>
             </Item>
           </Stagger>
         </div>
       </section>
-
-      {/* WHY STELLAR */}
-      <WhyStellar />
-
-      {/* WHO IS THIS FOR / PRODUCT-MARKET FIT */}
-      <ProductMarketFit metrics={metrics} />
 
       {/* LIVE ACTIVITY */}
       <section className="ab-section ab-alt" id="activity">
@@ -247,11 +212,6 @@ export default function Landing() {
               </Item>
             ))}
           </Stagger>
-          <Reveal>
-            <p className="ab-muted ab-small ab-center ab-contracts-note">
-              Last-deployed testnet IDs. The hardened PaymentSplitter (escrow + <code>record_received_and_split</code>) is pending redeploy before client USDC invoices are enabled.
-            </p>
-          </Reveal>
         </div>
       </section>
 
@@ -260,8 +220,8 @@ export default function Landing() {
         <div className="ab-container">
           <Reveal>
             <div className="ab-cta">
-              <h2>Verify the contracts <span className="ab-pill">on-chain</span></h2>
-              <a href="#contracts" className="ab-btn ab-btn-primary">View contracts <ArrowRight size={16} /></a>
+              <h2>Try it now — <span className="ab-pill">live on testnet</span></h2>
+              <Link href="/agent-x402-demo" className="ab-btn ab-btn-primary"><Play size={16} /> Run the demo</Link>
             </div>
           </Reveal>
         </div>

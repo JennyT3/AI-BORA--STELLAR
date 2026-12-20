@@ -59,7 +59,7 @@ Watch an AI agent:
 | Design | Packaging design | 799 USDC |
 | Design | Brand guidelines | 1,299 USDC |
 
-x402 agent services (testnet XLM, delivered instantly): `marketing-brief` · `sales-script` · `contract-draft`
+x402 agent services (testnet XLM): `marketing-plan` 1 XLM · `sales-script` 1 XLM · `contract-draft` 2 XLM
 
 ---
 
@@ -90,8 +90,7 @@ AI agent → GET /api/x402/:service
 front/       React 19 + Vite + TypeScript  (Vercel)
 back/        Node.js serverless API + Firestore  (Vercel)
 contracts/   Soroban smart contracts  (Rust)
-ai/          Autonomous payment agent CLI  (TypeScript, x402)
-docs/        Architecture, threat model, runbooks
+x402/        Autonomous payment agent CLI  (TypeScript, x402)
 ```
 
 ### Smart Contracts (Stellar testnet)
