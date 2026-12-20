@@ -133,9 +133,9 @@ x402/        Autonomous payment agent CLI  (TypeScript, x402)
 
 ## Screenshots
 
-![AI BORA landing page](docs/screenshots/desktop-home.png)
+![AI BORA landing page](front/public/screenshots/desktop-home.png)
 
-![Agent payment confirmed on Stellar testnet](docs/screenshots/demo.gif)
+![Agent payment confirmed on Stellar testnet](front/public/screenshots/demo.gif)
 
 ---
 
