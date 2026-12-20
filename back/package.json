@@ -10,7 +10,7 @@
     "lint": "tsc --noEmit",
     "test": "npm run test:unit && npm run test:stellar && npm run test:local",
     "test:unit": "jest --runInBand --testPathIgnorePatterns=emulator",
-    "test:stellar": "node --experimental-strip-types --experimental-test-module-mocks --test test-*.test.mts",
+    "test:stellar": "node --experimental-strip-types --experimental-test-module-mocks --test test-*.test.mts tests/*.test.ts",
     "test:local": "node --test test-local-api.test.mjs",
     "test:rules": "jest --runInBand --testPathPatterns=emulator",
     "build": "echo \"Serverless API functions compiled by Vercel (no-op build)\""
