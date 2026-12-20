@@ -6,7 +6,7 @@ use soroban_sdk::{
 const TTL_THRESHOLD: u32 = 50_000;
 const TTL_EXTEND: u32 = 100_000;
 const COMPLETED_TTL_EXTEND: u32 = 200_000;
-const DEFAULT_SPLIT_BPS: u32 = 7000;
+const DEFAULT_SPLIT_BPS: u32 = 3000;
 const BPS_DENOMINATOR: u32 = 10_000;
 const CONTRACT_NAME: &str = "payment_splitter";
 const CONTRACT_VERSION: &str = "1.0.0";
@@ -702,7 +702,7 @@ mod test {
     }
 
     fn setup() -> Setup<'static> {
-        setup_with_bps(7000)
+        setup_with_bps(3000)
     }
 
     fn setup_with_bps(split_bps: u32) -> Setup<'static> {
@@ -736,7 +736,7 @@ mod test {
         let id = String::from_str(&s.env, "pay-atomic");
 
         // Not enough funds — full escrow deposit of 100 should fail
-        s.token_admin.mint(&s.admin, &70);
+        s.token_admin.mint(&s.admin, &30);
         assert!(s
             .client
             .try_create_and_execute_split(
@@ -747,18 +747,18 @@ mod test {
         assert_eq!(s.balance.balance(&s.recipient), 0);
 
         // Now fund fully and verify split
-        s.token_admin.mint(&s.admin, &30);
+        s.token_admin.mint(&s.admin, &70);
         assert_eq!(
             s.client
                 .create_and_execute_split(&s.admin, &id, &100, &s.token, &s.recipient, &s.collaborator),
-            (70, 30)
+            (30, 70)
         );
         let all = s.env.events().all();
         let filtered = all.filter_by_contract(&s.client.address);
         let events = filtered.events();
         assert_eq!(events.len(), 2); // PaymentCreated + PaymentSplit
-        assert_eq!(s.balance.balance(&s.recipient), 70);
-        assert_eq!(s.balance.balance(&s.collaborator), 30);
+        assert_eq!(s.balance.balance(&s.recipient), 30);
+        assert_eq!(s.balance.balance(&s.collaborator), 70);
         assert!(s.client.try_execute_split(&s.admin, &id).is_err());
     }
 
@@ -779,8 +779,8 @@ mod test {
         s.client.execute_split(&s.admin, &id);
 
         assert_eq!(s.balance.balance(&s.client.address), 0);
-        assert_eq!(s.balance.balance(&s.recipient), 700);
-        assert_eq!(s.balance.balance(&s.collaborator), 300);
+        assert_eq!(s.balance.balance(&s.recipient), 300);
+        assert_eq!(s.balance.balance(&s.collaborator), 700);
     }
 
     #[test]
@@ -856,8 +856,8 @@ mod test {
             .unwrap();
 
         assert_eq!(payment.total_amount, 1000000000);
-        assert_eq!(payment.admin_amount, 700000000);
-        assert_eq!(payment.collaborator_amount, 300000000);
+        assert_eq!(payment.admin_amount, 300000000);
+        assert_eq!(payment.collaborator_amount, 700000000);
         assert_eq!(payment.status, PaymentStatus::Pending);
         assert_eq!(
             s.client.get_payment_status(&String::from_str(&s.env, "pay-001")),
@@ -866,7 +866,7 @@ mod test {
     }
 
     #[test]
-    fn test_70_30_split_precision() {
+    fn test_30_70_split_precision() {
         let s = setup();
         s.token_admin.mint(&s.admin, &1234567891);
         let id = String::from_str(&s.env, "pay-003");
@@ -887,7 +887,7 @@ mod test {
             payment.total_amount,
             "Split amounts must sum to total"
         );
-        assert_eq!(payment.admin_amount, (1234567891 * 70) / 100);
+        assert_eq!(payment.admin_amount, (1234567891 * 30) / 100);
         assert_eq!(
             payment.collaborator_amount,
             1234567891 - payment.admin_amount
@@ -970,9 +970,9 @@ mod test {
         let newest = history.get(0).unwrap();
         assert_eq!(newest.id, id3);
         assert_eq!(newest.total_amount, 300);
-        assert_eq!(newest.admin_amount, 210);
-        assert_eq!(newest.collaborator_amount, 90);
-        assert_eq!(newest.split_bps, 7000);
+        assert_eq!(newest.admin_amount, 90);
+        assert_eq!(newest.collaborator_amount, 210);
+        assert_eq!(newest.split_bps, 3000);
         assert_eq!(newest.status, PaymentStatus::Pending);
 
         let middle = history.get(1).unwrap();
@@ -1017,9 +1017,9 @@ mod test {
 
         // Existing payments keep the ratio they were created with.
         let before = s.client.get_payment(&before_id).unwrap();
-        assert_eq!(before.split_bps, 7000);
-        assert_eq!(before.admin_amount, 700);
-        assert_eq!(before.collaborator_amount, 300);
+        assert_eq!(before.split_bps, 3000);
+        assert_eq!(before.admin_amount, 300);
+        assert_eq!(before.collaborator_amount, 700);
 
         let after = s.client.get_payment(&after_id).unwrap();
         assert_eq!(after.split_bps, 6000);
@@ -1052,8 +1052,8 @@ mod test {
             .try_update_split_ratio(&s.admin, &u32::MAX, &1)
             .is_err());
 
-        assert_eq!(s.client.get_default_split_bps(), 7000);
-        assert_eq!(s.client.get_split_ratio(), (7000, 3000));
+        assert_eq!(s.client.get_default_split_bps(), 3000);
+        assert_eq!(s.client.get_split_ratio(), (3000, 7000));
     }
 
     #[test]
@@ -1069,8 +1069,8 @@ mod test {
             .client
             .try_set_default_split_bps(&intruder, &5000)
             .is_err());
-        assert_eq!(s.client.get_default_split_bps(), 7000);
-        assert_eq!(s.client.get_split_ratio(), (7000, 3000));
+        assert_eq!(s.client.get_default_split_bps(), 3000);
+        assert_eq!(s.client.get_split_ratio(), (3000, 7000));
     }
 
     #[test]
@@ -1086,7 +1086,7 @@ mod test {
             .client
             .try_set_default_split_bps(&s.admin, &10001)
             .is_err());
-        assert_eq!(s.client.get_default_split_bps(), 7000);
+        assert_eq!(s.client.get_default_split_bps(), 3000);
 
         s.client.set_default_split_bps(&s.admin, &2500);
         assert_eq!(s.client.get_default_split_bps(), 2500);
@@ -1113,8 +1113,8 @@ mod test {
     }
 
     #[test]
-    fn bps_7000_identical_to_old_behavior() {
-        // Old formula: total / 100 * 70 + total % 100 * 70 / 100
+    fn bps_3000_matches_default() {
+        // Verify 3000 BPS formula: total / 100 * 30 + total % 100 * 30 / 100
         let amounts = [
             0i128,
             1,
@@ -1127,15 +1127,15 @@ mod test {
             1_000_000_000,
         ];
         for amount in amounts {
-            let old_admin = amount / 100 * 70 + amount % 100 * 70 / 100;
-            let (new_admin, new_collab) = PaymentSplitter::calculate_split(amount, 7000);
-            assert_eq!(new_admin, old_admin);
-            assert_eq!(new_collab, amount - old_admin);
+            let expected_admin = amount / 100 * 30 + amount % 100 * 30 / 100;
+            let (new_admin, new_collab) = PaymentSplitter::calculate_split(amount, 3000);
+            assert_eq!(new_admin, expected_admin);
+            assert_eq!(new_collab, amount - expected_admin);
         }
 
         let s = setup();
         s.token_admin.mint(&s.admin, &1234567891);
-        let id = String::from_str(&s.env, "old-behavior-bps-7000");
+        let id = String::from_str(&s.env, "default-behavior-bps-3000");
         s.client.create_payment(
             &s.admin,
             &id,
@@ -1145,8 +1145,8 @@ mod test {
             &s.collaborator,
         );
         let payment = s.client.get_payment(&id).unwrap();
-        assert_eq!(payment.split_bps, 7000);
-        assert_eq!(payment.admin_amount, (1234567891 * 70) / 100);
+        assert_eq!(payment.split_bps, 3000);
+        assert_eq!(payment.admin_amount, (1234567891 * 30) / 100);
         assert_eq!(
             payment.collaborator_amount,
             1234567891 - payment.admin_amount
@@ -1206,13 +1206,13 @@ mod test {
             s.client.record_received_and_split(
                 &s.admin, &id, &1000, &s.token, &s.recipient, &s.collaborator, &payer
             ),
-            (700, 300)
+            (300, 700)
         );
 
         assert_eq!(s.balance.balance(&s.client.address), 0);
         assert_eq!(s.balance.balance(&payer), 0);
-        assert_eq!(s.balance.balance(&s.recipient), 700);
-        assert_eq!(s.balance.balance(&s.collaborator), 300);
+        assert_eq!(s.balance.balance(&s.recipient), 300);
+        assert_eq!(s.balance.balance(&s.collaborator), 700);
         let payment = s.client.get_payment(&id).unwrap();
         assert_eq!(payment.payer_address, payer);
         assert_eq!(payment.status, PaymentStatus::Completed);
@@ -1303,7 +1303,7 @@ mod test {
             s.client.record_received_and_split(
                 &s.admin, &id, &1000, &s.token, &s.recipient, &s.recipient, &payer
             ),
-            (700, 300)
+            (300, 700)
         );
         assert_eq!(s.balance.balance(&s.recipient), 1000);
         assert_eq!(s.balance.balance(&s.collaborator), 0);
@@ -1368,19 +1368,19 @@ mod test {
         );
         let pending = s.client.get_payment(&id).unwrap();
         assert_eq!(pending.total_amount, 1_000);
-        assert_eq!(pending.admin_amount, 700);
-        assert_eq!(pending.collaborator_amount, 300);
-        assert_eq!(pending.split_bps, 7_000);
+        assert_eq!(pending.admin_amount, 300);
+        assert_eq!(pending.collaborator_amount, 700);
+        assert_eq!(pending.split_bps, 3_000);
         assert_eq!(s.balance.balance(&s.client.address), 1_000);
 
-        assert_eq!(s.client.execute_split(&s.admin, &id), (700, 300));
+        assert_eq!(s.client.execute_split(&s.admin, &id), (300, 700));
         assert_eq!(
             s.client.get_status(&id),
             Some(String::from_str(&s.env, "completed"))
         );
         assert_eq!(s.balance.balance(&s.client.address), 0);
-        assert_eq!(s.balance.balance(&s.recipient), 700);
-        assert_eq!(s.balance.balance(&s.collaborator), 300);
+        assert_eq!(s.balance.balance(&s.recipient), 300);
+        assert_eq!(s.balance.balance(&s.collaborator), 700);
 
         let history = s.client.get_payment_history(&s.admin);
         assert_eq!(history.len(), 1);
@@ -1408,7 +1408,7 @@ mod test {
         );
         assert_eq!(s.balance.balance(&s.client.address), 3_000);
 
-        assert_eq!(s.client.execute_split(&s.admin, &first), (700, 300));
+        assert_eq!(s.client.execute_split(&s.admin, &first), (300, 700));
         assert_eq!(
             s.client.get_status(&first),
             Some(String::from_str(&s.env, "completed"))
@@ -1417,15 +1417,15 @@ mod test {
             s.client.get_status(&second),
             Some(String::from_str(&s.env, "pending"))
         );
-        assert_eq!(s.balance.balance(&s.collaborator), 300);
+        assert_eq!(s.balance.balance(&s.collaborator), 700);
         assert_eq!(s.balance.balance(&second_collaborator), 0);
-        assert_eq!(s.balance.balance(&s.recipient), 700);
+        assert_eq!(s.balance.balance(&s.recipient), 300);
         assert_eq!(s.balance.balance(&s.client.address), 2_000);
 
-        assert_eq!(s.client.execute_split(&s.admin, &second), (1_400, 600));
-        assert_eq!(s.balance.balance(&s.recipient), 2_100);
-        assert_eq!(s.balance.balance(&s.collaborator), 300);
-        assert_eq!(s.balance.balance(&second_collaborator), 600);
+        assert_eq!(s.client.execute_split(&s.admin, &second), (600, 1_400));
+        assert_eq!(s.balance.balance(&s.recipient), 900);
+        assert_eq!(s.balance.balance(&s.collaborator), 700);
+        assert_eq!(s.balance.balance(&second_collaborator), 1_400);
         assert_eq!(s.balance.balance(&s.client.address), 0);
         assert_eq!(s.client.get_payment_history(&s.admin).len(), 2);
     }
@@ -1439,23 +1439,23 @@ mod test {
 
         s.client
             .create_payment(&s.admin, &existing, &1_000, &s.token, &s.recipient, &s.collaborator);
-        assert_eq!(s.client.get_default_split_bps(), 7_000);
+        assert_eq!(s.client.get_default_split_bps(), 3_000);
 
         s.client.update_split_ratio(&s.admin, &8_000, &2_000);
         assert_eq!(s.client.get_default_split_bps(), 8_000);
         assert_eq!(s.client.get_split_ratio(), (8_000, 2_000));
 
-        // Existing pending payment keeps the 70/30 ratio captured at creation.
-        assert_eq!(s.client.execute_split(&s.admin, &existing), (700, 300));
-        assert_eq!(s.balance.balance(&s.recipient), 700);
-        assert_eq!(s.balance.balance(&s.collaborator), 300);
+        // Existing pending payment keeps the 30/70 ratio captured at creation.
+        assert_eq!(s.client.execute_split(&s.admin, &existing), (300, 700));
+        assert_eq!(s.balance.balance(&s.recipient), 300);
+        assert_eq!(s.balance.balance(&s.collaborator), 700);
 
         s.client
             .create_payment(&s.admin, &future, &1_000, &s.token, &s.recipient, &s.collaborator);
         assert_eq!(s.client.get_payment(&future).unwrap().split_bps, 8_000);
         assert_eq!(s.client.execute_split(&s.admin, &future), (800, 200));
-        assert_eq!(s.balance.balance(&s.recipient), 1_500);
-        assert_eq!(s.balance.balance(&s.collaborator), 500);
+        assert_eq!(s.balance.balance(&s.recipient), 1_100);
+        assert_eq!(s.balance.balance(&s.collaborator), 900);
     }
 
     // ============================================================================
@@ -1516,8 +1516,8 @@ mod test {
             s.client.get_payment_status(&completed_id),
             Some(PaymentStatus::Completed)
         );
-        assert_eq!(s.balance.balance(&s.collaborator), 300);
-        assert_eq!(s.balance.balance(&s.recipient), 700);
+        assert_eq!(s.balance.balance(&s.collaborator), 700);
+        assert_eq!(s.balance.balance(&s.recipient), 300);
 
         // Cancelled payment: execute and cancel are both invalid.
         let cancelled_id = String::from_str(&s.env, "invalid-from-cancelled");
