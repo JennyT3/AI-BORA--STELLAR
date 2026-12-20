@@ -1,3 +1,5 @@
+import { createPrivateKey, createPublicKey } from 'node:crypto';
+
 /**
  * Single source of truth for Stellar network selection in the backend.
  *
@@ -208,6 +210,20 @@ const MAINNET_REQUIRED_KEYS = [
   'STELLAR_ADMIN_SECRET',
 ] as const;
 
+function decodeStrKeyPayload(key: string): Buffer {
+  const alpha = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = 0, accum = 0;
+  const bytes: number[] = [];
+  for (const ch of key) {
+    const v = alpha.indexOf(ch);
+    if (v === -1) throw new Error(`Invalid strkey character: ${ch}`);
+    accum = (accum << 5) | v;
+    bits += 5;
+    if (bits >= 8) { bytes.push((accum >>> (bits - 8)) & 0xff); bits -= 8; }
+  }
+  return Buffer.from(bytes);
+}
+
 function validateKeyPair(
   env: StellarConfigEnv,
   publicKeyName: string,
@@ -220,6 +236,18 @@ function validateKeyPair(
   }
   if (!/^S[A-Z2-7]{55}$/.test(secret)) {
     throw new Error(`${secretKeyName} must be a valid Stellar secret seed (S...).`);
+  }
+  // Cross-check: derive public key from seed using ed25519 (pure Node.js crypto).
+  // Stellar strkeys: version(1) + payload(32) + crc16(2) = 35 bytes base32-decoded.
+  const seed = decodeStrKeyPayload(secret).slice(1, -2);
+  const pubPayload = decodeStrKeyPayload(publicKey).slice(1, -2);
+  // PKCS8 DER wrapping for an Ed25519 private key seed (no JWK x-field needed).
+  const pkcs8Header = Buffer.from('302e020100300506032b657004220420', 'hex');
+  const privKey = createPrivateKey({ key: Buffer.concat([pkcs8Header, seed]), format: 'der', type: 'pkcs8' });
+  const spki = createPublicKey(privKey).export({ type: 'spki', format: 'der' }) as Buffer;
+  const derivedPub = spki.slice(-32);
+  if (!derivedPub.equals(pubPayload)) {
+    throw new Error(`${secretKeyName} does not match ${publicKeyName}`);
   }
 }
 
