@@ -113,7 +113,7 @@ jobs:
         run: npx firebase emulators:exec --only firestore --project demo-ai-bora "npm --prefix back run test:rules"
 
   lint-ai:
-    name: Lint (ai)
+    name: Lint (x402)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -122,14 +122,14 @@ jobs:
         with:
           node-version-file: '.nvmrc'
           cache: npm
-          cache-dependency-path: ai/package-lock.json
+          cache-dependency-path: x402/package-lock.json
 
       - name: Install dependencies
-        working-directory: ai
+        working-directory: x402
         run: npm ci
 
       - name: Typecheck (tsc --noEmit)
-        working-directory: ai
+        working-directory: x402
         run: npm run lint
 
   contracts:
@@ -286,10 +286,6 @@ jobs:
             echo "| lint-ai | ${{ needs['lint-ai'].result }} |"
             echo "| contracts | ${{ needs.contracts.result }} |"
             echo "| deploy | ${{ needs.deploy.result }} |"
-            echo ""
-            echo "Release verification checklist: [docs/RELEASE_CHECKLIST.md](${{ github.server_url }}/${{ github.repository }}/blob/${{ github.sha }}/docs/RELEASE_CHECKLIST.md)"
-            echo ""
-            echo "Release roadmap: [docs/ROADMAP.md](${{ github.server_url }}/${{ github.repository }}/blob/${{ github.sha }}/docs/ROADMAP.md)"
             echo ""
             echo "Rust toolchain pin: [contracts/rust-toolchain.toml](${{ github.server_url }}/${{ github.repository }}/blob/${{ github.sha }}/contracts/rust-toolchain.toml)"
           } >> "$GITHUB_STEP_SUMMARY"

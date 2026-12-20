@@ -98,9 +98,9 @@ interface ServiceDefinition {
 }
 
 const SERVICES = new Map<string, ServiceDefinition>([
-  ['marketing-plan', { id: 'marketing-plan', price: '0.05', priceStroops: 500_000 }],
-  ['sales-script', { id: 'sales-script', price: '0.03', priceStroops: 300_000 }],
-  ['contract-draft', { id: 'contract-draft', price: '0.10', priceStroops: 1_000_000 }],
+  ['marketing-plan', { id: 'marketing-plan', price: '1.00', priceStroops: 10_000_000 }],
+  ['sales-script', { id: 'sales-script', price: '1.00', priceStroops: 10_000_000 }],
+  ['contract-draft', { id: 'contract-draft', price: '2.00', priceStroops: 20_000_000 }],
 ]);
 
 // ---------------------------------------------------------------------------

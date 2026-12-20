@@ -7,12 +7,10 @@
     "dev": "npm --prefix front run dev",
     "build": "npm --prefix front run build",
     "preview": "npm --prefix front run preview",
-    "lint": "npm --prefix front run lint && npm --prefix back run lint && npm --prefix ai run lint",
+    "lint": "npm --prefix front run lint && npm --prefix back run lint && npm --prefix x402 run lint",
     "test:contracts": "cd contracts && cargo test --locked --workspace",
     "verify:contract-specs": "node contracts/check-deployment.mjs",
-    "validate:firestore": "node scripts/validate-firestore-config.mjs",
-    "hooks:install": "bash scripts/install-git-hooks.sh",
-    "commits:daily-report": "node scripts/daily-commit-report.mjs"
+    "validate:firestore": "node scripts/validate-firestore-config.mjs"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",
