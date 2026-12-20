@@ -3,7 +3,7 @@
 [![Live demo](https://img.shields.io/badge/Live%20demo-ai--bora--stellar.vercel.app-ff6f2e?style=for-the-badge)](https://ai-bora-stellar.vercel.app)
 [![Stellar testnet](https://img.shields.io/badge/Stellar-testnet-08b6e6?style=for-the-badge)](https://stellar.expert/explorer/testnet/contract/CCP4JPWI33BC2XCDOLEDOIURMP7NPBY7I532H4N56ZDBCXX3A6BZNZ3P)
 
-Submitted to: [BAF Ship It](https://thebafnetwork.com) · [DoraHacks Full Orbit](https://dorahacks.io/hackathon/stellar-hacks-full-orbit) · [Build Your Bridge — Stellar Chile](https://demo.stellarpassport.xyz/events/stellar-chile/build-your-bridge-hackathon)
+
 
 ---
 
